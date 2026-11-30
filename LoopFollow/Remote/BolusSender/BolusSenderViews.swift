@@ -172,10 +172,29 @@ struct SenderAvatarEditor: View {
     @State private var photoItem: PhotosPickerItem?
     /// A picked photo waiting to be cropped.
     @State private var photoToCrop: PickedPhoto?
+    @State private var showPhotoPicker = false
+    @State private var showPhotoActions = false
 
     private struct PickedPhoto: Identifiable {
         let id = UUID()
         let image: UIImage
+        /// True for a newly picked photo, which becomes the kept original.
+        let isNew: Bool
+        var scale: CGFloat = 1
+        var offset: CGSize = .zero
+    }
+
+    private var hasPhoto: Bool {
+        if case .photo = store.avatar(for: name) { return true }
+        return false
+    }
+
+    /// Crops the current photo again, from its original when it was kept.
+    private func adjustPhoto() {
+        guard let source = store.photoToRecrop(for: name) else { return }
+        // A photo from before originals were kept becomes its own original.
+        let isNew = store.sources[SenderAvatarStore.key(name)] == nil
+        photoToCrop = PickedPhoto(image: source.image, isNew: isNew, scale: source.scale, offset: source.offset)
     }
     @State private var customEmoji = ""
 
@@ -195,9 +214,26 @@ struct SenderAvatarEditor: View {
                     HStack {
                         Spacer()
                         VStack(spacing: 8) {
-                            SenderAvatarView(name: name, size: 88)
+                            Button {
+                                if hasPhoto { showPhotoActions = true } else { showPhotoPicker = true }
+                            } label: {
+                                SenderAvatarView(name: name, size: 88)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Image(systemName: hasPhoto ? "crop" : "camera.fill")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(.white)
+                                            .padding(6)
+                                            .background(Circle().fill(Color.accentColor))
+                                    }
+                            }
+                            .buttonStyle(.plain)
                             Text(name)
                                 .font(.title2.weight(.bold))
+                            if hasPhoto {
+                                Text("Tap the photo to adjust it or choose another.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         Spacer()
                     }
@@ -256,16 +292,21 @@ struct SenderAvatarEditor: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .confirmationDialog("Photo", isPresented: $showPhotoActions) {
+                Button("Adjust Photo") { adjustPhoto() }
+                Button("Choose New Photo") { showPhotoPicker = true }
+            }
+            .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
             .fullScreenCover(item: $photoToCrop) { picked in
-                SenderPhotoCropView(image: picked.image) { cropped in
-                    store.setPhoto(cropped, for: name)
+                SenderPhotoCropView(image: picked.image, initialScale: picked.scale, initialOffset: picked.offset) { cropped, scale, offset in
+                    store.setPhoto(cropped, original: picked.isNew ? picked.image : nil, scale: scale, offset: offset, for: name)
                 }
             }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                        await MainActor.run { photoToCrop = PickedPhoto(image: image) }
+                        await MainActor.run { photoToCrop = PickedPhoto(image: image, isNew: true) }
                     }
                     await MainActor.run { photoItem = nil }
                 }
@@ -350,13 +391,18 @@ struct SenderRow: View {
 /// Pinch to zoom and drag to choose the part of a photo shown in the circle.
 struct SenderPhotoCropView: View {
     let image: UIImage
-    let onDone: (UIImage) -> Void
+    /// The crop to start from; the offset is in fractions of the circle's width.
+    var initialScale: CGFloat = 1
+    var initialOffset: CGSize = .zero
+    /// The cropped image, its zoom and its offset in fractions of the circle's width.
+    let onDone: (UIImage, CGFloat, CGSize) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var didStart = false
 
     private static let maxScale: CGFloat = 6
     private static let outputSide: CGFloat = 256
@@ -398,7 +444,7 @@ struct SenderPhotoCropView: View {
                         Button("Cancel") { dismiss() }
                         Spacer()
                         Button("Choose") {
-                            onDone(cropped(side: side))
+                            onDone(cropped(side: side), scale, CGSize(width: offset.width / side, height: offset.height / side))
                             dismiss()
                         }
                         .fontWeight(.semibold)
@@ -409,6 +455,14 @@ struct SenderPhotoCropView: View {
                 }
             }
             .contentShape(Rectangle())
+            .onAppear {
+                guard !didStart else { return }
+                didStart = true
+                scale = min(max(initialScale, 1), Self.maxScale)
+                lastScale = scale
+                offset = clamped(CGSize(width: initialOffset.width * side, height: initialOffset.height * side), side: side)
+                lastOffset = offset
+            }
             .gesture(
                 SimultaneousGesture(
                     MagnificationGesture()
