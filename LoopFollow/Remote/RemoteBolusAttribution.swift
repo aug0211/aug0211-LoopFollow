@@ -243,19 +243,21 @@ final class RemoteBolusAttribution {
     /// made in Trio.
     func record(forCarbsAt date: TimeInterval, carbs: Double, fat: Double, protein: Double, mealID: String? = nil) -> Record? {
         // Trio applies an edit by replacing the meal with a new entry under a new ID, at the meal's time and with
-        // the edited values. So an edit matches by the ID it was sent for, or by that time and those values.
+        // the edited values. So an edit matches by the ID it was sent for, or by the meal time.
+        // Once a meal has been edited, only its latest edit counts, never the original entry.
         lock.lock()
-        let edit = records
+        let latestEdit = records
             .filter { record in
-                guard record.effectiveKind == .carbs, record.isEdit == true,
-                      record.hasMacros(carbs: carbs, fat: fat, protein: protein)
-                else { return false }
+                guard record.effectiveKind == .carbs, record.isEdit == true else { return false }
                 if let mealID, record.trioMealID == mealID { return true }
                 return abs(record.matchDate.timeIntervalSince1970 - date) <= 120
             }
             .max { $0.date < $1.date }
         lock.unlock()
-        if let edit { return edit }
+        if let latestEdit {
+            // Values that differ from that edit were changed later in Trio itself.
+            return latestEdit.hasMacros(carbs: carbs, fat: fat, protein: protein) ? latestEdit : nil
+        }
         return closest(.carbs, to: date) { $0.trioMealID == nil && $0.hasMacros(carbs: carbs, fat: fat, protein: protein) }
     }
 
