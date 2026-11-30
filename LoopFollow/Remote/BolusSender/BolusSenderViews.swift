@@ -138,7 +138,14 @@ struct SenderAvatarView: View {
                     initial
                 }
             case nil:
-                initial
+                if SenderAvatarStore.key(name) == "trio" {
+                    // Entries Trio made itself show Trio's app icon.
+                    Image("TrioLogo")
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    initial
+                }
             }
         }
         .frame(width: size, height: size)
