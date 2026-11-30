@@ -170,6 +170,13 @@ struct SenderAvatarEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SenderAvatarStore.shared
     @State private var photoItem: PhotosPickerItem?
+    /// A picked photo waiting to be cropped.
+    @State private var photoToCrop: PickedPhoto?
+
+    private struct PickedPhoto: Identifiable {
+        let id = UUID()
+        let image: UIImage
+    }
     @State private var customEmoji = ""
 
     private static let emojis = [
@@ -249,11 +256,16 @@ struct SenderAvatarEditor: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .fullScreenCover(item: $photoToCrop) { picked in
+                SenderPhotoCropView(image: picked.image) { cropped in
+                    store.setPhoto(cropped, for: name)
+                }
+            }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                        await MainActor.run { store.setPhoto(image, for: name) }
+                        await MainActor.run { photoToCrop = PickedPhoto(image: image) }
                     }
                     await MainActor.run { photoItem = nil }
                 }
@@ -331,6 +343,131 @@ struct SenderRow: View {
         .buttonStyle(.plain)
         .sheet(isPresented: $showEditor) {
             SenderAvatarEditor(name: name)
+        }
+    }
+}
+
+/// Pinch to zoom and drag to choose the part of a photo shown in the circle.
+struct SenderPhotoCropView: View {
+    let image: UIImage
+    let onDone: (UIImage) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    private static let maxScale: CGFloat = 6
+    private static let outputSide: CGFloat = 256
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width - 40, 340)
+            let display = displaySize(side: side)
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: display.width, height: display.height)
+                    .offset(offset)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+
+                // Dim everything outside the circle.
+                Rectangle()
+                    .fill(Color.black.opacity(0.6))
+                    .mask(
+                        Rectangle()
+                            .overlay(Circle().frame(width: side, height: side).blendMode(.destinationOut))
+                            .compositingGroup()
+                    )
+                    .allowsHitTesting(false)
+                Circle()
+                    .stroke(Color.white.opacity(0.9), lineWidth: 2)
+                    .frame(width: side, height: side)
+                    .allowsHitTesting(false)
+
+                VStack {
+                    Text("Move and Scale")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .padding(.top, 12)
+                    Spacer()
+                    HStack {
+                        Button("Cancel") { dismiss() }
+                        Spacer()
+                        Button("Choose") {
+                            onDone(cropped(side: side))
+                            dismiss()
+                        }
+                        .fontWeight(.semibold)
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 16)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                SimultaneousGesture(
+                    MagnificationGesture()
+                        .onChanged { value in
+                            scale = min(max(lastScale * value, 1), Self.maxScale)
+                            offset = clamped(offset, side: side)
+                        }
+                        .onEnded { _ in
+                            lastScale = scale
+                            offset = clamped(offset, side: side)
+                            lastOffset = offset
+                        },
+                    DragGesture()
+                        .onChanged { value in
+                            offset = clamped(
+                                CGSize(width: lastOffset.width + value.translation.width, height: lastOffset.height + value.translation.height),
+                                side: side
+                            )
+                        }
+                        .onEnded { _ in lastOffset = offset }
+                )
+            )
+        }
+    }
+
+    /// The photo's size on screen: its shorter side fills the circle at scale 1.
+    private func displaySize(side: CGFloat) -> CGSize {
+        let size = image.size
+        let fill = side / max(min(size.width, size.height), 1)
+        return CGSize(width: size.width * fill * scale, height: size.height * fill * scale)
+    }
+
+    /// Keeps the photo covering the whole circle.
+    private func clamped(_ offset: CGSize, side: CGFloat) -> CGSize {
+        let display = displaySize(side: side)
+        let maxX = max((display.width - side) / 2, 0)
+        let maxY = max((display.height - side) / 2, 0)
+        return CGSize(width: min(max(offset.width, -maxX), maxX), height: min(max(offset.height, -maxY), maxY))
+    }
+
+    /// The part of the photo inside the circle, as a square image.
+    private func cropped(side: CGFloat) -> UIImage {
+        let display = displaySize(side: side)
+        // Points of the displayed photo per point of the original.
+        let displayScale = display.width / max(image.size.width, 1)
+        // The circle's square, in the original photo's points.
+        let originX = (display.width / 2 - offset.width - side / 2) / displayScale
+        let originY = (display.height / 2 - offset.height - side / 2) / displayScale
+        let cropSide = side / displayScale
+        let outputScale = Self.outputSide / cropSide
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: Self.outputSide, height: Self.outputSide), format: format).image { _ in
+            image.draw(in: CGRect(
+                x: -originX * outputScale,
+                y: -originY * outputScale,
+                width: image.size.width * outputScale,
+                height: image.size.height * outputScale
+            ))
         }
     }
 }

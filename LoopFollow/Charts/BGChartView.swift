@@ -2122,10 +2122,10 @@ private struct PillLabel: View {
         // Outside the measured size, so the pill keeps its fixed size.
         .overlay(alignment: .topLeading) {
             if let sender {
-                SenderAvatarView(name: sender, size: 24)
+                SenderAvatarView(name: sender, size: 34)
                     .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
-                    .offset(x: -9, y: -9)
+                    .offset(x: -13, y: -13)
                     .accessibilityLabel("Sent by \(sender)")
             }
         }
