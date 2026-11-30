@@ -294,6 +294,22 @@ struct WatchBolusView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+
+                // Ask before sending a bolus much smaller than the carbs need.
+                let carbRatio = bgFetcher.loopStatus?.carbRatio ?? bgFetcher.lookupScheduleValue(bgFetcher.carbRatioSchedule)
+                if let carbRatio,
+                   let lowDose = calculatorSettings.lowMealDose(bolus: confirmedAmount, carbs: Double(meal.carbs), carbRatio: carbRatio)
+                {
+                    Text(BolusCalculatorSettings.lowMealDoseText(
+                        bolus: confirmedAmount, carbs: Double(meal.carbs), carbRatio: carbRatio,
+                        needed: lowDose.needed, share: lowDose.share
+                    ))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.orange)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                }
             }
         }
     }

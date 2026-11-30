@@ -339,7 +339,17 @@ struct MealView: View {
                     let fatAmount = fat.doubleValue(for: HKUnit.gram())
                     let bolusAmount = bolusToSend
 
-                    var message = "Are you sure you want to send the meal data"
+                    // Stop and ask when the bolus covers much less than the carbs need.
+                    let carbRatio = calculator.bolusCalc?.cr ?? ProfileManager.shared.currentCarbRatio()
+                    let lowDose = Storage.shared.bolusCalculatorSettings.value.lowMealDose(bolus: bolusAmount, carbs: carbsAmount, carbRatio: carbRatio)
+
+                    var message = ""
+                    if let lowDose, let carbRatio {
+                        message += BolusCalculatorSettings.lowMealDoseText(
+                            bolus: bolusAmount, carbs: carbsAmount, carbRatio: carbRatio, needed: lowDose.needed, share: lowDose.share
+                        ) + "\n\n"
+                    }
+                    message += "Are you sure you want to send the meal data"
 
                     if isScheduling, let selectedTime = selectedTime {
                         let timeFormatter = DateFormatter()
@@ -368,9 +378,9 @@ struct MealView: View {
                     }
 
                     return Alert(
-                        title: Text("Confirm Meal"),
+                        title: Text(lowDose == nil ? "Confirm Meal" : "Low Bolus for This Meal"),
                         message: Text(message),
-                        primaryButton: .default(Text("Confirm"), action: {
+                        primaryButton: .default(Text(lowDose == nil ? "Confirm" : "Send Anyway"), action: {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                 if bolusAmount > 0 {
                                     AuthService.authenticate(reason: "Confirm your identity to send bolus.") { result in
@@ -397,7 +407,7 @@ struct MealView: View {
                                 }
                             }
                         }),
-                        secondaryButton: .cancel()
+                        secondaryButton: lowDose == nil ? .cancel() : .cancel(Text("Change"))
                     )
                 case .statusSuccess:
                     return Alert(

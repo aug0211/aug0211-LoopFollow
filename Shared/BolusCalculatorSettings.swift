@@ -23,6 +23,25 @@ struct BolusCalculatorSettings: Codable, Equatable {
     var reducedPercentage: Double = 70
     var superEnabled: Bool = true
     var superPercentage: Double = 100
+    /// Asks before sending a meal bolus under this share of what the carbs need (carbs ÷ CR).
+    var lowDoseWarningEnabled: Bool = true
+    var lowDoseWarningPercentage: Double = 65
+
+    /// What the carbs need and the share the bolus covers, when the bolus is under the warning threshold.
+    func lowMealDose(bolus: Double, carbs: Double, carbRatio: Double?) -> (needed: Double, share: Double)? {
+        guard lowDoseWarningEnabled, bolus > 0, carbs > 0, let carbRatio, carbRatio > 0 else { return nil }
+        let needed = carbs / carbRatio
+        let share = bolus / needed
+        return share < lowDoseWarningPercentage / 100 ? (needed, share) : nil
+    }
+
+    /// For example "0.95 U is 56% of the 1.71 U that 12 g needs at CR 7."
+    static func lowMealDoseText(bolus: Double, carbs: Double, carbRatio: Double, needed: Double, share: Double) -> String {
+        String(
+            format: "%.2f U is %.0f%% of the %.2f U that %.0f g needs at CR %@.",
+            bolus, share * 100, needed, carbs, String(format: carbRatio.rounded() == carbRatio ? "%.0f" : "%.1f", carbRatio)
+        )
+    }
 
     var availableModes: [BolusCalculatorMode] {
         [.standard] + (reducedEnabled ? [.reduced] : []) + (superEnabled ? [.superBolus] : [])
@@ -55,6 +74,8 @@ struct BolusCalculatorSettings: Codable, Equatable {
             "reducedPercentage": reducedPercentage,
             "superEnabled": superEnabled,
             "superPercentage": superPercentage,
+            "lowDoseWarningEnabled": lowDoseWarningEnabled,
+            "lowDoseWarningPercentage": lowDoseWarningPercentage,
         ]
     }
 
@@ -66,6 +87,25 @@ struct BolusCalculatorSettings: Codable, Equatable {
         reducedPercentage = dictionary["reducedPercentage"] as? Double ?? 70
         superEnabled = dictionary["superEnabled"] as? Bool ?? true
         superPercentage = dictionary["superPercentage"] as? Double ?? 100
+        lowDoseWarningEnabled = dictionary["lowDoseWarningEnabled"] as? Bool ?? true
+        lowDoseWarningPercentage = dictionary["lowDoseWarningPercentage"] as? Double ?? 65
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case recommendedPercentage, reducedEnabled, reducedPercentage, superEnabled, superPercentage
+        case lowDoseWarningEnabled, lowDoseWarningPercentage
+    }
+
+    /// Settings saved before a setting existed keep their values and get its default.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        recommendedPercentage = try container.decodeIfPresent(Double.self, forKey: .recommendedPercentage) ?? 80
+        reducedEnabled = try container.decodeIfPresent(Bool.self, forKey: .reducedEnabled) ?? true
+        reducedPercentage = try container.decodeIfPresent(Double.self, forKey: .reducedPercentage) ?? 70
+        superEnabled = try container.decodeIfPresent(Bool.self, forKey: .superEnabled) ?? true
+        superPercentage = try container.decodeIfPresent(Double.self, forKey: .superPercentage) ?? 100
+        lowDoseWarningEnabled = try container.decodeIfPresent(Bool.self, forKey: .lowDoseWarningEnabled) ?? true
+        lowDoseWarningPercentage = try container.decodeIfPresent(Double.self, forKey: .lowDoseWarningPercentage) ?? 65
     }
 }
 

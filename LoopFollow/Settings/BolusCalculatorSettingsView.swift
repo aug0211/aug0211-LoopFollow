@@ -33,6 +33,15 @@ struct BolusCalculatorSettingsView: View {
             } footer: {
                 Text("Adds this percentage of one hour’s scheduled basal to the standard recommendation. Options and percentages sync to Apple Watch.")
             }
+
+            Section {
+                Toggle("Warn on Low Meal Bolus", isOn: $settings.value.lowDoseWarningEnabled)
+                if settings.value.lowDoseWarningEnabled {
+                    percentagePicker("Warn Below", value: $settings.value.lowDoseWarningPercentage, range: 30 ... 95)
+                }
+            } footer: {
+                Text("Asks before sending a meal bolus that is less than this share of what the carbs need (carbs ÷ carb ratio), on iPhone and Apple Watch.")
+            }
         }
         .navigationTitle("Bolus Calculator")
         .navigationBarTitleDisplayMode(.inline)
