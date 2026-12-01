@@ -52,7 +52,6 @@ extension MainViewController {
             // Prefer the structured CR field; fall back to parsing it out of the
             // reason string for uploaders that don't expose it (a CR of 0 is never
             // valid, so it's treated as missing).
-            let profileCR = profileManager.currentCarbRatio()
             var enactedCR: Double?
             if let structuredCR = enactedOrSuggested["CR"] as? Double, structuredCR != 0 {
                 enactedCR = structuredCR
@@ -66,6 +65,12 @@ extension MainViewController {
                     }
                 }
             }
+
+            // Before reading the schedule, so a profile with an out-of-date time zone is read in the loop's.
+            if let enactedCR {
+                profileManager.checkTimeZone(liveCarbRatio: enactedCR)
+            }
+            let profileCR = profileManager.currentCarbRatio()
 
             if let profileCR = profileCR, let enactedCR = enactedCR, profileCR != enactedCR {
                 infoManager.updateInfoData(type: .carbRatio, value: profileCR, enactedValue: enactedCR, separator: .arrow)

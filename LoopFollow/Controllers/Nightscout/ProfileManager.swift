@@ -23,6 +23,15 @@ final class ProfileManager {
     var timezone: TimeZone
     var defaultProfile: String
 
+    /// The AID app's live carb ratio can show it runs in another time zone than the uploaded profile says (after
+    /// travel, until it uploads its profile again). Schedules are then read in that time zone.
+    private(set) var timeZoneOverride: TimeZone?
+    private var timeZoneMismatches = 0
+    private static let timeZoneBanner = BannerSource.custom("profileTimeZone")
+
+    /// The time zone schedules are read in.
+    var effectiveTimeZone: TimeZone { timeZoneOverride ?? timezone }
+
     // MARK: - Nested Structures
 
     struct TimeValue<T> {
@@ -71,7 +80,11 @@ final class ProfileManager {
         units = profileData.units(of: store).lowercased() == "mg/dl" ? .milligramsPerDeciliter : .millimolesPerLiter
         defaultProfile = profileData.defaultProfile
 
-        timezone = getTimeZone(from: store.timezone)
+        let newTimeZone = getTimeZone(from: store.timezone)
+        if newTimeZone.identifier != timezone.identifier {
+            resetTimeZoneOverride()
+        }
+        timezone = newTimeZone
 
         isfSchedule = store.sens.map { TimeValue(timeAsSeconds: Int($0.timeAsSeconds), value: HKQuantity(unit: self.units, doubleValue: $0.value)) }
         basalSchedule = store.basal.map { TimeValue(timeAsSeconds: Int($0.timeAsSeconds), value: $0.value) }
@@ -175,7 +188,7 @@ final class ProfileManager {
         guard start < end, let firstRate = basalRate(at: start) else { return [] }
 
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timezone
+        calendar.timeZone = effectiveTimeZone
 
         var boundaries: [Date] = []
         var day = calendar.startOfDay(for: start)
@@ -215,11 +228,51 @@ final class ProfileManager {
         value(from: targetHighSchedule, at: date)
     }
 
+    /// Compares the AID app's live carb ratio with the schedule in the profile's time zone and in this device's.
+    /// When it twice matches only this device's, the profile's time zone is out of date: schedules are read in this
+    /// device's time zone, and a banner says to save a setting in the AID app so it uploads its profile again.
+    func checkTimeZone(liveCarbRatio: Double, at date: Date = Date()) {
+        let device = TimeZone.current
+        guard device.secondsFromGMT(for: date) != timezone.secondsFromGMT(for: date) else {
+            resetTimeZoneOverride()
+            return
+        }
+        guard let atProfile = value(from: carbRatioSchedule, at: date, in: timezone),
+              let atDevice = value(from: carbRatioSchedule, at: date, in: device),
+              abs(atProfile - atDevice) > 0.01
+        else { return } // the two times have the same ratio, so this reading can't tell
+        if abs(liveCarbRatio - atDevice) < 0.01 {
+            timeZoneMismatches += 1
+        } else if abs(liveCarbRatio - atProfile) < 0.01 {
+            resetTimeZoneOverride()
+            return
+        }
+        guard timeZoneMismatches >= 2, timeZoneOverride == nil else { return }
+        timeZoneOverride = device
+        LogManager.shared.log(category: .nightscout, message: "Profile time zone \(timezone.identifier) looks out of date; the loop runs on \(device.identifier)")
+        BannerManager.shared.report(
+            source: Self.timeZoneBanner,
+            severity: .warning,
+            text: "The profile in Nightscout is set to \(timezone.identifier), but the loop is running on this phone's time zone. Save any setting in the AID app so it uploads its profile again."
+        )
+    }
+
+    private func resetTimeZoneOverride() {
+        timeZoneMismatches = 0
+        guard timeZoneOverride != nil else { return }
+        timeZoneOverride = nil
+        BannerManager.shared.clear(Self.timeZoneBanner)
+    }
+
     private func value<T>(from schedule: [TimeValue<T>], at date: Date) -> T? {
+        value(from: schedule, at: date, in: effectiveTimeZone)
+    }
+
+    private func value<T>(from schedule: [TimeValue<T>], at date: Date, in timeZone: TimeZone) -> T? {
         guard !schedule.isEmpty else { return nil }
 
         var calendar = Calendar.current
-        calendar.timeZone = timezone
+        calendar.timeZone = timeZone
 
         let currentTimeInSeconds = calendar.component(.hour, from: date) * 3600 +
             calendar.component(.minute, from: date) * 60 +
