@@ -58,6 +58,11 @@ struct GeneralSettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
+                if AppIconManager.shared.isSupported {
+                    NavigationLink("App Icon") {
+                        AppIconSettingsView()
+                    }
+                }
                 Toggle("Display Small Graph", isOn: $showSmallGraph.value)
                 Toggle("Color BG Text", isOn: $colorBGText.value.animation())
 
@@ -176,6 +181,8 @@ struct GeneralSettingsView: View {
                 Toggle("Send anonymous usage stats", isOn: $telemetryEnabled.value)
                     .onChange(of: telemetryEnabled.value) { newValue in
                         if newValue {
+                            TelemetryClient.shared.sharingEnabled()
+                        } else {
                             TelemetryClient.shared.scheduleRecurring()
                         }
                     }

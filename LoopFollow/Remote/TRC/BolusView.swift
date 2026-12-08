@@ -24,6 +24,8 @@ struct BolusView: View {
     @State private var statusMessage: String? = nil
     @State private var showCalculationInfo = false
     @State private var confirmedBolusAmount: Double = 0
+    /// The treatments marker from when this screen opened.
+    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     private let pushNotificationManager = PushNotificationManager()
 
@@ -191,6 +193,7 @@ struct BolusView: View {
                 .navigationTitle("Bolus")
                 .navigationBarTitleDisplayMode(.inline)
             }
+            .remoteCommandOrigin($origin)
             .onAppear {
                 calculator.setCarbs(0)
                 calculator.start()
@@ -396,7 +399,7 @@ struct BolusView: View {
     private func sendBolus(units sentUnits: Double) {
         let submittedAmount = HKQuantity(unit: .internationalUnit(), doubleValue: sentUnits)
         isLoading = true
-        pushNotificationManager.sendBolusPushNotification(bolusAmount: submittedAmount) { success, errorMessage in
+        pushNotificationManager.sendBolusPushNotification(bolusAmount: submittedAmount, origin: origin) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false
                 if success {

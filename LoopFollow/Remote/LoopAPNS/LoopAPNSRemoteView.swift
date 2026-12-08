@@ -11,78 +11,76 @@ struct LoopAPNSRemoteView: View {
     @ObservedObject private var loopRemoteCommands = Storage.shared.loopRemoteCommands
 
     var body: some View {
-        NavigationView {
-            VStack {
-                let columns = [
-                    GridItem(.flexible(), spacing: 16),
-                    GridItem(.flexible(), spacing: 16),
-                ]
+        VStack {
+            let columns = [
+                GridItem(.flexible(), spacing: 16),
+                GridItem(.flexible(), spacing: 16),
+            ]
 
-                if viewModel.loopAPNSSetup {
-                    // Show Loop APNS command buttons if APNS setup configured,
-                    // at the bottom within thumb reach.
+            if viewModel.loopAPNSSetup {
+                // Show Loop APNS command buttons if APNS setup configured,
+                // at the bottom within thumb reach.
+                Spacer()
+                LazyVGrid(columns: columns, spacing: 16) {
+                    // Same order, colors and glyphs as the Watch remote screen.
+                    CommandButtonView(command: "Bolus", iconName: "drop.fill", destination: LoopAPNSBolusView(), color: RemoteCommandColor.bolus)
+                    CommandButtonView(command: "Meal", iconName: "fork.knife", destination: LoopAPNSCarbsView(), color: RemoteCommandColor.meal)
+                    CommandButtonView(command: "Overrides", iconName: "bolt.fill", destination: OverridePresetsView(), isActive: activeOverrideNote.value != nil, color: RemoteCommandColor.override)
+                    if ProfileRemote.loop.supportsAny(in: ProfileRemote.loop.acceptedCommands(profileDocument: remoteCommands.value, loopDeviceStatus: loopRemoteCommands.value)) {
+                        CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .loop))
+                    } else {
+                        UnavailableCommandButtonView(
+                            command: "Profiles",
+                            iconName: "arrow.triangle.2.circlepath",
+                            title: "Profiles Not Available",
+                            message: "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script."
+                        )
+                    }
+                }
+                .padding(.horizontal)
+            } else {
+                // Show setup message if APNS is not configured - use full screen
+                VStack(spacing: 32) {
                     Spacer()
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        // Same order, colors and glyphs as the Watch remote screen.
-                        CommandButtonView(command: "Bolus", iconName: "drop.fill", destination: LoopAPNSBolusView(), color: RemoteCommandColor.bolus)
-                        CommandButtonView(command: "Meal", iconName: "fork.knife", destination: LoopAPNSCarbsView(), color: RemoteCommandColor.meal)
-                        CommandButtonView(command: "Overrides", iconName: "bolt.fill", destination: OverridePresetsView(), isActive: activeOverrideNote.value != nil, color: RemoteCommandColor.override)
-                        if ProfileRemote.loop.supportsAny(in: ProfileRemote.loop.acceptedCommands(profileDocument: remoteCommands.value, loopDeviceStatus: loopRemoteCommands.value)) {
-                            CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .loop))
-                        } else {
-                            UnavailableCommandButtonView(
-                                command: "Profiles",
-                                iconName: "arrow.triangle.2.circlepath",
-                                title: "Profiles Not Available",
-                                message: "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script."
-                            )
-                        }
+
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 80))
+                        .foregroundColor(.orange)
+
+                    VStack(spacing: 16) {
+                        Text("Loop APNS Not Configured")
+                            .font(.title2)
+                            .fontWeight(.semibold)
+
+                        Text("Please configure Loop APNS settings in Remote Settings to use APNS commands.")
+                            .font(.body)
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 32)
                     }
-                    .padding(.horizontal)
-                } else {
-                    // Show setup message if APNS is not configured - use full screen
-                    VStack(spacing: 32) {
-                        Spacer()
 
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 80))
-                            .foregroundColor(.orange)
-
-                        VStack(spacing: 16) {
-                            Text("Loop APNS Not Configured")
-                                .font(.title2)
-                                .fontWeight(.semibold)
-
-                            Text("Please configure Loop APNS settings in Remote Settings to use APNS commands.")
-                                .font(.body)
-                                .multilineTextAlignment(.center)
-                                .foregroundColor(.secondary)
-                                .padding(.horizontal, 32)
+                    NavigationLink(destination: RemoteSettingsView(viewModel: viewModel)) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "gear")
+                                .font(.system(size: 18))
+                            Text("Configure Loop APNS")
+                                .font(.headline)
                         }
-
-                        NavigationLink(destination: RemoteSettingsView(viewModel: viewModel)) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "gear")
-                                    .font(.system(size: 18))
-                                Text("Configure Loop APNS")
-                                    .font(.headline)
-                            }
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 16)
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        }
-
-                        Spacer()
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
+                        .background(Color.blue)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
                     }
-                    .padding(.horizontal, 24)
+
                     Spacer()
                 }
+                .padding(.horizontal, 24)
+                Spacer()
             }
-            .padding(.bottom, viewModel.loopAPNSSetup ? 16 : 0)
-            .navigationBarTitle("Loop Remote Control", displayMode: .inline)
         }
+        .padding(.bottom, viewModel.loopAPNSSetup ? 16 : 0)
+        .navigationBarTitle("Loop Remote Control", displayMode: .inline)
     }
 }
 

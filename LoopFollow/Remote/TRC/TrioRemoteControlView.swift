@@ -11,34 +11,32 @@ struct TrioRemoteControlView: View {
     @Environment(\.presentationMode) var presentationMode
 
     var body: some View {
-        NavigationView {
-            // Buttons sit at the bottom, within thumb reach.
-            VStack(spacing: 16) {
-                Spacer()
+        // Buttons sit at the bottom, within thumb reach.
+        VStack(spacing: 16) {
+            Spacer()
 
-                let columns = [
-                    GridItem(.flexible(), spacing: 16),
-                    GridItem(.flexible(), spacing: 16),
-                ]
+            let columns = [
+                GridItem(.flexible(), spacing: 16),
+                GridItem(.flexible(), spacing: 16),
+            ]
 
-                LazyVGrid(columns: columns, spacing: 16) {
-                    // Same order, colors and glyphs as the Watch remote screen.
-                    CommandButtonView(command: "Bolus", iconName: "drop.fill", destination: BolusView(), color: RemoteCommandColor.bolus)
-                    CommandButtonView(command: "Meal", iconName: "fork.knife", destination: MealView(), color: RemoteCommandColor.meal)
-                    CommandButtonView(command: "Overrides", iconName: "bolt.fill", destination: OverrideView(), isActive: activeOverrideNote.value != nil, color: RemoteCommandColor.override)
-                    CommandButtonView(command: "Temp Target", iconName: "target", destination: TempTargetView(), isActive: activeTempTarget.value != nil, color: RemoteCommandColor.tempTarget)
-                }
-                .padding(.horizontal)
-
-                // Used less often: a full-width bar under the grid.
-                if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
-                    CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio), color: RemoteCommandColor.profiles, compact: true)
-                        .padding(.horizontal)
-                }
+            LazyVGrid(columns: columns, spacing: 16) {
+                // Same order, colors and glyphs as the Watch remote screen.
+                CommandButtonView(command: "Bolus", iconName: "drop.fill", destination: BolusView(), color: RemoteCommandColor.bolus)
+                CommandButtonView(command: "Meal", iconName: "fork.knife", destination: MealView(), color: RemoteCommandColor.meal)
+                CommandButtonView(command: "Overrides", iconName: "bolt.fill", destination: OverrideView(), isActive: activeOverrideNote.value != nil, color: RemoteCommandColor.override)
+                CommandButtonView(command: "Temp Target", iconName: "target", destination: TempTargetView(), isActive: activeTempTarget.value != nil, color: RemoteCommandColor.tempTarget)
             }
-            .padding(.bottom, 16)
-            .navigationBarTitle("Trio Remote Control", displayMode: .inline)
+            .padding(.horizontal)
+
+            // Used less often: a full-width bar under the grid.
+            if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
+                CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio), color: RemoteCommandColor.profiles, compact: true)
+                    .padding(.horizontal)
+            }
         }
+        .padding(.bottom, 16)
+        .navigationBarTitle("Trio Remote Control", displayMode: .inline)
     }
 }
 

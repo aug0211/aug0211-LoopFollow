@@ -185,7 +185,7 @@ enum WatchProfileBridge {
                 return .failure(Problem(message: problem))
             }
             let command = ProfileCommand.save(name: newName, original: original, values: values)
-            let problems = ProfileValidation.problems(for: command, limits: limits)
+            let problems = ProfileValidation.problems(for: command, limits: limits, singleTarget: remote.hasSingleTarget)
             if !problems.isEmpty {
                 return .failure(Problem(message: problems.joined(separator: "\n")))
             }

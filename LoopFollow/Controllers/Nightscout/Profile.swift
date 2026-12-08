@@ -37,7 +37,14 @@ extension MainViewController {
             return
         }
         let isFirstProfile = profileManager.isfSchedule.isEmpty && profileManager.basalSchedule.isEmpty
+        let previousBasalSchedule = profileManager.basalSchedule.map { [Double($0.timeAsSeconds), $0.value] }
         profileManager.loadProfile(from: profileData)
+        // Gaps between temp basals are filled from the schedule.
+        if !basalData.isEmpty,
+           profileManager.basalSchedule.map({ [Double($0.timeAsSeconds), $0.value] }) != previousBasalSchedule
+        {
+            TaskScheduler.shared.rescheduleTask(id: .treatments, to: Date())
+        }
         infoManager.updateInfoData(type: .profile, value: profileData.defaultProfile)
         // At launch the device status can arrive before the profile; refresh it
         // so the ISF, CR and Target rows fill in now, not at the next loop.
@@ -137,5 +144,6 @@ extension MainViewController {
         if Storage.shared.graphBasal.value {
             updateBasalScheduledGraph()
         }
+        updateLoopInsulinActivity()
     }
 }

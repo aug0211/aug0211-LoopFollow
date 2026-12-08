@@ -61,6 +61,8 @@ struct MealView: View {
     @State private var selectedTime: Date? = nil
     @State private var isScheduling: Bool = false
     @State private var showFatProteinOrderBanner = false
+    /// The treatments marker from when this screen opened.
+    @State private var origin = RemoteCommandOrigin.phoneScreenAppeared()
 
     enum AlertType {
         case confirmMeal
@@ -124,8 +126,8 @@ struct MealView: View {
                                         applyCalculatedBolus()
                                     }
                                     .buttonStyle(.plain)
-                                    .foregroundColor(isScheduling ? .secondary : .blue)
-                                    .disabled(isScheduling || calculator.isLoading)
+                                    .foregroundColor(.blue)
+                                    .disabled(calculator.isLoading)
                                     .accessibilityLabel("Use calculated bolus, \(String(format: "%.2f", calculated)) units")
                                 } else {
                                     Text(calculator.isLoading ? "Calculating…" : "Unavailable")
@@ -145,27 +147,18 @@ struct MealView: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Show bolus calculation details")
                             }
-                            if isScheduling {
-                                HStack {
-                                    Text("Bolus Amount")
-                                    Spacer()
-                                    Text("0.00 U")
+                            HKQuantityInputView(
+                                label: "Bolus Amount",
+                                quantity: sendableBolusBinding,
+                                unit: .internationalUnit(),
+                                maxLength: 4,
+                                minValue: HKQuantity(unit: .internationalUnit(), doubleValue: 0),
+                                maxValue: maxBolus.value,
+                                isFocused: $bolusFieldIsFocused,
+                                onValidationError: { message in
+                                    handleValidationError(message)
                                 }
-                                .foregroundColor(.secondary)
-                            } else {
-                                HKQuantityInputView(
-                                    label: "Bolus Amount",
-                                    quantity: sendableBolusBinding,
-                                    unit: .internationalUnit(),
-                                    maxLength: 4,
-                                    minValue: HKQuantity(unit: .internationalUnit(), doubleValue: 0),
-                                    maxValue: maxBolus.value,
-                                    isFocused: $bolusFieldIsFocused,
-                                    onValidationError: { message in
-                                        handleValidationError(message)
-                                    }
-                                )
-                            }
+                            )
                         }
                     }
 
@@ -177,12 +170,11 @@ struct MealView: View {
                                 }
                             }
                             .pickerStyle(.segmented)
-                            .disabled(isScheduling)
                         }
                     }
 
-                    Section(header: Text("Schedule")) {
-                        Toggle("Schedule for later", isOn: $isScheduling)
+                    Section(header: Text("Meal Time")) {
+                        Toggle("Adjust meal time", isOn: $isScheduling)
                         if isScheduling {
                             DatePicker(
                                 "Select Time",
@@ -194,8 +186,9 @@ struct MealView: View {
                             )
                             .datePickerStyle(CompactDatePickerStyle())
 
-                            Text("Scheduled meals do not include a bolus.")
-                                .foregroundColor(.secondary)
+                            if bolusToSend > 0 {
+                                Text("Note: The meal uses the adjusted time, but the bolus is enacted immediately.")
+                            }
                         }
                     }
                 }
@@ -242,6 +235,7 @@ struct MealView: View {
                 .navigationTitle("Meal")
                 .navigationBarTitleDisplayMode(.inline)
             }
+            .remoteCommandOrigin($origin)
             .onAppear {
                 if !didInitialize {
                     selectedTime = nil
@@ -295,13 +289,7 @@ struct MealView: View {
             }
             .onChange(of: isScheduling) { scheduling in
                 if scheduling {
-                    UIApplication.shared.endEditing()
-                    bolusFieldIsFocused = false
-                    bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0)
                     if selectedTime == nil { selectedTime = Date() }
-                    DispatchQueue.main.async {
-                        if isScheduling { bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0) }
-                    }
                 } else {
                     selectedTime = nil
                 }
@@ -332,7 +320,7 @@ struct MealView: View {
                 case .confirmMeal:
                     let submission = MealSubmission(
                         carbs: carbs, protein: protein, fat: fat, bolus: bolusToSend,
-                        scheduledTime: isScheduling ? (selectedTime ?? Date()) : nil
+                        scheduledTime: isScheduling ? MealTime.nearestDate(to: selectedTime ?? Date(), now: Date()) : nil
                     )
                     let carbsAmount = carbs.doubleValue(for: HKUnit.gram())
                     let proteinAmount = protein.doubleValue(for: HKUnit.gram())
@@ -351,10 +339,14 @@ struct MealView: View {
                     }
                     message += "Are you sure you want to send the meal data"
 
-                    if isScheduling, let selectedTime = selectedTime {
+                    if let mealDate = submission.scheduledTime {
                         let timeFormatter = DateFormatter()
                         timeFormatter.timeStyle = .short
-                        let timeString = timeFormatter.string(from: selectedTime)
+                        if !Calendar.current.isDateInToday(mealDate) {
+                            timeFormatter.dateStyle = .short
+                            timeFormatter.doesRelativeDateFormatting = true
+                        }
+                        let timeString = timeFormatter.string(from: mealDate)
                         message += " for \(timeString)?"
                     } else {
                         message += " now?"
@@ -459,12 +451,10 @@ struct MealView: View {
     }
 
     private func applyCalculatedBolus() {
-        guard !isScheduling else { return }
         UIApplication.shared.endEditing()
         bolusFieldIsFocused = false
         // UITextField queues its edit-end commit. Apply only after that commit.
         DispatchQueue.main.async {
-            guard !isScheduling else { return }
             calculator.setCarbs(carbs.doubleValue(for: .gram()))
             guard let calculated = calculatedBolus, !calculator.isLoading else { return }
             bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: calculated)
@@ -474,19 +464,17 @@ struct MealView: View {
     private var bolusToSend: Double {
         MealBolusPolicy.amountToSend(
             enteredAmount: bolusAmount.doubleValue(for: .internationalUnit()),
-            isScheduling: isScheduling,
             mealWithBolus: mealWithBolus.value
         )
     }
 
-    // Reject late TextField commits as well as calculator/Quick-Pick taps while scheduling.
+    // Keeps only an amount that can be sent: meal boluses on and a valid number.
     private var sendableBolusBinding: Binding<HKQuantity> {
         Binding(
             get: { HKQuantity(unit: .internationalUnit(), doubleValue: bolusToSend) },
             set: { value in
                 bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: MealBolusPolicy.amountToSend(
                     enteredAmount: value.doubleValue(for: .internationalUnit()),
-                    isScheduling: isScheduling,
                     mealWithBolus: mealWithBolus.value
                 ))
             }
@@ -528,24 +516,16 @@ struct MealView: View {
         let submittedProtein = submission.protein
         let submittedFat = submission.fat
 
-        var scheduledDate: Date? = nil
-        if let selectedTime = submission.scheduledTime {
-            let calendar = Calendar.current
-            let now = Date()
-            let selectedDateComponents = calendar.dateComponents([.hour, .minute], from: selectedTime)
-            let currentSecond = calendar.component(.second, from: now)
-            scheduledDate = calendar.date(bySettingHour: selectedDateComponents.hour ?? 0,
-                                          minute: selectedDateComponents.minute ?? 0,
-                                          second: currentSecond,
-                                          of: now) ?? now
-        }
+        // Dated when confirmed, to the occurrence of the picked time closest to now.
+        let scheduledDate = submission.scheduledTime
 
         pushNotificationManager.sendMealPushNotification(
             carbs: submittedCarbs,
             protein: submittedProtein,
             fat: submittedFat,
             bolusAmount: HKQuantity(unit: .internationalUnit(), doubleValue: submittedBolus),
-            scheduledTime: scheduledDate
+            scheduledTime: scheduledDate,
+            origin: origin
         ) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false
@@ -755,7 +735,7 @@ struct MealView: View {
         let detail: String?
         if name != nil {
             detail = macros
-        } else if mealWithBolus.value, !isScheduling, meal.bolus > 0 {
+        } else if mealWithBolus.value, meal.bolus > 0 {
             detail = "\(InsulinFormatter.shared.string(meal.bolus))U"
         } else {
             detail = nil
@@ -916,7 +896,6 @@ struct MealView: View {
         let maxB = maxBolus.value.doubleValue(for: .internationalUnit())
         let selectedBolus = MealBolusPolicy.amountToSend(
             enteredAmount: meal.bolus,
-            isScheduling: isScheduling,
             mealWithBolus: mealWithBolus.value
         )
         // Every Quick-Pick replaces the previous bolus, including meals with no insulin.
@@ -1013,5 +992,31 @@ struct MealView: View {
         alertMessage = message
         alertType = .validationError
         showAlert = true
+    }
+}
+
+enum MealTime {
+    /// The picker gives only an hour and minute. The meal time is the occurrence of
+    /// that time closest to now, at most 12 hours before or after, so 23:50 picked
+    /// at 00:10 is yesterday evening. The seconds come from now.
+    static func nearestDate(to selectedTime: Date, now: Date, calendar: Calendar = .current) -> Date {
+        let components = calendar.dateComponents([.hour, .minute], from: selectedTime)
+        let second = calendar.component(.second, from: now)
+        guard let today = calendar.date(bySettingHour: components.hour ?? 0,
+                                        minute: components.minute ?? 0,
+                                        second: second,
+                                        of: now)
+        else {
+            return now
+        }
+
+        let offset = today.timeIntervalSince(now)
+        if offset > 12 * 3600 {
+            return calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        }
+        if offset < -12 * 3600 {
+            return calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        }
+        return today
     }
 }

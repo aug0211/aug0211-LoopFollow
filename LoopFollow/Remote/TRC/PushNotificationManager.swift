@@ -58,13 +58,12 @@ class PushNotificationManager {
         sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(.override, completion))
     }
 
-    func sendBolusPushNotification(bolusAmount: HKQuantity, completion: @escaping (Bool, String?) -> Void) {
+    func sendBolusPushNotification(bolusAmount: HKQuantity, origin: RemoteCommandOrigin, completion: @escaping (Bool, String?) -> Void) {
         let bolusAmountDecimal = Decimal(bolusAmount.doubleValue(for: .internationalUnit()))
-        let payload = CommandPayload(
+        let payload = Self.bolusPayload(
             user: user,
-            commandType: .bolus,
-            timestamp: Date().timeIntervalSince1970,
             bolusAmount: bolusAmountDecimal,
+            knownThroughID: origin.knownThroughID,
             returnNotification: ReturnNotificationInfo.loopFollow()
         )
         let units = bolusAmount.doubleValue(for: .internationalUnit())
@@ -101,6 +100,7 @@ class PushNotificationManager {
         fat: HKQuantity,
         bolusAmount: HKQuantity,
         scheduledTime: Date?,
+        origin: RemoteCommandOrigin,
         completion: @escaping (Bool, String?) -> Void
     ) {
         func convertToOptionalInt(_ quantity: HKQuantity) -> Int? {
@@ -111,24 +111,22 @@ class PushNotificationManager {
         let proteinValue = convertToOptionalInt(protein)
         let fatValue = convertToOptionalInt(fat)
         let scheduledTimeInterval: TimeInterval? = scheduledTime?.timeIntervalSince1970
-        // Scheduling applies to meal nutrients only. Never attach insulin to a scheduled meal.
+        // A meal with an adjusted time keeps its bolus, which Trio enacts right away.
         let bolusAmountValue = MealBolusPolicy.commandBolus(
-            enteredAmount: bolusAmount.doubleValue(for: .internationalUnit()),
-            scheduledTime: scheduledTime
+            enteredAmount: bolusAmount.doubleValue(for: .internationalUnit())
         )
         guard carbsValue != nil || proteinValue != nil || fatValue != nil else {
             completion(false, "No nutrient data provided. At least one of carbs, fat, or protein must be greater than 0.")
             return
         }
-        let payload = CommandPayload(
+        let payload = Self.mealPayload(
             user: user,
-            commandType: .meal,
-            timestamp: Date().timeIntervalSince1970,
             bolusAmount: bolusAmountValue,
             carbs: carbsValue,
             protein: proteinValue,
             fat: fatValue,
             scheduledTime: scheduledTimeInterval,
+            knownThroughID: origin.knownThroughID,
             returnNotification: ReturnNotificationInfo.loopFollow()
         )
         let bolusUnits = bolusAmountValue.map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0
@@ -156,6 +154,54 @@ class PushNotificationManager {
             }
             completion(success, error)
         }
+    }
+
+    /// A bolus command with a command id of its own, so Trio enacts it at most once.
+    static func bolusPayload(
+        user: String,
+        bolusAmount: Decimal,
+        knownThroughID: String?,
+        returnNotification: ReturnNotificationInfo?,
+        now: Date = Date(),
+        commandID: String = UUID().uuidString
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: .bolus,
+            timestamp: now.timeIntervalSince1970,
+            bolusAmount: bolusAmount,
+            commandID: commandID,
+            knownThroughID: knownThroughID,
+            returnNotification: returnNotification
+        )
+    }
+
+    /// A meal command with a command id of its own, so Trio enacts it at most once.
+    static func mealPayload(
+        user: String,
+        bolusAmount: Decimal?,
+        carbs: Int?,
+        protein: Int?,
+        fat: Int?,
+        scheduledTime: TimeInterval?,
+        knownThroughID: String?,
+        returnNotification: ReturnNotificationInfo?,
+        now: Date = Date(),
+        commandID: String = UUID().uuidString
+    ) -> CommandPayload {
+        CommandPayload(
+            user: user,
+            commandType: .meal,
+            timestamp: now.timeIntervalSince1970,
+            bolusAmount: bolusAmount,
+            carbs: carbs,
+            protein: protein,
+            fat: fat,
+            scheduledTime: scheduledTime,
+            commandID: commandID,
+            knownThroughID: knownThroughID,
+            returnNotification: returnNotification
+        )
     }
 
     /// Trio confirms edit/delete through a return notification, so LoopFollow's own APNs credentials are required.
