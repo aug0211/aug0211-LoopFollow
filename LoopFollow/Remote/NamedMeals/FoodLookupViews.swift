@@ -98,6 +98,11 @@ struct FoodLookupView: View {
                 }
                 Button("Search", action: runSearch)
                     .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || working)
+                if FoodLookupKeys.usda == FoodLookupKeys.usdaDemoKey {
+                    NavigationLink(destination: FoodLookupSettingsView()) {
+                        Label("Get a Free USDA Key", systemImage: "key")
+                    }
+                }
             }
             // With results from the other source, a source that failed is only a note.
             ForEach(problems, id: \.self) { problem in
@@ -131,7 +136,7 @@ struct FoodLookupView: View {
     private var searchFooter: String {
         var text = "Searches USDA FoodData Central and Open Food Facts, which include many brands and some restaurant items."
         if FoodLookupKeys.usda == FoodLookupKeys.usdaDemoKey {
-            text += " USDA's shared demo key allows only a few searches an hour; a free key of your own can be added in Food Lookup settings."
+            text += " USDA's shared demo key allows only a few searches an hour; a free key of your own takes about two minutes."
         }
         return text
     }
@@ -363,8 +368,10 @@ struct PlatePhotoView: View {
         NavigationStack {
             Form {
                 if !hasKey {
-                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs an API key, kept on this phone only. Google's Gemini key is free; Claude and ChatGPT keys cost a few cents a photo.")) {
-                        NavigationLink("Add an API Key", destination: FoodLookupSettingsView())
+                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs one API key, kept on this phone only. Google's Gemini key is free and takes about a minute: the next screen walks through it, with links.")) {
+                        NavigationLink(destination: FoodLookupSettingsView()) {
+                            Label("Set Up a Free Key", systemImage: "key")
+                        }
                     }
                 } else {
                     Section(header: Text("Photo")) {
@@ -545,16 +552,17 @@ struct MealEstimateTag: View {
 
 // MARK: - Settings
 
-/// The API keys for food lookup, kept on this phone only.
+/// The API keys for food lookup, kept on this phone only. A service without a key shows how to get one, step by
+/// step, with links and a button that pastes the copied key.
 struct FoodLookupSettingsView: View {
     @State private var usdaKey = ""
     @State private var anthropicKey = ""
     @State private var openAIKey = ""
     @State private var geminiKey = ""
-    @ObservedObject private var geminiModel = Storage.shared.geminiModel
+    @State private var loaded = false
     @ObservedObject private var photoAIProvider = Storage.shared.photoAIProvider
     @ObservedObject private var openAIModel = Storage.shared.openAIModel
-    @State private var loaded = false
+    @ObservedObject private var geminiModel = Storage.shared.geminiModel
 
     /// The services with a key typed in, in the order shown.
     private var savedProviders: [PhotoAIProvider] {
@@ -567,74 +575,84 @@ struct FoodLookupSettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Barcodes")) {
-                Text("Looked up in Open Food Facts first, which needs no key, then in USDA's branded foods.")
+            Section {
+                Text("Barcodes and label photos work without any key. Search Foods works without one too, but slowly; a free USDA key fixes that. Photos of meals need one AI key: Gemini is free, Claude and ChatGPT cost a few cents a photo. Keys stay on this phone.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
-            Section(
-                header: Text("USDA FoodData Central"),
-                footer: Text("Used for Search Foods and some barcodes. Without a key of your own, USDA's shared demo key is used, which allows only a few searches an hour. A key of your own is free.")
-            ) {
-                SecureField("Your USDA key (optional)", text: $usdaKey)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                Link("Get a free key", destination: URL(string: "https://api.data.gov/signup/")!)
-            }
-            Section(
-                header: Text("Gemini (Google), free"),
-                footer: Text("A free key from Google AI Studio, with daily limits well above a few photos a day. On the free tier Google may use what's sent to improve its products. The model is the Gemini model name to use.")
-            ) {
-                SecureField("Gemini API key", text: $geminiKey)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                HStack {
-                    Text("Model")
-                    TextField("gemini-flash-latest", text: $geminiModel.value)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                }
-                Link("Get a free Gemini API key", destination: URL(string: "https://aistudio.google.com/apikey")!)
-            }
-            Section(
-                header: Text("Claude (Anthropic)"),
-                footer: Text("Comes from the Claude Console, a pay-as-you-go account separate from a Claude.ai subscription.")
-            ) {
-                SecureField("Anthropic API key", text: $anthropicKey)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                Link("Get an Anthropic API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
-            }
-            Section(
-                header: Text("ChatGPT (OpenAI)"),
-                footer: Text("Comes from the OpenAI API platform, a pay-as-you-go account separate from a ChatGPT subscription. The model is the OpenAI model name to use.")
-            ) {
-                SecureField("OpenAI API key", text: $openAIKey)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                HStack {
-                    Text("Model")
-                    TextField("gpt-5", text: $openAIModel.value)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                }
-                Link("Get an OpenAI API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
-            }
+
+            APIKeySetupSection(
+                title: "USDA FoodData Central",
+                cost: "Free",
+                purpose: "Makes Search Foods reliable. Without it, a shared demo key allows only a few searches an hour.",
+                steps: [
+                    .init("Open the sign-up form and enter your name and email.", link: "Open USDA Sign-Up", url: "https://api.data.gov/signup/"),
+                    .init("The key appears on the page and arrives by email right away."),
+                    .init("Copy the key, come back here and tap Paste Key."),
+                ],
+                keyHint: "USDA key",
+                key: $usdaKey
+            )
+
+            APIKeySetupSection(
+                title: "Gemini (Google)",
+                cost: "Free",
+                purpose: "Estimates meals from photos, and reads labels this phone can't. On the free tier Google may use what's sent to improve its products.",
+                steps: [
+                    .init("Open Google AI Studio and sign in with any Google account.", link: "Open Google AI Studio", url: "https://aistudio.google.com/apikey"),
+                    .init("Tap Create API key. If asked for a project, choose the one offered or create one."),
+                    .init("Copy the key (it starts with AIza), come back here and tap Paste Key."),
+                ],
+                keyHint: "Gemini API key",
+                key: $geminiKey,
+                modelPlaceholder: "gemini-flash-latest",
+                model: $geminiModel.value
+            )
+
+            APIKeySetupSection(
+                title: "Claude (Anthropic)",
+                cost: "Pay as you go",
+                purpose: "Estimates meals from photos, and reads labels this phone can't. About 1 to 3 cents a photo. A Claude.ai subscription doesn't include this.",
+                steps: [
+                    .init("Open the Claude Console and sign up or sign in.", link: "Open Claude Console", url: "https://console.anthropic.com/"),
+                    .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://console.anthropic.com/settings/billing"),
+                    .init("Under API Keys, tap Create Key and copy it (it starts with sk-ant-).", link: "Open API Keys", url: "https://console.anthropic.com/settings/keys"),
+                    .init("Come back here and tap Paste Key."),
+                ],
+                keyHint: "Anthropic API key",
+                key: $anthropicKey
+            )
+
+            APIKeySetupSection(
+                title: "ChatGPT (OpenAI)",
+                cost: "Pay as you go",
+                purpose: "Estimates meals from photos, and reads labels this phone can't. About 1 to 3 cents a photo. A ChatGPT Plus or Pro subscription doesn't include this.",
+                steps: [
+                    .init("Open the OpenAI platform and sign up or sign in.", link: "Open OpenAI Platform", url: "https://platform.openai.com/"),
+                    .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://platform.openai.com/settings/organization/billing/overview"),
+                    .init("Under API keys, tap Create new secret key and copy it (it starts with sk-).", link: "Open API Keys", url: "https://platform.openai.com/api-keys"),
+                    .init("Come back here and tap Paste Key."),
+                ],
+                keyHint: "OpenAI API key",
+                key: $openAIKey,
+                modelPlaceholder: "gpt-5",
+                model: $openAIModel.value
+            )
+
             Section(
                 header: Text("Photos"),
-                footer: Text("Used to estimate meals from photos, and to read labels this phone can't. A photo is sent only when you ask for an estimate or a label can't be read here.")
+                footer: Text("A photo is sent only when you ask for an estimate, or when a label can't be read on this phone.")
             ) {
                 if savedProviders.count > 1 {
                     Picker("Use", selection: $photoAIProvider.value) {
                         ForEach(savedProviders) { Text($0.name).tag($0.rawValue) }
                     }
                 } else {
-                    Text(savedProviders.first.map { "Using \($0.name)." } ?? "Add a key above to use photos.")
+                    Text(savedProviders.first.map { "Using \($0.name)." } ?? "Add a Gemini, Claude or ChatGPT key above to use photos.")
                         .foregroundColor(.secondary)
                 }
             }
+
             Section {
                 Text("Keys are kept in this phone's Keychain only. They are not shared through Nightscout, settings exports or backups, so add them on each phone that needs them.")
                     .font(.footnote)
@@ -645,11 +663,11 @@ struct FoodLookupSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !loaded else { return }
-            loaded = true
             usdaKey = FoodLookupKeys.load(FoodLookupKeys.usdaAccount) ?? ""
             anthropicKey = FoodLookupKeys.load(FoodLookupKeys.anthropicAccount) ?? ""
             openAIKey = FoodLookupKeys.load(FoodLookupKeys.openAIAccount) ?? ""
             geminiKey = FoodLookupKeys.load(FoodLookupKeys.geminiAccount) ?? ""
+            loaded = true
         }
         .onChange(of: usdaKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.usdaAccount) }
@@ -662,6 +680,115 @@ struct FoodLookupSettingsView: View {
         }
         .onChange(of: geminiKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.geminiAccount) }
+        }
+    }
+}
+
+/// One service's key: how to get it while none is saved, the key itself, and its model name where it has one.
+struct APIKeySetupSection: View {
+    struct Step: Identifiable {
+        let id = UUID()
+        var text: String
+        var link: String?
+        var url: URL?
+
+        init(_ text: String, link: String? = nil, url: String? = nil) {
+            self.text = text
+            self.link = link
+            self.url = url.flatMap(URL.init(string:))
+        }
+    }
+
+    let title: String
+    let cost: String
+    let purpose: String
+    let steps: [Step]
+    let keyHint: String
+    @Binding var key: String
+    var modelPlaceholder: String?
+    var model: Binding<String>?
+
+    @State private var showingSteps = false
+
+    init(
+        title: String,
+        cost: String,
+        purpose: String,
+        steps: [Step],
+        keyHint: String,
+        key: Binding<String>,
+        modelPlaceholder: String? = nil,
+        model: Binding<String>? = nil
+    ) {
+        self.title = title
+        self.cost = cost
+        self.purpose = purpose
+        self.steps = steps
+        self.keyHint = keyHint
+        _key = key
+        self.modelPlaceholder = modelPlaceholder
+        self.model = model
+    }
+
+    var body: some View {
+        Section(
+            header: HStack {
+                Text(title)
+                Spacer()
+                Text(cost)
+            },
+            footer: Text(purpose)
+        ) {
+            if key.isEmpty || showingSteps {
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(index + 1). \(step.text)")
+                            .font(.callout)
+                        if let link = step.link, let url = step.url {
+                            Link(destination: url) {
+                                Label(link, systemImage: "arrow.up.right.square")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            HStack {
+                if key.isEmpty {
+                    SecureField(keyHint, text: $key)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                } else {
+                    Label("Key saved", systemImage: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Spacer()
+                }
+                PasteButton(payloadType: String.self) { strings in
+                    let pasted = (strings.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !pasted.isEmpty else { return }
+                    DispatchQueue.main.async {
+                        key = pasted
+                        showingSteps = false
+                    }
+                }
+                .labelStyle(.titleOnly)
+                .buttonBorderShape(.capsule)
+            }
+
+            if !key.isEmpty {
+                if let model, let modelPlaceholder {
+                    HStack {
+                        Text("Model")
+                        TextField(modelPlaceholder, text: model)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                            .disableAutocorrection(true)
+                    }
+                }
+                Button(showingSteps ? "Hide Steps" : "How to Get a Key") { showingSteps.toggle() }
+                Button("Remove Key", role: .destructive) { key = "" }
+            }
         }
     }
 }
