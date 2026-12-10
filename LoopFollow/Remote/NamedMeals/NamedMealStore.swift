@@ -403,6 +403,12 @@ final class NamedMealStore {
         ingredients.first { $0.id == id }
     }
 
+    /// The item's name, or nil when its ingredient or saved meal is missing.
+    func itemName(of component: MealComponent) -> String? {
+        if let estimate = component.estimate { return estimate.name }
+        return component.isMeal ? mealsByID[component.itemID]?.name : ingredient(id: component.itemID)?.name
+    }
+
     /// True when a built meal uses this saved meal as one of its items.
     func isUsedInBuiltMeal(mealID: String) -> Bool {
         MealComposition.isUsed(itemID: mealID, isMeal: true, in: meals)
@@ -702,13 +708,23 @@ final class NamedMealStore {
         ]
         if let components = meal.components, !components.isEmpty {
             body["lfComponents"] = components.map { component -> [String: Any] in
-                [
+                var row: [String: Any] = [
                     "id": component.id,
                     "itemId": component.itemID,
                     "isMeal": component.isMeal,
                     "amount": component.amount,
                     "unit": component.unit.rawValue,
                 ]
+                if let estimate = component.estimate {
+                    row["estimate"] = [
+                        "name": estimate.name,
+                        "grams": estimate.grams,
+                        "carbs": estimate.carbs,
+                        "fat": estimate.fat,
+                        "protein": estimate.protein,
+                    ]
+                }
+                return row
             }
         }
         return body
@@ -721,12 +737,27 @@ final class NamedMealStore {
                   let amount = (row["amount"] as? NSNumber)?.doubleValue,
                   let unit = (row["unit"] as? String).flatMap(MealAmountUnit.init(rawValue:))
             else { return nil }
+            var estimate: MealEstimate?
+            if let value = row["estimate"] as? [String: Any] {
+                guard let name = value["name"] as? String,
+                      let grams = (value["grams"] as? NSNumber)?.doubleValue,
+                      let carbs = (value["carbs"] as? NSNumber)?.doubleValue
+                else { return nil }
+                estimate = MealEstimate(
+                    name: name,
+                    grams: grams,
+                    carbs: carbs,
+                    fat: (value["fat"] as? NSNumber)?.doubleValue ?? 0,
+                    protein: (value["protein"] as? NSNumber)?.doubleValue ?? 0
+                )
+            }
             return MealComponent(
                 id: row["id"] as? String ?? UUID().uuidString,
                 itemID: itemID,
                 isMeal: (row["isMeal"] as? NSNumber)?.boolValue ?? false,
                 amount: amount,
-                unit: unit
+                unit: unit,
+                estimate: estimate
             )
         }
         return components.count == rows.count ? components : nil

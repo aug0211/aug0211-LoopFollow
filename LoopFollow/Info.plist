@@ -57,7 +57,7 @@
 	<key>NSCalendarsUsageDescription</key>
 	<string>Loop Follow would like to access your calendar to save BG readings</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Used for scanning QR codes for remote authentication</string>
+	<string>Used for scanning QR codes for remote authentication, and barcodes, nutrition labels and meals for saved meals</string>
 	<key>NSContactsUsageDescription</key>
 	<string>This app requires access to contacts to update a contact image with real-time blood glucose information.</string>
 	<key>NSFaceIDUsageDescription</key>

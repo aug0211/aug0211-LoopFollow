@@ -106,12 +106,15 @@ struct MealInsightsView: View {
             footer: Text("The totals update for everyone when an ingredient changes. Meals already eaten keep their own numbers.")
         ) {
             ForEach(meal.components ?? []) { component in
-                let name = component.isMeal
-                    ? namedMeals.value.first(where: { $0.id == component.itemID })?.name
-                    : store.ingredient(id: component.itemID)?.name
+                let name = store.itemName(of: component)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name ?? "Missing item")
-                        .foregroundColor(name == nil ? .orange : .primary)
+                    HStack(spacing: 4) {
+                        Text(name ?? "Missing item")
+                            .foregroundColor(name == nil ? .orange : .primary)
+                        if component.estimate != nil {
+                            MealEstimateTag()
+                        }
+                    }
                     Text(MealAmountFormat.amount(component.amount, component.unit)
                         + (store.macros(of: component).map { " · " + MealBuilderFormat.macros($0) } ?? ""))
                         .font(.caption)

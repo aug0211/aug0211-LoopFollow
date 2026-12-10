@@ -79,23 +79,56 @@ enum MealAmountUnit: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// One item in a built meal: an ingredient, or another saved meal, and how much of it.
+/// An item worked out from a photo rather than kept as an ingredient: its name and the carbs, fat and protein in
+/// `grams` of it, as estimated.
+struct MealEstimate: Codable, Equatable {
+    var name: String
+    /// The weight the macros are for; 0 when no weight was estimated, so the item is measured in servings.
+    var grams: Double
+    var carbs: Double
+    var fat: Double
+    var protein: Double
+
+    var macros: MealMacros {
+        MealMacros(carbs: carbs, fat: fat, protein: protein)
+    }
+}
+
+/// One item in a built meal: an ingredient, another saved meal, or an estimated item, and how much of it.
 struct MealComponent: Codable, Equatable, Identifiable {
     /// Identifies the row; an item may appear more than once.
     let id: String
-    /// The ingredient's or saved meal's ID.
+    /// The ingredient's or saved meal's ID; the row's own ID for an estimated item.
     var itemID: String
     /// True for a saved meal used as an item, which is measured in servings only.
     var isMeal: Bool
     var amount: Double
     var unit: MealAmountUnit
+    /// Set for an item estimated from a photo, which carries its own macros.
+    var estimate: MealEstimate?
 
-    init(id: String = UUID().uuidString, itemID: String, isMeal: Bool, amount: Double, unit: MealAmountUnit) {
+    init(
+        id: String = UUID().uuidString,
+        itemID: String,
+        isMeal: Bool,
+        amount: Double,
+        unit: MealAmountUnit,
+        estimate: MealEstimate? = nil
+    ) {
         self.id = id
         self.itemID = itemID
         self.isMeal = isMeal
         self.amount = amount
         self.unit = unit
+        self.estimate = estimate
+    }
+
+    /// An estimated item at its estimated weight, or at 1 serving when no weight was estimated.
+    static func estimated(_ estimate: MealEstimate) -> MealComponent {
+        let id = UUID().uuidString
+        return estimate.grams > 0
+            ? MealComponent(id: id, itemID: id, isMeal: false, amount: estimate.grams, unit: .grams, estimate: estimate)
+            : MealComponent(id: id, itemID: id, isMeal: false, amount: 1, unit: .servings, estimate: estimate)
     }
 }
 
@@ -103,6 +136,12 @@ struct MealComponent: Codable, Equatable, Identifiable {
 enum MealComposition {
     /// Nesting deeper than this is treated as a loop.
     static let maxDepth = 6
+
+    /// The units an estimated item can be measured in: grams when a weight was estimated, and servings, where one
+    /// serving is the whole estimated amount.
+    static func units(for estimate: MealEstimate) -> [MealAmountUnit] {
+        estimate.grams > 0 ? [.grams, .servings] : [.servings]
+    }
 
     /// The units an ingredient can be measured in: servings always, grams when a serving's weight is known, mL and
     /// fl oz when its volume is known.
@@ -144,6 +183,16 @@ enum MealComposition {
         depth: Int = 0
     ) -> MealMacros? {
         guard component.amount >= 0, depth < maxDepth else { return nil }
+        if let estimate = component.estimate {
+            switch component.unit {
+            case .grams where estimate.grams > 0:
+                return estimate.macros.scaled(by: component.amount / estimate.grams)
+            case .servings:
+                return estimate.macros.scaled(by: component.amount)
+            default:
+                return nil
+            }
+        }
         if component.isMeal {
             guard let meal = meals[component.itemID], component.unit == .servings else { return nil }
             return mealMacros(meal, ingredients: ingredients, meals: meals, depth: depth + 1)?.scaled(by: component.amount)
@@ -185,7 +234,7 @@ enum MealComposition {
     /// True when `mealID` is `components` themselves or appears anywhere inside them, so adding it would make a loop.
     static func contains(mealID: String, in components: [MealComponent], meals: [String: NamedMeal], depth: Int = 0) -> Bool {
         guard depth < maxDepth else { return true }
-        for component in components where component.isMeal {
+        for component in components where component.isMeal && component.estimate == nil {
             if component.itemID == mealID { return true }
             if let inner = meals[component.itemID]?.components,
                contains(mealID: mealID, in: inner, meals: meals, depth: depth + 1)
@@ -199,7 +248,7 @@ enum MealComposition {
     /// True when any saved meal uses the item.
     static func isUsed(itemID: String, isMeal: Bool, in meals: [NamedMeal]) -> Bool {
         meals.contains { meal in
-            (meal.components ?? []).contains { $0.itemID == itemID && $0.isMeal == isMeal }
+            (meal.components ?? []).contains { $0.estimate == nil && $0.itemID == itemID && $0.isMeal == isMeal }
         }
     }
 }

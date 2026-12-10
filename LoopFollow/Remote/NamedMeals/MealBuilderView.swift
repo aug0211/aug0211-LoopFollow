@@ -10,6 +10,7 @@ struct IngredientsListView: View {
     @ObservedObject private var ingredients = Storage.shared.mealIngredients
     @ObservedObject private var namedMeals = Storage.shared.namedMeals
     @State private var editing: IngredientEditorView.Target?
+    @State private var lookup: FoodLookupView.Mode?
     @State private var search = ""
     private let store = NamedMealStore.shared
 
@@ -49,12 +50,24 @@ struct IngredientsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { editing = .new(name: "") } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add ingredient")
+                Menu {
+                    Button { editing = .new(name: "") } label: { Label("Enter It Yourself", systemImage: "square.and.pencil") }
+                    FoodLookupMenuItems(query: search) { lookup = $0 }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add ingredient")
             }
         }
         .sheet(item: $editing) { target in
             IngredientEditorView(target: target) { _ in editing = nil }
+        }
+        .sheet(item: $lookup) { mode in
+            FoodLookupView(mode: mode) { draft, note in
+                lookup = nil
+                guard let draft else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editing = .draft(draft, note: note) }
+            }
         }
         .onAppear { store.syncFromNightscout() }
     }
@@ -65,11 +78,14 @@ struct IngredientEditorView: View {
     enum Target: Identifiable {
         case new(name: String)
         case edit(MealIngredient)
+        /// A new ingredient filled in from a lookup, with a note on where its numbers came from.
+        case draft(MealIngredient, note: String)
 
         var id: String {
             switch self {
             case let .new(name): return "new-" + name
             case let .edit(ingredient): return ingredient.id
+            case let .draft(ingredient, _): return "draft-" + ingredient.id
             }
         }
     }
@@ -147,6 +163,14 @@ struct IngredientEditorView: View {
                     macroField("Protein", text: $proteinText)
                 }
 
+                if case let .draft(_, note) = target, !note.isEmpty {
+                    Section {
+                        Label(note, systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
                 if let problem {
                     Section {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -200,7 +224,7 @@ struct IngredientEditorView: View {
         switch target {
         case let .new(typed):
             name = typed
-        case let .edit(ingredient):
+        case let .edit(ingredient), let .draft(ingredient, _):
             name = ingredient.name
             servingLabel = ingredient.servingLabel
             gramsText = ingredient.servingGrams.map(MealAmountFormat.number) ?? ""
@@ -291,6 +315,7 @@ struct MealBuilderView: View {
     @State private var components: [MealComponent] = []
     @State private var amountTexts: [String: String] = [:]
     @State private var picking = false
+    @State private var estimatingFromPhoto = false
     @State private var problem: String?
     @State private var loaded = false
 
@@ -315,7 +340,7 @@ struct MealBuilderView: View {
 
                 Section(
                     header: Text("Items"),
-                    footer: Text("Ingredients and saved meals, each with its amount. Swipe an item to remove it.")
+                    footer: Text("Ingredients and saved meals, each with its amount. Swipe an item to remove it. Items estimated from a photo are marked Estimate; check them before dosing.")
                 ) {
                     ForEach($components) { $component in
                         componentRow($component)
@@ -323,6 +348,9 @@ struct MealBuilderView: View {
                     .onDelete { offsets in components.remove(atOffsets: offsets) }
                     Button { picking = true } label: {
                         Label("Add Item", systemImage: "plus.circle")
+                    }
+                    Button { estimatingFromPhoto = true } label: {
+                        Label("Estimate From a Photo", systemImage: "camera.viewfinder")
                     }
                 }
 
@@ -368,6 +396,14 @@ struct MealBuilderView: View {
                     }
                 }
             }
+            .sheet(isPresented: $estimatingFromPhoto) {
+                PlatePhotoView(onAdd: { added in
+                    for component in added {
+                        components.append(component)
+                        amountTexts[component.id] = MealAmountFormat.number((component.amount * 100).rounded() / 100)
+                    }
+                }, onClose: { estimatingFromPhoto = false })
+            }
             .sheet(isPresented: $picking) {
                 MealItemPicker(builtMealID: editing?.id, components: components) { component in
                     if let component {
@@ -384,9 +420,9 @@ struct MealBuilderView: View {
     @ViewBuilder
     private func componentRow(_ component: Binding<MealComponent>) -> some View {
         let item = component.wrappedValue
-        let ingredient = item.isMeal ? nil : store.ingredient(id: item.itemID)
-        let meal = item.isMeal ? namedMeals.value.first(where: { $0.id == item.itemID }) : nil
-        let units = ingredient.map(MealComposition.units(for:)) ?? [.servings]
+        let ingredient = item.isMeal || item.estimate != nil ? nil : store.ingredient(id: item.itemID)
+        let units = item.estimate.map(MealComposition.units(for:)) ?? ingredient.map(MealComposition.units(for:)) ?? [.servings]
+        let name = store.itemName(of: item)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 if item.isMeal {
@@ -394,8 +430,11 @@ struct MealBuilderView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                Text(ingredient?.name ?? meal?.name ?? "Missing item")
-                    .foregroundColor(ingredient == nil && meal == nil ? .orange : .primary)
+                Text(name ?? "Missing item")
+                    .foregroundColor(name == nil ? .orange : .primary)
+                if item.estimate != nil {
+                    MealEstimateTag()
+                }
             }
             HStack {
                 TextField("Amount", text: Binding(
@@ -414,13 +453,13 @@ struct MealBuilderView: View {
                         set: { newUnit in changeUnit(of: component, to: newUnit, ingredient: ingredient) }
                     )) {
                         ForEach(units) { unit in
-                            Text(unitName(unit, ingredient: ingredient)).tag(unit)
+                            Text(unitName(unit, of: item, ingredient: ingredient)).tag(unit)
                         }
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
                 } else {
-                    Text(unitName(.servings, ingredient: ingredient))
+                    Text(unitName(units.first ?? .servings, of: item, ingredient: ingredient))
                         .foregroundColor(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -442,7 +481,12 @@ struct MealBuilderView: View {
     private func changeUnit(of component: Binding<MealComponent>, to unit: MealAmountUnit, ingredient: MealIngredient?) {
         let current = component.wrappedValue
         guard unit != current.unit else { return }
-        if let ingredient,
+        if let estimate = current.estimate, estimate.grams > 0 {
+            let amount = unit == .grams ? current.amount * estimate.grams : current.amount / estimate.grams
+            let rounded = (amount * 100).rounded() / 100
+            component.wrappedValue.amount = rounded
+            amountTexts[current.id] = MealAmountFormat.number(rounded)
+        } else if let ingredient,
            let servings = MealComposition.servings(current.amount, current.unit, of: ingredient),
            let amount = MealComposition.amount(servings: servings, in: unit, of: ingredient)
         {
@@ -453,15 +497,19 @@ struct MealBuilderView: View {
         component.wrappedValue.unit = unit
     }
 
-    /// "serving (1 cup, 148 g)" so the size of a serving is always in view.
-    private func unitName(_ unit: MealAmountUnit, ingredient: MealIngredient?) -> String {
-        guard unit == .servings, let ingredient else { return unit == .servings ? "servings" : unit.shortName }
+    /// "servings of 1 cup (148 g)" so the size of a serving is always in view.
+    private func unitName(_ unit: MealAmountUnit, of item: MealComponent, ingredient: MealIngredient?) -> String {
+        guard unit == .servings else { return unit.shortName }
+        if let estimate = item.estimate {
+            return estimate.grams > 0 ? "× the estimate (\(MealAmountFormat.number(estimate.grams.rounded())) g)" : "× the estimate"
+        }
+        guard let ingredient else { return "servings" }
         return "servings of " + ingredient.servingText
     }
 
     /// " · 1.4 servings" when the amount is not given in servings.
     private func servingsNote(_ component: MealComponent, ingredient: MealIngredient?) -> String {
-        guard component.unit != .servings, let ingredient,
+        guard component.unit != .servings, component.estimate == nil, let ingredient,
               let servings = MealComposition.servings(component.amount, component.unit, of: ingredient)
         else { return "" }
         return " · " + MealAmountFormat.amount((servings * 100).rounded() / 100, .servings)
@@ -518,6 +566,7 @@ struct MealItemPicker: View {
     @ObservedObject private var mealOccurrences = Storage.shared.mealOccurrences
     @State private var search = ""
     @State private var newIngredient: IngredientEditorView.Target?
+    @State private var lookup: FoodLookupView.Mode?
     private let store = NamedMealStore.shared
 
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
@@ -552,6 +601,9 @@ struct MealItemPicker: View {
                     } label: {
                         Label(query.isEmpty ? "New Ingredient" : "New Ingredient “\(query)”", systemImage: "plus.circle")
                     }
+                }
+                Section(header: Text("Look it up")) {
+                    FoodLookupMenuItems(query: query) { lookup = $0 }
                 }
                 if !shownIngredients.isEmpty {
                     Section(header: Text("Ingredients")) {
@@ -593,6 +645,13 @@ struct MealItemPicker: View {
                     Button("Cancel") { onPick(nil) }
                 }
             }
+            .sheet(item: $lookup) { mode in
+                FoodLookupView(mode: mode) { draft, note in
+                    lookup = nil
+                    guard let draft else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { newIngredient = .draft(draft, note: note) }
+                }
+            }
             .sheet(item: $newIngredient) { target in
                 IngredientEditorView(target: target) { saved in
                     newIngredient = nil
@@ -626,5 +685,23 @@ enum MealBuilderFormat {
         return total > grams * 1.05
             ? "Carbs, fat and protein add up to \(MealAmountFormat.number(total)) g, more than the serving's \(MealAmountFormat.number(grams)) g. Check the numbers."
             : nil
+    }
+}
+
+/// "Search Foods", "Scan Barcode" and "Photo of a Label", as menu items or list rows.
+struct FoodLookupMenuItems: View {
+    var query: String
+    var onChoose: (FoodLookupView.Mode) -> Void
+
+    var body: some View {
+        Button { onChoose(.search(query)) } label: {
+            Label(query.isEmpty ? "Search Foods" : "Search Foods for “\(query)”", systemImage: "magnifyingglass")
+        }
+        Button { onChoose(.barcode) } label: {
+            Label("Scan Barcode", systemImage: "barcode.viewfinder")
+        }
+        Button { onChoose(.label) } label: {
+            Label("Photo of a Label", systemImage: "doc.text.viewfinder")
+        }
     }
 }

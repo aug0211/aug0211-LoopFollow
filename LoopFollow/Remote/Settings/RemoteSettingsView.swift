@@ -105,6 +105,7 @@ struct RemoteSettingsView: View {
                 ) {
                     NavigationLink("Saved meals", destination: NamedMealsListView())
                     if nsWriteAuth.value {
+                        NavigationLink("Food lookup", destination: FoodLookupSettingsView())
                         Stepper(
                             "Meal match tolerance: \(mealMatchTolerance.value) g",
                             value: $mealMatchTolerance.value,
