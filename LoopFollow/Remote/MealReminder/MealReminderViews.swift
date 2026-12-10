@@ -94,7 +94,7 @@ struct MealReminderSettingsSection: View {
         guard enabled.value else { return text }
         text += " " + permission.note
         if !MealReminderAlarmPermission.trioCanReply { text += "\n\n" + MealReminderAlarmPermission.noReplyNote }
-        text += "\n\nWith a Trio build from before Dec 10, 2026, the reminder starts only once LoopFollow is opened. Swipe a quick time to delete it."
+        text += "\n\nSwipe a quick time to delete it."
         return text
     }
 
