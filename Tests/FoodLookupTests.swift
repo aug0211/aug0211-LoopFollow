@@ -155,6 +155,12 @@ struct FoodLookupTests {
         #expect(portions.map(\.label) == ["1 cup", "1 berry"])
     }
 
+    @Test func usdaQueriesArePlainWords() {
+        #expect(USDAFoodData.searchWords("Ben & Jerry's \"Half Baked\" 1/2 cup") == "Ben Jerrys Half Baked 1 2 cup")
+        #expect(USDAFoodData.searchWords("pb&j") == "pb j")
+        #expect(USDAFoodData.searchWords(" & ") == "")
+    }
+
     @Test func barcodesCompareWithoutLeadingZeros() {
         #expect(FoodLookupFormat.barcodeKey("0016000275287") == FoodLookupFormat.barcodeKey("016000275287"))
     }

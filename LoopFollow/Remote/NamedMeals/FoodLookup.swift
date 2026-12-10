@@ -264,10 +264,12 @@ enum USDAFoodData {
     private static let proteinID = 1003
 
     static func search(_ query: String, brandedOnly: Bool = false) async throws -> [FoodLookupResult] {
+        let words = searchWords(query)
+        guard !words.isEmpty else { return [] }
         var components = URLComponents(string: base + "/foods/search")!
         components.queryItems = [
             URLQueryItem(name: "api_key", value: FoodLookupKeys.usda),
-            URLQueryItem(name: "query", value: query),
+            URLQueryItem(name: "query", value: words),
             URLQueryItem(name: "pageSize", value: "25"),
             URLQueryItem(
                 name: "dataType",
@@ -276,6 +278,14 @@ enum USDAFoodData {
         ]
         let object = try await FoodLookupHTTP.json(components.url!, service: name)
         return parseSearch(object)
+    }
+
+    /// The query as plain words. USDA reads characters such as & / " : ( - * as search operators and rejects a
+    /// query they leave malformed, so "Ben & Jerry's" is sent as "Ben Jerrys".
+    static func searchWords(_ query: String) -> String {
+        let withoutApostrophes = query.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "")
+        let spaced = String(withoutApostrophes.map { $0.isLetter || $0.isNumber ? $0 : " " })
+        return spaced.split(separator: " ").joined(separator: " ")
     }
 
     /// The branded food with this barcode, or nil.
