@@ -175,6 +175,21 @@ struct FoodLookupTests {
         #expect(result.items[0].grams == 180)
     }
 
+    @Test func readsChatGPTsAnswer() throws {
+        let response: [String: Any] = [
+            "choices": [[
+                "finish_reason": "stop",
+                "message": ["role": "assistant", "content": #"{"items":[],"note":"No food."}"#],
+            ]],
+        ]
+        let result = try MealPhotoEstimator.parseMeal(MealPhotoEstimator.chatGPTAnswer(response))
+        #expect(result.items.isEmpty)
+        #expect(result.note == "No food.")
+        #expect(throws: MealPhotoError.self) {
+            try MealPhotoEstimator.chatGPTAnswer(["choices": [["message": ["refusal": "Can't help."]]]])
+        }
+    }
+
     @Test func refusalsAreReported() {
         #expect(throws: MealPhotoError.self) {
             try MealPhotoEstimator.answer(["stop_reason": "refusal", "content": [[String: Any]]()])

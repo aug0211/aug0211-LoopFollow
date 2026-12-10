@@ -226,7 +226,7 @@ struct FoodLookupView: View {
     private var labelContent: some View {
         List {
             Section(footer: Text("Take the photo straight on, with the whole Nutrition Facts panel in view. It is read on this phone"
-                    + (MealPhotoEstimator.isAvailable ? ", or by Claude when the phone can't read it." : ".")))
+                    + (MealPhotoEstimator.isAvailable ? ", or by \(MealPhotoEstimator.providerName) when the phone can't read it." : ".")))
             {
                 PhotoInputButtons(onImage: read)
                     .disabled(working)
@@ -263,10 +263,10 @@ struct FoodLookupView: View {
                 LogManager.shared.log(category: .general, message: "Label reading failed: \(error.localizedDescription)")
             }
             if values.carbs == nil, MealPhotoEstimator.isAvailable {
-                status = "Asking Claude to read it…"
+                status = "Asking \(MealPhotoEstimator.providerName) to read it…"
                 do {
                     let read = try await MealPhotoEstimator.readLabel(image)
-                    onDraft(read.values.draft(name: read.name), "Read by Claude from the label photo. Check every number against the label before saving.")
+                    onDraft(read.values.draft(name: read.name), "Read by \(MealPhotoEstimator.providerName) from the label photo. Check every number against the label before saving.")
                 } catch {
                     message = error.localizedDescription
                 }
@@ -274,7 +274,7 @@ struct FoodLookupView: View {
             }
             guard values.foundAnything else {
                 message = "No nutrition facts could be read. Try again closer, straight on and in good light"
-                    + (MealPhotoEstimator.isAvailable ? "." : ", or add an Anthropic API key in Food Lookup settings so Claude can read labels.")
+                    + (MealPhotoEstimator.isAvailable ? "." : ", or add a Claude or ChatGPT API key in Food Lookup settings so AI can read labels.")
                 return
             }
             onDraft(values.draft(name: ""), "Read from the label photo on this phone. Check every number against the label; anything not read is 0.")
@@ -340,7 +340,7 @@ struct FoodServingChooser: View {
 
 // MARK: - Estimating from a photo
 
-/// Has Claude estimate the items in a photo of a meal, to review and add to a meal as estimated items.
+/// Has Claude or ChatGPT estimate the items in a photo of a meal, to review and add to a meal as estimated items.
 struct PlatePhotoView: View {
     var onAdd: ([MealComponent]) -> Void
     var onClose: () -> Void
@@ -359,8 +359,8 @@ struct PlatePhotoView: View {
         NavigationStack {
             Form {
                 if !hasKey {
-                    Section(footer: Text("Claude estimates each item's weight, carbs, fat and protein from the photo. It needs an Anthropic API key, kept on this phone only. Each photo costs a few cents on that key's account.")) {
-                        NavigationLink("Add an Anthropic API Key", destination: FoodLookupSettingsView())
+                    Section(footer: Text("Claude or ChatGPT estimates each item's weight, carbs, fat and protein from the photo. It needs an API key from Anthropic or OpenAI, kept on this phone only. Each photo costs a few cents on that key's account.")) {
+                        NavigationLink("Add an API Key", destination: FoodLookupSettingsView())
                     }
                 } else {
                     Section(header: Text("Photo")) {
@@ -418,7 +418,7 @@ struct PlatePhotoView: View {
                         }
                     }
                     if !result.note.isEmpty {
-                        Section(header: Text("Claude's note")) {
+                        Section(header: Text("\(MealPhotoEstimator.providerName)'s note")) {
                             Text(result.note).font(.callout)
                         }
                     }
@@ -545,6 +545,9 @@ struct MealEstimateTag: View {
 struct FoodLookupSettingsView: View {
     @State private var usdaKey = ""
     @State private var anthropicKey = ""
+    @State private var openAIKey = ""
+    @ObservedObject private var photoAIProvider = Storage.shared.photoAIProvider
+    @ObservedObject private var openAIModel = Storage.shared.openAIModel
     @State private var loaded = false
 
     var body: some View {
@@ -565,12 +568,43 @@ struct FoodLookupSettingsView: View {
             }
             Section(
                 header: Text("Claude (Anthropic)"),
-                footer: Text("Used to estimate meals from photos, and to read labels this phone can't. A photo is sent to Anthropic only when you ask for an estimate or a label can't be read here. Each photo costs a few cents on the key's account.")
+                footer: Text("Comes from the Claude Console, a pay-as-you-go account separate from a Claude.ai subscription.")
             ) {
                 SecureField("Anthropic API key", text: $anthropicKey)
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                 Link("Get an Anthropic API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+            }
+            Section(
+                header: Text("ChatGPT (OpenAI)"),
+                footer: Text("Comes from the OpenAI API platform, a pay-as-you-go account separate from a ChatGPT subscription. The model is the OpenAI model name to use.")
+            ) {
+                SecureField("OpenAI API key", text: $openAIKey)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                HStack {
+                    Text("Model")
+                    TextField("gpt-5", text: $openAIModel.value)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                }
+                Link("Get an OpenAI API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
+            }
+            Section(
+                header: Text("Photos"),
+                footer: Text("Used to estimate meals from photos, and to read labels this phone can't. A photo is sent only when you ask for an estimate or a label can't be read here. Each photo costs a few cents on the key's account.")
+            ) {
+                if !anthropicKey.isEmpty, !openAIKey.isEmpty {
+                    Picker("Use", selection: $photoAIProvider.value) {
+                        ForEach(PhotoAIProvider.allCases) { Text($0.name).tag($0.rawValue) }
+                    }
+                } else {
+                    Text(anthropicKey.isEmpty && openAIKey.isEmpty
+                        ? "Add a key above to use photos."
+                        : "Using \(anthropicKey.isEmpty ? "ChatGPT" : "Claude").")
+                        .foregroundColor(.secondary)
+                }
             }
             Section {
                 Text("Keys are kept in this phone's Keychain only. They are not shared through Nightscout, settings exports or backups, so add them on each phone that needs them.")
@@ -585,12 +619,16 @@ struct FoodLookupSettingsView: View {
             loaded = true
             usdaKey = FoodLookupKeys.load(FoodLookupKeys.usdaAccount) ?? ""
             anthropicKey = FoodLookupKeys.load(FoodLookupKeys.anthropicAccount) ?? ""
+            openAIKey = FoodLookupKeys.load(FoodLookupKeys.openAIAccount) ?? ""
         }
         .onChange(of: usdaKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.usdaAccount) }
         }
         .onChange(of: anthropicKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.anthropicAccount) }
+        }
+        .onChange(of: openAIKey) { _, value in
+            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.openAIAccount) }
         }
     }
 }

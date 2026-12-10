@@ -35,27 +35,60 @@ enum MealPhotoError: LocalizedError {
     case unreadable
 
     var errorDescription: String? {
+        let name = MealPhotoEstimator.providerName
         switch self {
-        case .noKey: return "Add an Anthropic API key in Food Lookup settings to estimate from photos."
-        case .rejectedKey: return "Anthropic rejected the API key. Check it in Food Lookup settings."
-        case .busy: return "Claude is busy right now. Try again in a minute."
-        case .refused: return "Claude declined to estimate this photo."
+        case .noKey: return "Add a Claude or ChatGPT API key in Food Lookup settings to use photos."
+        case .rejectedKey: return "\(name) rejected the API key. Check it in Food Lookup settings."
+        case .busy: return "\(name) is busy right now. Try again in a minute."
+        case .refused: return "\(name) declined to read this photo."
         case let .server(message): return message
-        case .unreadable: return "Claude's answer could not be read. Try again."
+        case .unreadable: return "\(name)'s answer could not be read. Try again."
         }
     }
 }
 
-/// Estimates meals and reads labels from photos with Claude, using the API key kept on this phone. Each photo
-/// costs a few cents on the key's account.
+/// The AI service that reads photos, each with its own API key.
+enum PhotoAIProvider: String, CaseIterable, Identifiable {
+    case claude
+    case chatGPT
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .claude: return "Claude"
+        case .chatGPT: return "ChatGPT"
+        }
+    }
+
+    var key: String? {
+        switch self {
+        case .claude: return FoodLookupKeys.anthropic
+        case .chatGPT: return FoodLookupKeys.openAI
+        }
+    }
+}
+
+/// Estimates meals and reads labels from photos with Claude or ChatGPT, using the API key kept on this phone. Each
+/// photo costs a few cents on the key's account.
 enum MealPhotoEstimator {
     static let model = "claude-opus-5-5"
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
+    private static let openAIEndpoint = URL(string: "https://api.openai.com/v1/chat/completions")!
     private static let apiVersion = "2026-10-21"
     /// Lets the API answer with another model when this one declines, rather than returning nothing.
     private static let fallbackBeta = "server-side-fallback-2026-07-01"
 
-    static var isAvailable: Bool { FoodLookupKeys.anthropic != nil }
+    /// The chosen service when its key is saved, else whichever has a key.
+    static var provider: PhotoAIProvider? {
+        let preferred = PhotoAIProvider(rawValue: Storage.shared.photoAIProvider.value) ?? .claude
+        if preferred.key != nil { return preferred }
+        return PhotoAIProvider.allCases.first { $0.key != nil }
+    }
+
+    static var isAvailable: Bool { provider != nil }
+
+    static var providerName: String { provider?.name ?? "AI" }
 
     // MARK: Plate photos
 
@@ -176,10 +209,19 @@ enum MealPhotoEstimator {
 
     // MARK: Request
 
-    /// Sends one photo and returns Claude's JSON answer, which follows `schema`.
+    /// Sends one photo and returns the JSON answer, which follows `schema`.
     private static func send(image: UIImage, system: String, prompt: String, schema: [String: Any]) async throws -> [String: Any] {
-        guard let key = FoodLookupKeys.anthropic else { throw MealPhotoError.noKey }
+        guard let provider, let key = provider.key else { throw MealPhotoError.noKey }
         guard let jpeg = jpeg(image) else { throw MealPhotoError.server("The photo could not be prepared.") }
+        switch provider {
+        case .claude:
+            return try await sendToClaude(jpeg: jpeg, key: key, system: system, prompt: prompt, schema: schema)
+        case .chatGPT:
+            return try await sendToChatGPT(jpeg: jpeg, key: key, system: system, prompt: prompt, schema: schema)
+        }
+    }
+
+    private static func sendToClaude(jpeg: Data, key: String, system: String, prompt: String, schema: [String: Any]) async throws -> [String: Any] {
 
         let body: [String: Any] = [
             "model": model,
@@ -225,6 +267,68 @@ enum MealPhotoEstimator {
         return try answer(object)
     }
 
+    private static func sendToChatGPT(jpeg: Data, key: String, system: String, prompt: String, schema: [String: Any]) async throws -> [String: Any] {
+        let typedModel = Storage.shared.openAIModel.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: [String: Any] = [
+            "model": typedModel.isEmpty ? "gpt-5" : typedModel,
+            "max_completion_tokens": 16000,
+            "response_format": [
+                "type": "json_schema",
+                "json_schema": ["name": "answer", "strict": true, "schema": schema],
+            ],
+            "messages": [
+                ["role": "system", "content": system],
+                [
+                    "role": "user",
+                    "content": [
+                        ["type": "text", "text": prompt],
+                        [
+                            "type": "image_url",
+                            "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString(), "detail": "high"],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+
+        var request = URLRequest(url: openAIEndpoint, timeoutInterval: 180)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard status == 200 else {
+            let error = object?["error"] as? [String: Any]
+            let message = error?["message"] as? String
+            LogManager.shared.log(category: .general, message: "ChatGPT photo request failed: \(status) \(message ?? "")")
+            switch status {
+            case 401, 403: throw MealPhotoError.rejectedKey
+            case 429 where error?["code"] as? String == "insufficient_quota":
+                throw MealPhotoError.server("ChatGPT: the API account is out of credit. Add credit at platform.openai.com.")
+            case 429, 500 ..< 600: throw MealPhotoError.busy
+            default: throw MealPhotoError.server(message.map { "ChatGPT: \($0)" } ?? "ChatGPT answered with error \(status).")
+            }
+        }
+        return try chatGPTAnswer(object)
+    }
+
+    /// The JSON in a Chat Completions answer, after checking it finished normally.
+    static func chatGPTAnswer(_ response: [String: Any]?) throws -> [String: Any] {
+        guard let choice = (response?["choices"] as? [[String: Any]])?.first,
+              let message = choice["message"] as? [String: Any]
+        else { throw MealPhotoError.unreadable }
+        if let refusal = message["refusal"] as? String, !refusal.isEmpty { throw MealPhotoError.refused }
+        if choice["finish_reason"] as? String == "length" { throw MealPhotoError.unreadable }
+        guard let text = message["content"] as? String,
+              let data = text.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { throw MealPhotoError.unreadable }
+        return object
+    }
+
     /// The JSON in the response's text, after checking it finished normally.
     static func answer(_ response: [String: Any]?) throws -> [String: Any] {
         guard let response else { throw MealPhotoError.unreadable }
@@ -244,7 +348,7 @@ enum MealPhotoEstimator {
         return object
     }
 
-    /// The photo at most 1568 points on its long side, which is as much detail as Claude uses.
+    /// The photo at most 1568 points on its long side, which is as much detail as either service uses.
     private static func jpeg(_ image: UIImage) -> Data? {
         let maxSide: CGFloat = 1568
         let size = image.size

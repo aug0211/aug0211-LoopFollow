@@ -18,7 +18,7 @@ enum FoodSource: String {
         case .usda: return "USDA FoodData Central"
         case .openFoodFacts: return "Open Food Facts"
         case .label: return "the label photo"
-        case .ai: return "Claude, from the photo"
+        case .ai: return MealPhotoEstimator.providerName + ", from the photo"
         }
     }
 }
@@ -136,12 +136,13 @@ enum FoodLookupFormat {
 
 // MARK: - Keys
 
-/// The USDA and Anthropic API keys, kept in this phone's Keychain only: not synced to Nightscout, not in settings
+/// The USDA, Anthropic and OpenAI API keys, kept in this phone's Keychain only: not synced to Nightscout, not in settings
 /// exports and not in backups.
 enum FoodLookupKeys {
     private static let service = "LoopFollowFoodLookup"
     static let usdaAccount = "usdaKey"
     static let anthropicAccount = "anthropicKey"
+    static let openAIAccount = "openAIKey"
 
     /// USDA's shared key for trying the API, limited to a few requests an hour.
     static let usdaDemoKey = "DEMO_KEY"
@@ -153,6 +154,11 @@ enum FoodLookupKeys {
 
     static var anthropic: String? {
         let saved = load(anthropicAccount) ?? ""
+        return saved.isEmpty ? nil : saved
+    }
+
+    static var openAI: String? {
+        let saved = load(openAIAccount) ?? ""
         return saved.isEmpty ? nil : saved
     }
 
