@@ -225,6 +225,7 @@ enum FoodLookupHTTP {
         case 401, 403: throw FoodLookupError.rejectedKey(service)
         case 404: throw FoodLookupError.notFound
         case 429: throw FoodLookupError.rateLimited(service)
+        case 502, 503, 504: throw FoodLookupError.server("\(service) is overloaded right now.")
         default: throw FoodLookupError.server("\(service) answered with error \(status).")
         }
         guard let object = try? JSONSerialization.jsonObject(with: data) else { throw FoodLookupError.unreadable }
@@ -496,17 +497,25 @@ enum FoodLookup {
     /// USDA and Open Food Facts together. A source that fails is left out unless both fail.
     static func search(_ query: String) async -> (results: [FoodLookupResult], problems: [String]) {
         async let usda = capture { try await USDAFoodData.search(query) }
-        async let off = capture { try await OpenFoodFacts.search(query) }
+        // Open Food Facts' search is often briefly overloaded, so one failure gets one retry.
+        async let off = capture {
+            do {
+                return try await OpenFoodFacts.search(query)
+            } catch {
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                return try await OpenFoodFacts.search(query)
+            }
+        }
         let (usdaResult, offResult) = await (usda, off)
         var results: [FoodLookupResult] = []
         var problems: [String] = []
         switch usdaResult {
         case let .success(found): results += found
-        case let .failure(error): problems.append("USDA: " + error.localizedDescription)
+        case let .failure(error): problems.append(error.localizedDescription)
         }
         switch offResult {
         case let .success(found): results += found
-        case let .failure(error): problems.append("Open Food Facts: " + error.localizedDescription)
+        case let .failure(error): problems.append(error.localizedDescription)
         }
         return (results, problems)
     }

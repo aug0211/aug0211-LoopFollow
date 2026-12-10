@@ -99,10 +99,14 @@ struct FoodLookupView: View {
                 Button("Search", action: runSearch)
                     .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || working)
             }
+            // With results from the other source, a source that failed is only a note.
             ForEach(problems, id: \.self) { problem in
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundColor(.orange)
+                Label(
+                    results.isEmpty ? problem : problem + " Showing the other source's results.",
+                    systemImage: results.isEmpty ? "exclamationmark.triangle.fill" : "info.circle"
+                )
+                .font(.footnote)
+                .foregroundColor(results.isEmpty ? .orange : .secondary)
             }
             if searched, !working, results.isEmpty, problems.isEmpty {
                 Text("Nothing found. Try fewer or different words.")
