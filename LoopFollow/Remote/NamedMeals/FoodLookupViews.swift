@@ -99,8 +99,8 @@ struct FoodLookupView: View {
                 Button("Search", action: runSearch)
                     .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || working)
                 if FoodLookupKeys.usda == FoodLookupKeys.usdaDemoKey {
-                    NavigationLink(destination: FoodLookupSettingsView()) {
-                        Label("Get a Free USDA Key", systemImage: "key")
+                    NavigationLink(destination: APIKeySetupView(service: .usda)) {
+                        Label("Optional: Get a Free USDA Key", systemImage: "key")
                     }
                 }
             }
@@ -368,10 +368,11 @@ struct PlatePhotoView: View {
         NavigationStack {
             Form {
                 if !hasKey {
-                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs one API key, kept on this phone only. Google's Gemini key is free and takes about a minute: the next screen walks through it, with links.")) {
-                        NavigationLink(destination: FoodLookupSettingsView()) {
-                            Label("Set Up a Free Key", systemImage: "key")
+                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs one API key, and only one, kept on this phone. Google's Gemini key is free and takes about a minute; the next screen walks through it. Claude and ChatGPT are paid alternatives, under Other Choices.")) {
+                        NavigationLink(destination: APIKeySetupView(service: .gemini)) {
+                            Label("Set Up a Free Gemini Key", systemImage: "key")
                         }
+                        NavigationLink("Other Choices", destination: FoodLookupSettingsView())
                     }
                 } else {
                     Section(header: Text("Photo")) {
@@ -552,104 +553,153 @@ struct MealEstimateTag: View {
 
 // MARK: - Settings
 
-/// The API keys for food lookup, kept on this phone only. A service without a key shows how to get one, step by
-/// step, with links and a button that pastes the copied key.
-struct FoodLookupSettingsView: View {
-    @State private var usdaKey = ""
-    @State private var anthropicKey = ""
-    @State private var openAIKey = ""
-    @State private var geminiKey = ""
-    @State private var loaded = false
-    @ObservedObject private var photoAIProvider = Storage.shared.photoAIProvider
-    @ObservedObject private var openAIModel = Storage.shared.openAIModel
-    @ObservedObject private var geminiModel = Storage.shared.geminiModel
+/// A service food lookup can use with a key of the person's own.
+enum FoodLookupService: String, CaseIterable, Identifiable {
+    case usda
+    case gemini
+    case claude
+    case chatGPT
 
-    /// The services with a key typed in, in the order shown.
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .usda: return "USDA FoodData Central"
+        case .gemini: return "Gemini (Google)"
+        case .claude: return "Claude (Anthropic)"
+        case .chatGPT: return "ChatGPT (OpenAI)"
+        }
+    }
+
+    var cost: String {
+        switch self {
+        case .usda, .gemini: return "Free"
+        case .claude, .chatGPT: return "Paid"
+        }
+    }
+
+    var account: String {
+        switch self {
+        case .usda: return FoodLookupKeys.usdaAccount
+        case .gemini: return FoodLookupKeys.geminiAccount
+        case .claude: return FoodLookupKeys.anthropicAccount
+        case .chatGPT: return FoodLookupKeys.openAIAccount
+        }
+    }
+
+    var provider: PhotoAIProvider? {
+        switch self {
+        case .usda: return nil
+        case .gemini: return .gemini
+        case .claude: return .claude
+        case .chatGPT: return .chatGPT
+        }
+    }
+
+    var savedKey: String {
+        FoodLookupKeys.load(account) ?? ""
+    }
+
+    var purpose: String {
+        switch self {
+        case .usda:
+            return "Optional. Makes Search Foods reliable. Without it, Search Foods uses a shared demo key that allows only a few searches an hour, and Open Food Facts results still show."
+        case .gemini:
+            return "Optional. Lets LoopFollow estimate a meal from a photo, and read labels this phone can't. This is the free choice: you only need it, or one of the paid ones, not all of them. On the free tier Google may use what's sent to improve its products."
+        case .claude:
+            return "Optional, and paid. An alternative to Gemini for meal photos, at about 1 to 3 cents a photo. Only needed if you'd rather use Claude than Gemini. A Claude.ai subscription doesn't include this."
+        case .chatGPT:
+            return "Optional, and paid. An alternative to Gemini for meal photos, at about 1 to 3 cents a photo. Only needed if you'd rather use ChatGPT than Gemini. A ChatGPT Plus or Pro subscription doesn't include this."
+        }
+    }
+
+    var steps: [APIKeySetupView.Step] {
+        switch self {
+        case .usda:
+            return [
+                .init("Open the sign-up form and enter your name and email.", link: "Open USDA Sign-Up", url: "https://api.data.gov/signup/"),
+                .init("The key appears on the page and arrives by email right away."),
+                .init("Copy the key, come back here and tap Paste Key."),
+            ]
+        case .gemini:
+            return [
+                .init("Open Google AI Studio and sign in with any Google account.", link: "Open Google AI Studio", url: "https://aistudio.google.com/apikey"),
+                .init("Tap Create API key. If asked for a project, choose the one offered or create one."),
+                .init("Copy the key (it starts with AIza), come back here and tap Paste Key."),
+            ]
+        case .claude:
+            return [
+                .init("Open the Claude Console and sign up or sign in.", link: "Open Claude Console", url: "https://console.anthropic.com/"),
+                .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://console.anthropic.com/settings/billing"),
+                .init("Under API Keys, tap Create Key and copy it (it starts with sk-ant-).", link: "Open API Keys", url: "https://console.anthropic.com/settings/keys"),
+                .init("Come back here and tap Paste Key."),
+            ]
+        case .chatGPT:
+            return [
+                .init("Open the OpenAI platform and sign up or sign in.", link: "Open OpenAI Platform", url: "https://platform.openai.com/"),
+                .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://platform.openai.com/settings/organization/billing/overview"),
+                .init("Under API keys, tap Create new secret key and copy it (it starts with sk-).", link: "Open API Keys", url: "https://platform.openai.com/api-keys"),
+                .init("Come back here and tap Paste Key."),
+            ]
+        }
+    }
+
+    var keyHint: String {
+        switch self {
+        case .usda: return "USDA key"
+        case .gemini: return "Gemini API key"
+        case .claude: return "Anthropic API key"
+        case .chatGPT: return "OpenAI API key"
+        }
+    }
+
+    var model: (placeholder: String, value: StorageValue<String>)? {
+        switch self {
+        case .usda, .claude: return nil
+        case .gemini: return ("gemini-flash-latest", Storage.shared.geminiModel)
+        case .chatGPT: return ("gpt-5", Storage.shared.openAIModel)
+        }
+    }
+}
+
+/// What food lookup can do, which keys are optional, and each key's status. Each service opens its own setup page.
+struct FoodLookupSettingsView: View {
+    @ObservedObject private var photoAIProvider = Storage.shared.photoAIProvider
+    @State private var saved: Set<FoodLookupService> = []
+
     private var savedProviders: [PhotoAIProvider] {
-        [
-            geminiKey.isEmpty ? nil : PhotoAIProvider.gemini,
-            anthropicKey.isEmpty ? nil : .claude,
-            openAIKey.isEmpty ? nil : .chatGPT,
-        ].compactMap { $0 }
+        FoodLookupService.allCases.filter { saved.contains($0) }.compactMap(\.provider)
     }
 
     var body: some View {
         Form {
-            Section {
-                Text("Barcodes and label photos work without any key. Search Foods works without one too, but slowly; a free USDA key fixes that. Photos of meals need one AI key: Gemini is free, Claude and ChatGPT cost a few cents a photo. Keys stay on this phone.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
+            Section(
+                header: Text("No key needed"),
+                footer: Text("All of these work as soon as LoopFollow is installed. Every key below is optional.")
+            ) {
+                Label("Scan Barcode", systemImage: "barcode.viewfinder")
+                Label("Photo of a Label", systemImage: "doc.text.viewfinder")
+                Label("Search Foods (a few searches an hour)", systemImage: "magnifyingglass")
             }
 
-            APIKeySetupSection(
-                title: "USDA FoodData Central",
-                cost: "Free",
-                purpose: "Makes Search Foods reliable. Without it, a shared demo key allows only a few searches an hour.",
-                steps: [
-                    .init("Open the sign-up form and enter your name and email.", link: "Open USDA Sign-Up", url: "https://api.data.gov/signup/"),
-                    .init("The key appears on the page and arrives by email right away."),
-                    .init("Copy the key, come back here and tap Paste Key."),
-                ],
-                keyHint: "USDA key",
-                key: $usdaKey
-            )
-
-            APIKeySetupSection(
-                title: "Gemini (Google)",
-                cost: "Free",
-                purpose: "Estimates meals from photos, and reads labels this phone can't. On the free tier Google may use what's sent to improve its products.",
-                steps: [
-                    .init("Open Google AI Studio and sign in with any Google account.", link: "Open Google AI Studio", url: "https://aistudio.google.com/apikey"),
-                    .init("Tap Create API key. If asked for a project, choose the one offered or create one."),
-                    .init("Copy the key (it starts with AIza), come back here and tap Paste Key."),
-                ],
-                keyHint: "Gemini API key",
-                key: $geminiKey,
-                modelPlaceholder: "gemini-flash-latest",
-                model: $geminiModel.value
-            )
-
-            APIKeySetupSection(
-                title: "Claude (Anthropic)",
-                cost: "Pay as you go",
-                purpose: "Estimates meals from photos, and reads labels this phone can't. About 1 to 3 cents a photo. A Claude.ai subscription doesn't include this.",
-                steps: [
-                    .init("Open the Claude Console and sign up or sign in.", link: "Open Claude Console", url: "https://console.anthropic.com/"),
-                    .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://console.anthropic.com/settings/billing"),
-                    .init("Under API Keys, tap Create Key and copy it (it starts with sk-ant-).", link: "Open API Keys", url: "https://console.anthropic.com/settings/keys"),
-                    .init("Come back here and tap Paste Key."),
-                ],
-                keyHint: "Anthropic API key",
-                key: $anthropicKey
-            )
-
-            APIKeySetupSection(
-                title: "ChatGPT (OpenAI)",
-                cost: "Pay as you go",
-                purpose: "Estimates meals from photos, and reads labels this phone can't. About 1 to 3 cents a photo. A ChatGPT Plus or Pro subscription doesn't include this.",
-                steps: [
-                    .init("Open the OpenAI platform and sign up or sign in.", link: "Open OpenAI Platform", url: "https://platform.openai.com/"),
-                    .init("Add credit under Billing; $5 lasts a long time.", link: "Open Billing", url: "https://platform.openai.com/settings/organization/billing/overview"),
-                    .init("Under API keys, tap Create new secret key and copy it (it starts with sk-).", link: "Open API Keys", url: "https://platform.openai.com/api-keys"),
-                    .init("Come back here and tap Paste Key."),
-                ],
-                keyHint: "OpenAI API key",
-                key: $openAIKey,
-                modelPlaceholder: "gpt-5",
-                model: $openAIModel.value
-            )
+            Section(
+                header: Text("Better searches: optional, free"),
+                footer: Text("Add this if Search Foods says USDA is limiting requests.")
+            ) {
+                serviceRow(.usda, missing: "Not set up: using the shared demo key")
+            }
 
             Section(
-                header: Text("Photos"),
-                footer: Text("A photo is sent only when you ask for an estimate, or when a label can't be read on this phone.")
+                header: Text("Meal photos: optional, one key is enough"),
+                footer: Text(photosFooter)
             ) {
+                serviceRow(.gemini, missing: "Not set up", note: "Recommended: free")
+                serviceRow(.claude, missing: "Not set up", note: "Paid alternative")
+                serviceRow(.chatGPT, missing: "Not set up", note: "Paid alternative")
                 if savedProviders.count > 1 {
-                    Picker("Use", selection: $photoAIProvider.value) {
+                    Picker("Use for photos", selection: $photoAIProvider.value) {
                         ForEach(savedProviders) { Text($0.name).tag($0.rawValue) }
                     }
-                } else {
-                    Text(savedProviders.first.map { "Using \($0.name)." } ?? "Add a Gemini, Claude or ChatGPT key above to use photos.")
-                        .foregroundColor(.secondary)
                 }
             }
 
@@ -661,31 +711,57 @@ struct FoodLookupSettingsView: View {
         }
         .navigationTitle("Food Lookup")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            guard !loaded else { return }
-            usdaKey = FoodLookupKeys.load(FoodLookupKeys.usdaAccount) ?? ""
-            anthropicKey = FoodLookupKeys.load(FoodLookupKeys.anthropicAccount) ?? ""
-            openAIKey = FoodLookupKeys.load(FoodLookupKeys.openAIAccount) ?? ""
-            geminiKey = FoodLookupKeys.load(FoodLookupKeys.geminiAccount) ?? ""
-            loaded = true
+        .onAppear(perform: refresh)
+    }
+
+    private var photosFooter: String {
+        switch savedProviders.count {
+        case 0:
+            return "Estimate From a Photo needs one of these three, and only one. Gemini is free; set up Claude or ChatGPT only if you'd rather pay for one of them."
+        case 1:
+            return "Estimate From a Photo is ready, using \(savedProviders[0].name). No other key is needed."
+        default:
+            return "Estimate From a Photo is ready. More than one key is saved, so choose which to use; the others are not needed."
         }
-        .onChange(of: usdaKey) { _, value in
-            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.usdaAccount) }
+    }
+
+    private func serviceRow(_ service: FoodLookupService, missing: String, note: String? = nil) -> some View {
+        let isSaved = saved.contains(service)
+        return NavigationLink(destination: APIKeySetupView(service: service)) {
+            HStack(spacing: 12) {
+                Image(systemName: isSaved ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(isSaved ? .green : .secondary)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(service.title)
+                        if let note {
+                            Text(note)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(service.cost == "Free" ? .green : .secondary)
+                        }
+                    }
+                    Text(isSaved ? (inUse(service) ? "Key saved · in use" : "Key saved") : missing)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
         }
-        .onChange(of: anthropicKey) { _, value in
-            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.anthropicAccount) }
-        }
-        .onChange(of: openAIKey) { _, value in
-            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.openAIAccount) }
-        }
-        .onChange(of: geminiKey) { _, value in
-            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.geminiAccount) }
-        }
+    }
+
+    private func inUse(_ service: FoodLookupService) -> Bool {
+        guard let provider = service.provider else { return true }
+        guard savedProviders.count > 1 else { return true }
+        return MealPhotoEstimator.provider == provider
+    }
+
+    private func refresh() {
+        saved = Set(FoodLookupService.allCases.filter { !$0.savedKey.isEmpty })
     }
 }
 
-/// One service's key: how to get it while none is saved, the key itself, and its model name where it has one.
-struct APIKeySetupSection: View {
+/// Getting, saving and removing one service's key, step by step, with links and a button that pastes the copied key.
+struct APIKeySetupView: View {
     struct Step: Identifiable {
         let id = UUID()
         var text: String
@@ -699,48 +775,22 @@ struct APIKeySetupSection: View {
         }
     }
 
-    let title: String
-    let cost: String
-    let purpose: String
-    let steps: [Step]
-    let keyHint: String
-    @Binding var key: String
-    var modelPlaceholder: String?
-    var model: Binding<String>?
+    let service: FoodLookupService
 
-    @State private var showingSteps = false
-
-    init(
-        title: String,
-        cost: String,
-        purpose: String,
-        steps: [Step],
-        keyHint: String,
-        key: Binding<String>,
-        modelPlaceholder: String? = nil,
-        model: Binding<String>? = nil
-    ) {
-        self.title = title
-        self.cost = cost
-        self.purpose = purpose
-        self.steps = steps
-        self.keyHint = keyHint
-        _key = key
-        self.modelPlaceholder = modelPlaceholder
-        self.model = model
-    }
+    @State private var key = ""
+    @State private var model = ""
+    @State private var loaded = false
+    @State private var confirmRemove = false
 
     var body: some View {
-        Section(
-            header: HStack {
-                Text(title)
-                Spacer()
-                Text(cost)
-            },
-            footer: Text(purpose)
-        ) {
-            if key.isEmpty || showingSteps {
-                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+        Form {
+            Section(header: Text(service.cost)) {
+                Text(service.purpose)
+                    .font(.callout)
+            }
+
+            Section(header: Text(key.isEmpty ? "How to get a key" : "How to get a new key")) {
+                ForEach(Array(service.steps.enumerated()), id: \.element.id) { index, step in
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(index + 1). \(step.text)")
                             .font(.callout)
@@ -754,41 +804,57 @@ struct APIKeySetupSection: View {
                 }
             }
 
-            HStack {
-                if key.isEmpty {
-                    SecureField(keyHint, text: $key)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                } else {
-                    Label("Key saved", systemImage: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Spacer()
-                }
-                PasteButton(payloadType: String.self) { strings in
-                    let pasted = (strings.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !pasted.isEmpty else { return }
-                    DispatchQueue.main.async {
-                        key = pasted
-                        showingSteps = false
-                    }
-                }
-                .labelStyle(.titleOnly)
-                .buttonBorderShape(.capsule)
-            }
-
-            if !key.isEmpty {
-                if let model, let modelPlaceholder {
-                    HStack {
-                        Text("Model")
-                        TextField(modelPlaceholder, text: model)
-                            .multilineTextAlignment(.trailing)
+            Section(header: Text("Key"), footer: Text("Kept in this phone's Keychain only.")) {
+                HStack {
+                    if key.isEmpty {
+                        SecureField(service.keyHint, text: $key)
                             .textInputAutocapitalization(.never)
                             .disableAutocorrection(true)
+                    } else {
+                        Label("Key saved", systemImage: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Spacer()
                     }
+                    PasteButton(payloadType: String.self) { strings in
+                        let pasted = (strings.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !pasted.isEmpty else { return }
+                        DispatchQueue.main.async { key = pasted }
+                    }
+                    .labelStyle(.titleOnly)
+                    .buttonBorderShape(.capsule)
                 }
-                Button(showingSteps ? "Hide Steps" : "How to Get a Key") { showingSteps.toggle() }
-                Button("Remove Key", role: .destructive) { key = "" }
+                if !key.isEmpty {
+                    Button("Remove Key", role: .destructive) { confirmRemove = true }
+                }
             }
+
+            if let modelSetting = service.model, !key.isEmpty {
+                Section(
+                    header: Text("Model"),
+                    footer: Text("Leave as is unless an error says the model isn't found. Blank uses \(modelSetting.placeholder).")
+                ) {
+                    TextField(modelSetting.placeholder, text: $model)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                }
+            }
+        }
+        .navigationTitle(service.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove the \(service.title) key?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { key = "" }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            key = service.savedKey
+            model = service.model?.value.value ?? ""
+            loaded = true
+        }
+        .onChange(of: key) { _, value in
+            if loaded { FoodLookupKeys.save(value, account: service.account) }
+        }
+        .onChange(of: model) { _, value in
+            if loaded { service.model?.value.value = value }
         }
     }
 }
