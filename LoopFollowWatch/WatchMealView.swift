@@ -242,31 +242,81 @@ struct WatchMealView: View {
         .allowsHitTesting(editingField == nil)
     }
 
-    /// Saved meals from the iPhone, most eaten first. Picking one fills in its
-    /// carbs, fat and protein (within the guardrails); the name is added on the iPhone.
+    /// Saved meals from the iPhone, most eaten first. Picking one asks for the portion (½×, 1× or 2×), then fills
+    /// in its carbs, fat and protein for that portion (within the guardrails); the name is added on the iPhone.
     private var savedMealsList: some View {
-        List(config.namedMeals, id: \.self) { meal in
-            Button {
-                carbs = min(meal.carbs, config.maxCarbs)
-                if config.mealWithFatProtein {
-                    fat = min(meal.fat, config.maxFat)
-                    protein = min(meal.protein, config.maxProtein)
-                }
-                editingField = nil
-                showSavedMeals = false
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(meal.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(2)
-                    Text(config.mealWithFatProtein
-                        ? "C\(Int(meal.carbs)) • F\(Int(meal.fat)) • P\(Int(meal.protein))"
-                        : "C\(Int(meal.carbs))")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
+        NavigationStack {
+            List(config.namedMeals, id: \.self) { meal in
+                NavigationLink {
+                    portionPicker(meal)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(meal.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(2)
+                        Text(macrosText(meal, factor: 1))
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
         }
+    }
+
+    private struct Portion: Hashable {
+        let factor: Double
+        let label: String
+    }
+
+    private static let portions = [Portion(factor: 0.5, label: "½×"), Portion(factor: 1, label: "1×"), Portion(factor: 2, label: "2×")]
+
+    private func portionPicker(_ meal: WatchNamedMeal) -> some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                Text(meal.name)
+                    .font(.system(size: 14, weight: .semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                ForEach(Self.portions, id: \.self) { portion in
+                    Button {
+                        apply(meal, factor: portion.factor)
+                    } label: {
+                        HStack {
+                            Text(portion.label)
+                                .font(.system(size: 17, weight: .bold))
+                            Spacer()
+                            Text(macrosText(meal, factor: portion.factor))
+                                .font(.system(size: 13))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(portion.factor == 1 ? .yellow : .gray)
+                }
+            }
+        }
+        .navigationTitle("Portion")
+    }
+
+    private func scaled(_ value: Double, _ factor: Double) -> Double {
+        (value * factor).rounded()
+    }
+
+    private func macrosText(_ meal: WatchNamedMeal, factor: Double) -> String {
+        let carbs = Int(scaled(meal.carbs, factor))
+        guard config.mealWithFatProtein else { return "C\(carbs)" }
+        return "C\(carbs) • F\(Int(scaled(meal.fat, factor))) • P\(Int(scaled(meal.protein, factor)))"
+    }
+
+    private func apply(_ meal: WatchNamedMeal, factor: Double) {
+        carbs = min(scaled(meal.carbs, factor), config.maxCarbs)
+        if config.mealWithFatProtein {
+            fat = min(scaled(meal.fat, factor), config.maxFat)
+            protein = min(scaled(meal.protein, factor), config.maxProtein)
+        }
+        editingField = nil
+        showSavedMeals = false
     }
 
     @ViewBuilder

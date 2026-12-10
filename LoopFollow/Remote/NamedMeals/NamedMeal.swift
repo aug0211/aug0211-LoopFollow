@@ -8,12 +8,17 @@ struct NamedMeal: Codable, Equatable, Identifiable {
     /// LoopFollow's own ID, shared across devices through Nightscout.
     let id: String
     var name: String
-    let carbs: Int
-    let fat: Int
-    let protein: Int
+    var carbs: Int
+    var fat: Int
+    var protein: Int
     let createdAt: Date
     /// Nightscout `_id` of the matching food record, once uploaded.
     var nightscoutID: String?
+    /// The items a built meal is made of. Its carbs, fat and protein are their totals, worked out again whenever
+    /// an item changes. Nil for a meal saved with its totals only.
+    var components: [MealComponent]?
+
+    var isBuilt: Bool { !(components ?? []).isEmpty }
 
     var macroSummary: String {
         NamedMealFormat.macros(carbs: carbs, fat: fat, protein: protein)

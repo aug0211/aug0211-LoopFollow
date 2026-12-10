@@ -50,6 +50,8 @@ struct MealView: View {
     /// Saved meals offered by the "Is this …?" prompt and answered No, for this entry.
     @State private var declinedSuggestions: Set<String> = []
     @State private var optionalPrebolusNegative = false
+    /// The meal builder, opened from the Meal section.
+    @State private var showMealBuilder = false
 
     @FocusState private var carbsFieldIsFocused: Bool
     @FocusState private var proteinFieldIsFocused: Bool
@@ -282,6 +284,15 @@ struct MealView: View {
                 // A calculation sheet can cover this view in compact layouts.
                 // Keep its entered carbs and live inputs until the meal closes.
                 if !showCalculationInfo { calculator.stop() }
+            }
+            .sheet(isPresented: $showMealBuilder) {
+                MealBuilderView(onUse: { meal, name, macros in
+                    if let meal {
+                        pickNamedMeal(meal)
+                    } else {
+                        applyBuiltMeal(name: name, macros: macros)
+                    }
+                }, onClose: { showMealBuilder = false })
             }
             .sheet(isPresented: $showCalculationInfo) {
                 PhoneBolusCalculationInfoView(
@@ -728,6 +739,15 @@ struct MealView: View {
                 quickPickChips
             }
 
+            if nsWriteAuth.value {
+                Button {
+                    mealNameFocused = false
+                    showMealBuilder = true
+                } label: {
+                    Label("Build From Ingredients", systemImage: "square.stack.3d.up")
+                }
+            }
+
             if let hint = lastTimeHint {
                 Text(hint)
                     .font(.caption)
@@ -853,6 +873,22 @@ struct MealView: View {
             if mealWithFatProtein.value {
                 fat = HKQuantity(unit: .gram(), doubleValue: min(Double(meal.fat), maxFat.value.doubleValue(for: .gram())))
                 protein = HKQuantity(unit: .gram(), doubleValue: min(Double(meal.protein), maxProtein.value.doubleValue(for: .gram())))
+            }
+        }
+    }
+
+    /// Fills in a meal built but not saved: its name, to save it under when sent, and its totals.
+    private func applyBuiltMeal(name: String, macros: MealMacros) {
+        UIApplication.shared.endEditing()
+        mealNameFocused = false
+        optionalMealName = name
+        selectedNamedMealID = nil
+        DispatchQueue.main.async {
+            bolusAmount = HKQuantity(unit: .internationalUnit(), doubleValue: 0)
+            carbs = HKQuantity(unit: .gram(), doubleValue: min(Double(macros.roundedCarbs), maxCarbs.value.doubleValue(for: .gram())))
+            if mealWithFatProtein.value {
+                fat = HKQuantity(unit: .gram(), doubleValue: min(Double(macros.roundedFat), maxFat.value.doubleValue(for: .gram())))
+                protein = HKQuantity(unit: .gram(), doubleValue: min(Double(macros.roundedProtein), maxProtein.value.doubleValue(for: .gram())))
             }
         }
     }

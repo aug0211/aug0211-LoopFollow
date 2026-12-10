@@ -13,6 +13,8 @@ struct MealInsightsView: View {
     @ObservedObject private var nsWriteAuth = Storage.shared.nsWriteAuth
     @Environment(\.presentationMode) private var presentationMode
     @State private var action: SavedMealAction?
+    @State private var editingItems = false
+    @ObservedObject private var ingredients = Storage.shared.mealIngredients
     private let store = NamedMealStore.shared
 
     private var meal: NamedMeal? {
@@ -36,6 +38,10 @@ struct MealInsightsView: View {
                             .foregroundColor(.orange)
                     }
                 }
+            }
+
+            if let meal, meal.isBuilt {
+                itemsSection(meal)
             }
 
             if !insights.patterns.isEmpty {
@@ -66,9 +72,12 @@ struct MealInsightsView: View {
             if nsWriteAuth.value, let meal {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
+                        if meal.isBuilt {
+                            Button { editingItems = true } label: { Label("Edit Items", systemImage: "square.stack.3d.up") }
+                        }
                         Button { action = .rename(meal) } label: { Label("Rename", systemImage: "pencil") }
                         Button { action = .merge(meal) } label: { Label("Merge into another meal…", systemImage: "arrow.triangle.merge") }
-                        if store.useCount(ofMeal: meal.id) == 0 {
+                        if store.useCount(ofMeal: meal.id) == 0, !store.isUsedInBuiltMeal(mealID: meal.id) {
                             Button(role: .destructive) { action = .delete(meal) } label: { Label("Delete", systemImage: "trash") }
                         }
                     } label: {
@@ -79,6 +88,9 @@ struct MealInsightsView: View {
             }
         }
         .savedMealActions($action) { presentationMode.wrappedValue.dismiss() }
+        .sheet(isPresented: $editingItems) {
+            MealBuilderView(editing: meal) { editingItems = false }
+        }
         .onAppear {
             store.syncFromNightscout()
             store.refreshOutcomes()
@@ -86,6 +98,28 @@ struct MealInsightsView: View {
     }
 
     // MARK: - Sections
+
+    /// The items a built meal is made of, with their amounts and macros.
+    private func itemsSection(_ meal: NamedMeal) -> some View {
+        Section(
+            header: Text("Items"),
+            footer: Text("The totals update for everyone when an ingredient changes. Meals already eaten keep their own numbers.")
+        ) {
+            ForEach(meal.components ?? []) { component in
+                let name = component.isMeal
+                    ? namedMeals.value.first(where: { $0.id == component.itemID })?.name
+                    : store.ingredient(id: component.itemID)?.name
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name ?? "Missing item")
+                        .foregroundColor(name == nil ? .orange : .primary)
+                    Text(MealAmountFormat.amount(component.amount, component.unit)
+                        + (store.macros(of: component).map { " · " + MealBuilderFormat.macros($0) } ?? ""))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
 
     @ViewBuilder
     private func patternsSection(_ insights: MealInsights) -> some View {
@@ -243,10 +277,21 @@ struct NamedMealsListView: View {
     @ObservedObject private var mealOccurrences = Storage.shared.mealOccurrences
     @ObservedObject private var nsWriteAuth = Storage.shared.nsWriteAuth
     @State private var action: SavedMealAction?
+    @State private var building = false
     private let store = NamedMealStore.shared
 
     var body: some View {
         List {
+            if nsWriteAuth.value {
+                Section {
+                    NavigationLink(destination: IngredientsListView()) {
+                        Label("Ingredients", systemImage: "carrot")
+                    }
+                    Button { building = true } label: {
+                        Label("Build a Meal", systemImage: "square.stack.3d.up")
+                    }
+                }
+            }
             if namedMeals.value.isEmpty {
                 Text("No saved meals yet. Name a meal after sending it, or from its entry in Treatments.")
                     .foregroundColor(.secondary)
@@ -258,6 +303,12 @@ struct NamedMealsListView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 Text(meal.name)
+                                if meal.isBuilt {
+                                    Image(systemName: "square.stack.3d.up")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .accessibilityLabel("Built from ingredients")
+                                }
                                 if !store.sameItems(as: meal).isEmpty {
                                     Image(systemName: "square.on.square")
                                         .font(.caption)
@@ -284,14 +335,14 @@ struct NamedMealsListView: View {
                     if nsWriteAuth.value {
                         Button { action = .rename(meal) } label: { Label("Rename", systemImage: "pencil") }
                         Button { action = .merge(meal) } label: { Label("Merge into another meal…", systemImage: "arrow.triangle.merge") }
-                        if store.useCount(ofMeal: meal.id) == 0 {
+                        if store.useCount(ofMeal: meal.id) == 0, !store.isUsedInBuiltMeal(mealID: meal.id) {
                             Button(role: .destructive) { action = .delete(meal) } label: { Label("Delete", systemImage: "trash") }
                         }
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     if nsWriteAuth.value {
-                        if store.useCount(ofMeal: meal.id) == 0 {
+                        if store.useCount(ofMeal: meal.id) == 0, !store.isUsedInBuiltMeal(mealID: meal.id) {
                             Button(role: .destructive) { action = .delete(meal) } label: { Label("Delete", systemImage: "trash") }
                         }
                         Button { action = .merge(meal) } label: { Label("Merge", systemImage: "arrow.triangle.merge") }
@@ -311,6 +362,9 @@ struct NamedMealsListView: View {
         .navigationTitle("Saved Meals")
         .navigationBarTitleDisplayMode(.inline)
         .savedMealActions($action)
+        .sheet(isPresented: $building) {
+            MealBuilderView { building = false }
+        }
         .onAppear {
             store.syncFromNightscout()
             store.refreshOutcomes()

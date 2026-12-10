@@ -299,6 +299,8 @@ class Storage {
     var remoteMealHistory = StorageValue<[RemoteMealHistoryEntry]>(key: "remoteMealHistory", defaultValue: [])
     var namedMeals = StorageValue<[NamedMeal]>(key: "namedMeals", defaultValue: [])
     var mealOccurrences = StorageValue<[MealOccurrence]>(key: "mealOccurrences", defaultValue: [])
+    /// Ingredients for building saved meals.
+    var mealIngredients = StorageValue<[MealIngredient]>(key: "mealIngredients", defaultValue: [])
     /// Grams each of carbs, fat and protein may differ for a sent meal to match a saved one.
     var mealMatchTolerance = StorageValue<Int>(key: "mealMatchTolerance", defaultValue: 5)
     /// When named meals were last synced from Nightscout over the full 6 months (seconds since 1970).

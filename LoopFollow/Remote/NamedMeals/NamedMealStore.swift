@@ -273,15 +273,31 @@ final class NamedMealStore {
         else { return }
         let changed = relabel(fromMeal: source, to: targetMeal)
         meals = meals.filter { $0.id != source }
+        // Built meals that used the merged meal use the one it was merged into.
+        var all = meals
+        var rewired: [String] = []
+        for index in all.indices {
+            guard var components = all[index].components, components.contains(where: { $0.isMeal && $0.itemID == source }) else { continue }
+            for row in components.indices where components[row].isMeal && components[row].itemID == source {
+                components[row].itemID = target
+            }
+            all[index].components = components
+            rewired.append(all[index].id)
+        }
+        if !rewired.isEmpty { meals = all }
+        let updated = recalculateBuiltMeals() + rewired
         Task {
             await self.saveNotes(changed)
             await self.deleteFood(sourceMeal)
+            await self.uploadMeals(ids: updated)
         }
     }
 
     /// Removes a saved meal nothing was eaten under, for everyone.
     func delete(mealID: String) {
-        guard canWrite, useCount(ofMeal: mealID) == 0, let meal = meals.first(where: { $0.id == mealID }) else { return }
+        guard canWrite, useCount(ofMeal: mealID) == 0, !isUsedInBuiltMeal(mealID: mealID),
+              let meal = meals.first(where: { $0.id == mealID })
+        else { return }
         meals = meals.filter { $0.id != mealID }
         Task { await self.deleteFood(meal) }
     }
@@ -359,6 +375,274 @@ final class NamedMealStore {
         meals = all
     }
 
+    // MARK: - Ingredients and built meals
+
+    var ingredients: [MealIngredient] {
+        get { Storage.shared.mealIngredients.value }
+        set { Storage.shared.mealIngredients.value = newValue }
+    }
+
+    private var ingredientsByID: [String: MealIngredient] {
+        Dictionary(ingredients.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var mealsByID: [String: NamedMeal] {
+        Dictionary(meals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The totals of `components`, or nil when an item is missing or can't be measured as given.
+    func totals(of components: [MealComponent]) -> MealMacros? {
+        MealComposition.totals(components, ingredients: ingredientsByID, meals: mealsByID)
+    }
+
+    func macros(of component: MealComponent) -> MealMacros? {
+        MealComposition.macros(of: component, ingredients: ingredientsByID, meals: mealsByID)
+    }
+
+    func ingredient(id: String) -> MealIngredient? {
+        ingredients.first { $0.id == id }
+    }
+
+    /// True when a built meal uses this saved meal as one of its items.
+    func isUsedInBuiltMeal(mealID: String) -> Bool {
+        MealComposition.isUsed(itemID: mealID, isMeal: true, in: meals)
+    }
+
+    func isUsed(ingredientID: String) -> Bool {
+        MealComposition.isUsed(itemID: ingredientID, isMeal: false, in: meals)
+    }
+
+    /// True when adding `mealID` to the meal `builtMealID` would put a meal inside itself.
+    func wouldLoop(adding mealID: String, to builtMealID: String?, components: [MealComponent]) -> Bool {
+        guard let builtMealID else { return false }
+        if mealID == builtMealID { return true }
+        guard let inner = mealsByID[mealID]?.components else { return false }
+        return MealComposition.contains(mealID: builtMealID, in: inner, meals: mealsByID)
+    }
+
+    /// Why an ingredient can't be saved under `name`, or nil when it can.
+    func ingredientNameProblem(_ name: String, excluding id: String?) -> String? {
+        let key = NamedMealFormat.nameKey(name)
+        if key.isEmpty { return "Enter a name." }
+        if ingredients.contains(where: { $0.id != id && NamedMealFormat.nameKey($0.name) == key }) {
+            return "An ingredient with this name already exists."
+        }
+        return nil
+    }
+
+    /// Why a built meal can't be saved under `name`, or nil when it can.
+    func mealNameProblem(_ name: String, excluding id: String?) -> String? {
+        let key = NamedMealFormat.nameKey(name)
+        if key.isEmpty { return "Enter a name." }
+        if meals.contains(where: { $0.id != id && NamedMealFormat.nameKey($0.name) == key }) {
+            return "A saved meal with this name already exists."
+        }
+        return nil
+    }
+
+    /// Adds or updates an ingredient for everyone, and works out again every meal built with it.
+    func saveIngredient(_ ingredient: MealIngredient) {
+        guard canWrite else { return }
+        var all = ingredients
+        if let index = all.firstIndex(where: { $0.id == ingredient.id }) {
+            all[index] = ingredient
+        } else {
+            all.append(ingredient)
+        }
+        ingredients = all
+        let changedMeals = recalculateBuiltMeals()
+        Task {
+            do {
+                if ingredient.nightscoutID == nil {
+                    let nightscoutID = try await self.createIngredientFood(ingredient)
+                    await MainActor.run {
+                        if var current = self.ingredient(id: ingredient.id) {
+                            current.nightscoutID = nightscoutID
+                            var all = self.ingredients
+                            if let index = all.firstIndex(where: { $0.id == current.id }) { all[index] = current }
+                            self.ingredients = all
+                        }
+                    }
+                } else {
+                    try await self.updateIngredientFood(ingredient)
+                }
+            } catch {
+                LogManager.shared.log(category: .nightscout, message: "Ingredient upload failed: \(error.localizedDescription)")
+            }
+            await self.uploadMeals(ids: changedMeals)
+        }
+    }
+
+    /// Removes an ingredient no saved meal uses, for everyone.
+    func deleteIngredient(id: String) {
+        guard canWrite, !isUsed(ingredientID: id), let ingredient = ingredient(id: id) else { return }
+        ingredients = ingredients.filter { $0.id != id }
+        guard let nightscoutID = ingredient.nightscoutID else { return }
+        Task {
+            do {
+                _ = try await self.send(method: "DELETE", path: "/api/v1/food/\(nightscoutID)", body: nil)
+            } catch {
+                LogManager.shared.log(category: .nightscout, message: "Ingredient delete failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Saves a meal built from `components` under `name`: a new saved meal when `id` is nil, else an update of that
+    /// one, renaming every meal eaten under it when the name changed. Returns the saved meal, or nil when it can't
+    /// be saved.
+    @discardableResult
+    func saveBuiltMeal(id: String?, name: String, components: [MealComponent]) -> NamedMeal? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canWrite, !components.isEmpty, mealNameProblem(name, excluding: id) == nil,
+              let totals = totals(of: components)
+        else { return nil }
+
+        var meal: NamedMeal
+        var renamed = false
+        if let id, let existing = meals.first(where: { $0.id == id }) {
+            meal = existing
+            renamed = existing.name != name
+        } else {
+            meal = NamedMeal(id: UUID().uuidString, name: name, carbs: 0, fat: 0, protein: 0, createdAt: Date(), nightscoutID: nil)
+        }
+        meal.name = name
+        meal.components = components
+        meal.carbs = totals.roundedCarbs
+        meal.fat = totals.roundedFat
+        meal.protein = totals.roundedProtein
+        replace(meal)
+        let relabeled = renamed ? relabel(fromMeal: meal.id, to: meal) : []
+        let changedMeals = recalculateBuiltMeals()
+        let saved = meal
+        Task {
+            await self.uploadMeals(ids: [saved.id] + changedMeals)
+            await self.saveNotes(relabeled)
+        }
+        return saved
+    }
+
+    /// Works out every built meal's totals again; returns the IDs of those that changed.
+    @discardableResult
+    private func recalculateBuiltMeals() -> [String] {
+        var all = meals
+        var changed: Set<String> = []
+        // Meals inside meals settle within a few passes.
+        for _ in 0 ..< MealComposition.maxDepth {
+            var passChanged = false
+            let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let ingredients = ingredientsByID
+            for index in all.indices {
+                guard let components = all[index].components, !components.isEmpty,
+                      let totals = MealComposition.totals(components, ingredients: ingredients, meals: byID)
+                else { continue }
+                if all[index].carbs != totals.roundedCarbs || all[index].fat != totals.roundedFat || all[index].protein != totals.roundedProtein {
+                    all[index].carbs = totals.roundedCarbs
+                    all[index].fat = totals.roundedFat
+                    all[index].protein = totals.roundedProtein
+                    changed.insert(all[index].id)
+                    passChanged = true
+                }
+            }
+            if !passChanged { break }
+        }
+        if !changed.isEmpty { meals = all }
+        return Array(changed)
+    }
+
+    /// Uploads the current version of each meal, creating its food record when it has none yet.
+    private func uploadMeals(ids: [String]) async {
+        for id in Set(ids) {
+            guard let meal = await MainActor.run(body: { self.meals.first(where: { $0.id == id }) }) else { continue }
+            do {
+                if meal.nightscoutID == nil {
+                    let nightscoutID = try await createFood(meal)
+                    await MainActor.run {
+                        if var current = self.meals.first(where: { $0.id == id }) {
+                            current.nightscoutID = nightscoutID
+                            self.replace(current)
+                        }
+                    }
+                } else {
+                    try await updateFood(meal)
+                }
+            } catch {
+                LogManager.shared.log(category: .nightscout, message: "Saved meal upload failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private static func ingredientBody(_ ingredient: MealIngredient) -> [String: Any] {
+        var body: [String: Any] = [
+            "type": "food",
+            "category": "LoopFollow Ingredients",
+            "subcategory": "",
+            "name": ingredient.name,
+            "portion": ingredient.servingGrams ?? ingredient.servingMilliliters ?? 1,
+            "unit": ingredient.servingGrams != nil ? "g" : (ingredient.servingMilliliters != nil ? "ml" : "serving"),
+            "carbs": ingredient.carbs,
+            "fat": ingredient.fat,
+            "protein": ingredient.protein,
+            "energy": 0,
+            "gi": 2,
+            "lfIngredientId": ingredient.id,
+            "lfServingLabel": ingredient.servingLabel,
+        ]
+        if let servingGrams = ingredient.servingGrams { body["lfServingGrams"] = servingGrams }
+        if let servingMilliliters = ingredient.servingMilliliters { body["lfServingMl"] = servingMilliliters }
+        return body
+    }
+
+    private func createIngredientFood(_ ingredient: MealIngredient) async throws -> String? {
+        let data = try await send(method: "POST", path: "/api/v1/food", body: Self.ingredientBody(ingredient))
+        return Self.createdID(from: data)
+    }
+
+    private func updateIngredientFood(_ ingredient: MealIngredient) async throws {
+        guard let nightscoutID = ingredient.nightscoutID else { return }
+        var body = Self.ingredientBody(ingredient)
+        body["_id"] = nightscoutID
+        _ = try await send(method: "PUT", path: "/api/v1/food", body: body)
+    }
+
+    private func merge(ingredientFoods foods: [[String: Any]]) {
+        var all = ingredients
+        let remote = foods.filter { ($0["lfIngredientId"] as? String)?.isEmpty == false }
+        // An ingredient uploaded before but no longer in Nightscout was deleted on another device. An empty answer
+        // is never taken to mean everything was deleted.
+        if !foods.isEmpty {
+            let remoteIDs = Set(remote.compactMap { $0["lfIngredientId"] as? String })
+            all.removeAll { $0.nightscoutID != nil && !remoteIDs.contains($0.id) }
+        }
+        for food in remote {
+            guard let id = food["lfIngredientId"] as? String, let name = food["name"] as? String else { continue }
+            let ingredient = MealIngredient(
+                id: id,
+                name: name,
+                servingLabel: food["lfServingLabel"] as? String ?? "1 serving",
+                servingGrams: (food["lfServingGrams"] as? NSNumber)?.doubleValue,
+                servingMilliliters: (food["lfServingMl"] as? NSNumber)?.doubleValue,
+                carbs: Self.double(food["carbs"]),
+                fat: Self.double(food["fat"]),
+                protein: Self.double(food["protein"]),
+                createdAt: (food["created_at"] as? String).flatMap(NightscoutUtils.parseDate)
+                    ?? all.first(where: { $0.id == id })?.createdAt ?? .distantPast,
+                nightscoutID: food["_id"] as? String
+            )
+            if let index = all.firstIndex(where: { $0.id == id }) {
+                all[index] = ingredient
+            } else {
+                all.append(ingredient)
+            }
+        }
+        if all != ingredients { ingredients = all }
+    }
+
+    private static func double(_ value: Any?) -> Double {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let string = value as? String, let number = Double(string) { return number }
+        return 0
+    }
+
     // MARK: - Nightscout upload
 
     private var canWrite: Bool {
@@ -389,28 +673,20 @@ final class NamedMealStore {
     }
 
     private func createFood(_ meal: NamedMeal) async throws -> String? {
-        let body: [String: Any] = [
-            "type": "food",
-            "category": "LoopFollow",
-            "subcategory": "",
-            "name": meal.name,
-            "portion": 1,
-            "unit": "serving",
-            "carbs": meal.carbs,
-            "fat": meal.fat,
-            "protein": meal.protein,
-            "energy": 0,
-            "gi": 2,
-            "lfMealId": meal.id,
-        ]
-        let data = try await send(method: "POST", path: "/api/v1/food", body: body)
+        let data = try await send(method: "POST", path: "/api/v1/food", body: Self.foodBody(meal))
         return Self.createdID(from: data)
     }
 
     private func updateFood(_ meal: NamedMeal) async throws {
         guard let nightscoutID = meal.nightscoutID else { return }
-        let body: [String: Any] = [
-            "_id": nightscoutID,
+        var body = Self.foodBody(meal)
+        body["_id"] = nightscoutID
+        _ = try await send(method: "PUT", path: "/api/v1/food", body: body)
+    }
+
+    /// The meal's food record. A built meal also lists its items; older versions read only its totals.
+    private static func foodBody(_ meal: NamedMeal) -> [String: Any] {
+        var body: [String: Any] = [
             "type": "food",
             "category": "LoopFollow",
             "subcategory": "",
@@ -424,7 +700,36 @@ final class NamedMealStore {
             "gi": 2,
             "lfMealId": meal.id,
         ]
-        _ = try await send(method: "PUT", path: "/api/v1/food", body: body)
+        if let components = meal.components, !components.isEmpty {
+            body["lfComponents"] = components.map { component -> [String: Any] in
+                [
+                    "id": component.id,
+                    "itemId": component.itemID,
+                    "isMeal": component.isMeal,
+                    "amount": component.amount,
+                    "unit": component.unit.rawValue,
+                ]
+            }
+        }
+        return body
+    }
+
+    private static func components(from value: Any?) -> [MealComponent]? {
+        guard let rows = value as? [[String: Any]], !rows.isEmpty else { return nil }
+        let components = rows.compactMap { row -> MealComponent? in
+            guard let itemID = row["itemId"] as? String, !itemID.isEmpty,
+                  let amount = (row["amount"] as? NSNumber)?.doubleValue,
+                  let unit = (row["unit"] as? String).flatMap(MealAmountUnit.init(rawValue:))
+            else { return nil }
+            return MealComponent(
+                id: row["id"] as? String ?? UUID().uuidString,
+                itemID: itemID,
+                isMeal: (row["isMeal"] as? NSNumber)?.boolValue ?? false,
+                amount: amount,
+                unit: unit
+            )
+        }
+        return components.count == rows.count ? components : nil
     }
 
     private func deleteFood(_ meal: NamedMeal) async {
@@ -523,6 +828,7 @@ final class NamedMealStore {
                     "count": "5000",
                 ])
                 await MainActor.run {
+                    self.merge(ingredientFoods: foods)
                     self.merge(foods: foods)
                     self.merge(notes: notes)
                     if full { Storage.shared.namedMealsFullSyncAt.value = now.timeIntervalSince1970 }
@@ -547,9 +853,17 @@ final class NamedMealStore {
                   let name = food["name"] as? String
             else { continue }
             let nightscoutID = food["_id"] as? String
+            let components = Self.components(from: food["lfComponents"])
             if let index = all.firstIndex(where: { $0.id == id }) {
                 all[index].name = name
                 all[index].nightscoutID = nightscoutID ?? all[index].nightscoutID
+                // A built meal's items and totals change when it is edited on another device.
+                if components != nil || all[index].components != nil {
+                    all[index].components = components
+                    all[index].carbs = Self.int(food["carbs"])
+                    all[index].fat = Self.int(food["fat"])
+                    all[index].protein = Self.int(food["protein"])
+                }
             } else {
                 all.append(NamedMeal(
                     id: id,
@@ -558,7 +872,8 @@ final class NamedMealStore {
                     fat: Self.int(food["fat"]),
                     protein: Self.int(food["protein"]),
                     createdAt: (food["created_at"] as? String).flatMap(NightscoutUtils.parseDate) ?? .distantPast,
-                    nightscoutID: nightscoutID
+                    nightscoutID: nightscoutID,
+                    components: components
                 ))
             }
         }
