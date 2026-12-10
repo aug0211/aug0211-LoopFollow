@@ -403,7 +403,14 @@ class WatchRemoteService {
             completion(false, "Encryption failed")
             return
         }
+        postToTrio(encryptedData: encryptedData, commandType: payload.commandType, collapseID: payload.commandType,
+                   expiration: "300", config: config, completion: completion)
+    }
 
+    /// Posts an encrypted command to Trio through APNs.
+    private static func postToTrio(encryptedData: String, commandType: String, collapseID: String, expiration: String,
+                                   config: WatchConfig, completion: @escaping (Bool, String?) -> Void)
+    {
         // Sign JWT (cached for 55 min — see jwtCache above)
         guard let jwt = cachedJWT(keyId: config.trcKeyId, teamId: config.trcTeamId, apnsKey: config.trcApnsKey) else {
             completion(false, "JWT signing failed")
@@ -418,7 +425,7 @@ class WatchRemoteService {
         }
 
         let message = APNSMessage(
-            aps: APSPayload(alert: "Remote Command: \(payload.commandType)"),
+            aps: APSPayload(alert: "Remote Command: \(commandType)"),
             encryptedData: encryptedData
         )
 
@@ -427,10 +434,10 @@ class WatchRemoteService {
         request.setValue("bearer \(jwt)", forHTTPHeaderField: "authorization")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("10", forHTTPHeaderField: "apns-priority")
-        request.setValue("300", forHTTPHeaderField: "apns-expiration")
+        request.setValue(expiration, forHTTPHeaderField: "apns-expiration")
         request.setValue(config.trcBundleId, forHTTPHeaderField: "apns-topic")
         request.setValue("alert", forHTTPHeaderField: "apns-push-type")
-        request.setValue(payload.commandType, forHTTPHeaderField: "apns-collapse-id")
+        request.setValue(collapseID, forHTTPHeaderField: "apns-collapse-id")
         request.httpBody = try? JSONEncoder().encode(message)
 
         URLSession.shared.dataTask(with: request) { _, response, error in
@@ -461,6 +468,65 @@ class WatchRemoteService {
                 }
             }
         }.resume()
+    }
+
+    // MARK: - Profile commands to Trio
+
+    /// Whether this watch can send profile commands to Trio itself: Trio's credentials are here and Trio can reply
+    /// to the watch.
+    static func canSendTrioProfileCommands(config: WatchConfig) -> Bool {
+        config.remoteType == "Trio Remote Control" && hasTrioCredentials(config) && watchReturnAddress(config: config) != nil
+    }
+
+    private static func hasTrioCredentials(_ config: WatchConfig) -> Bool {
+        !config.trcSharedSecret.isEmpty && !config.trcApnsKey.isEmpty && !config.trcKeyId.isEmpty &&
+            !config.trcTeamId.isEmpty && !config.trcDeviceToken.isEmpty && !config.trcBundleId.isEmpty
+    }
+
+    /// The iPhone's return address for Trio's reply, as the iPhone sends it.
+    static func phoneReturnAddress(config: WatchConfig) -> ReturnNotificationInfo? {
+        makeReturnNotificationInfo(config: config).map(returnAddress)
+    }
+
+    /// This watch's return address for Trio's reply.
+    static func watchReturnAddress(config: WatchConfig) -> ReturnNotificationInfo? {
+        makeWatchReturnNotificationInfo(config: config).map(returnAddress)
+    }
+
+    private static func returnAddress(_ info: TRCPayload.ReturnNotificationInfo) -> ReturnNotificationInfo {
+        ReturnNotificationInfo(productionEnvironment: info.productionEnvironment, deviceToken: info.deviceToken,
+                               bundleId: info.bundleId, teamId: info.teamId, keyId: info.keyId, apnsKey: info.apnsKey)
+    }
+
+    /// The APNs body a profile command would be sent in, or nil when it can not be built.
+    private static func trioBody(_ payload: CommandPayload, config: WatchConfig) -> (encryptedData: String, body: Data)? {
+        guard let encryptedData = encryptPayload(payload, sharedSecret: config.trcSharedSecret) else { return nil }
+        let message = APNSMessage(aps: APSPayload(alert: "Remote Command: \(payload.commandType.rawValue)"), encryptedData: encryptedData)
+        guard let body = try? JSONEncoder().encode(message) else { return nil }
+        return (encryptedData, body)
+    }
+
+    /// The size of the push a profile command is sent in.
+    static func trioPushSize(_ payload: CommandPayload, config: WatchConfig) -> Int? {
+        trioBody(payload, config: config)?.body.count
+    }
+
+    /// Sends a profile command to Trio. `payload` carries its command id, which Trio echoes in its reply.
+    static func sendTrioProfileCommand(_ payload: CommandPayload, config: WatchConfig, completion: @escaping (Bool, String?) -> Void) {
+        guard hasTrioCredentials(config) else {
+            completion(false, "Missing TRC credentials")
+            return
+        }
+        guard let built = trioBody(payload, config: config) else {
+            completion(false, "Encryption failed")
+            return
+        }
+        guard built.body.count <= APNSDelivery.maxPayloadBytes else {
+            completion(false, ProfilePushSize.tooLargeMessage(built.body.count))
+            return
+        }
+        postToTrio(encryptedData: built.encryptedData, commandType: payload.commandType.rawValue,
+                   collapseID: payload.apnsCollapseID, expiration: "600", config: config, completion: completion)
     }
 
     // MARK: - CryptoKit AES-GCM Encryption

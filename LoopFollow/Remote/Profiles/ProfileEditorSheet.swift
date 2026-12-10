@@ -3,37 +3,6 @@
 
 import SwiftUI
 
-enum ProfileEditing {
-    /// Why profiles of this set can not be edited remotely, or nil when they can.
-    static func blocker(limits: ProfileEditLimits?, remote: ProfileRemote) -> String? {
-        guard let limits else {
-            let missing = "\(remote.appName) has not shared the limits LoopFollow needs to change profiles safely, so profiles can only be viewed here."
-            switch remote {
-            case .loop:
-                return missing + " Loop shares them once a pump and a maximum basal rate are set up in it; an older version of Loop may need an update first."
-            case .trio:
-                return missing + " An older version of Trio may need an update first."
-            }
-        }
-        guard limits.isUsable else {
-            return "The limits \(remote.appName) shared are incomplete, so profiles can only be viewed here."
-        }
-        return nil
-    }
-
-    /// Why this profile can not be edited remotely, or nil when it can.
-    static func blocker(for profile: TherapyProfile, limits: ProfileEditLimits?, remote: ProfileRemote) -> String? {
-        if let blocker = blocker(limits: limits, remote: remote) { return blocker }
-        if let limits, profile.values.units != limits.normalizedUnits {
-            return "This profile is stored in \(profile.values.units), but \(remote.appName) shared its limits in \(limits.normalizedUnits). Change it in \(remote.appName) instead."
-        }
-        if !profile.isWellFormed {
-            return "The correction range of this profile could not be read completely. Change it in \(remote.appName) instead."
-        }
-        return nil
-    }
-}
-
 /// Creates a profile from an existing one, or edits one, and leads to the review before sending.
 struct ProfileEditorSheet: View {
     enum Mode: Equatable {

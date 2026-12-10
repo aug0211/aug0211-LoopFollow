@@ -463,7 +463,9 @@ struct WatchProfileReviewView: View {
                         }
                         .disabled(sender.isBusy)
 
-                        Text("Sent by LoopFollow on the iPhone, which checks it again first.")
+                        Text(WatchProfileCommandSender.sendsDirectly
+                            ? "Checked against the newest profiles in Nightscout, then sent from the watch to Trio."
+                            : "Sent by LoopFollow on the iPhone, which checks it again first.")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)

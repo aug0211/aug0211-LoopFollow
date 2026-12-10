@@ -25,6 +25,7 @@ struct WatchProfilesView: View {
             }
         }
         .navigationTitle("Profiles")
+        .onAppear { WatchProfileSource.refreshIfDirect() }
         .sheet(item: $editor) { mode in
             if let profileSet {
                 WatchProfileEditorFlow(mode: mode, profileSet: profileSet) { editor = nil }
@@ -225,7 +226,7 @@ struct WatchProfileDetailView: View {
     }
 
     private func send(_ confirm: Confirm, profile: WatchTherapyProfile) {
-        // The iPhone checks the fingerprint against the newest profiles before sending.
+        // The fingerprint is checked against the newest profiles before sending.
         switch confirm {
         case .activate: WatchProfileCommandSender.shared.activate(profile)
         case .delete: WatchProfileCommandSender.shared.delete(profile)
@@ -274,7 +275,7 @@ struct WatchProfileStatusView: View {
                     EmptyView()
                 case .sending:
                     ProgressView()
-                    Text("Checking on the iPhone…")
+                    Text(WatchProfileCommandSender.sendsDirectly ? "Checking the newest profiles…" : "Checking on the iPhone…")
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                 case .waiting:

@@ -212,14 +212,7 @@ class Localizer {
     }
 
     static func formatToLocalizedString(_ value: Double, maxFractionDigits: Int = 1, minFractionDigits: Int = 0) -> String {
-        let numberFormatter = NumberFormatter()
-        numberFormatter.numberStyle = .decimal
-        numberFormatter.maximumFractionDigits = maxFractionDigits
-        numberFormatter.minimumFractionDigits = minFractionDigits
-        numberFormatter.locale = Locale.current
-
-        let numberValue = NSNumber(value: value)
-        return numberFormatter.string(from: numberValue) ?? String(value)
+        NightscoutValues.number(value, maxFractionDigits: maxFractionDigits, minFractionDigits: minFractionDigits)
     }
 
     static func formatQuantity(_ quantity: HKQuantity) -> String {

@@ -139,22 +139,8 @@ final class RemoteCommandRefresh {
         }
     }
 
-    /// True once `now` shows the command's result: the profile is active, deleted, or saved with
-    /// values other than those in `before` (a new or renamed profile has none there), or the scheduled switches
-    /// are no longer the list the command replaced.
     static func profileArrived(_ command: ProfileCommand, before: TherapyProfileSet?, now: TherapyProfileSet?) -> Bool {
-        guard let now else { return false }
-        switch command {
-        case let .activate(profile):
-            return now.activeName.caseInsensitiveCompare(profile.name) == .orderedSame
-        case let .delete(profile):
-            return now.profile(named: profile.name) == nil
-        case let .save(name, _, _):
-            guard let saved = now.profile(named: name) else { return false }
-            return saved.fingerprint != before?.profile(named: name)?.fingerprint
-        case let .saveScheduledSwitches(_, baseFingerprint):
-            return now.scheduledSwitches.fingerprint != baseFingerprint
-        }
+        ProfileCommandCheck.arrived(command, before: before, now: now)
     }
 
     /// True once an entry that was not there at the send appears, with `value` when given.

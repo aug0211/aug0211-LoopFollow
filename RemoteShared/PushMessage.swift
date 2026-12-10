@@ -53,6 +53,8 @@ struct CommandPayload: Encodable {
     var profile: TherapyProfileValues?
     var scheduledSwitches: [ScheduledProfileSwitch]?
     var returnNotification: ReturnNotificationInfo?
+    /// The watch's own address, set when the watch sends the command: Trio replies there as well.
+    var watchReturnNotification: ReturnNotificationInfo?
 
     var apnsCollapseID: String {
         if commandType.usesCommandIDAsCollapseID, let commandID {
@@ -82,5 +84,6 @@ struct CommandPayload: Encodable {
         case profile
         case scheduledSwitches = "scheduled_switches"
         case returnNotification = "return_notification"
+        case watchReturnNotification = "watch_return_notification"
     }
 }

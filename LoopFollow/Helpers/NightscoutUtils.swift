@@ -325,30 +325,9 @@ class NightscoutUtils {
     }
 
     static func parseDate(_ rawString: String) -> Date? {
-        var mutableDate = rawString
-
-        if mutableDate.hasSuffix("Z") {
-            mutableDate = String(mutableDate.dropLast())
-        } else if let offsetRange = mutableDate.range(of: "[\\+\\-]\\d{2}:\\d{2}$",
-                                                      options: .regularExpression)
-        {
-            mutableDate.removeSubrange(offsetRange)
-        }
-
-        mutableDate = mutableDate.replacingOccurrences(
-            of: "\\.\\d+",
-            with: "",
-            options: .regularExpression
-        )
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        dateFormatter.locale = Locale(identifier: "en_US")
-        dateFormatter.timeZone = TimeZone(abbreviation: "UTC")
-
-        let result = dateFormatter.date(from: mutableDate)
+        let result = NightscoutValues.date(rawString)
         if result == nil {
-            print("Unable to parse string: '\(mutableDate)'")
+            print("Unable to parse string: '\(rawString)'")
         }
         return result
     }

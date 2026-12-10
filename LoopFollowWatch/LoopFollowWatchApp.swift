@@ -110,6 +110,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         // A reply from Trio: the extension started or cancelled its meal reminder already,
         // and applying it again here changes nothing then.
         let userInfo = notification.request.content.userInfo
+        WatchProfileCommandSender.shared.receiveTrioReply(userInfo)
         if MealReminderReplyInfo(userInfo: userInfo) != nil {
             let receivedAt = notification.date
             Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
@@ -123,6 +124,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        WatchProfileCommandSender.shared.receiveTrioReply(response.notification.request.content.userInfo)
         if let commandID = response.notification.request.content.userInfo[WatchMealReminderAlerts.commandIDKey] as? String {
             WatchMealReminderAlerts.removeAlerts(forCommandID: commandID)
         }
@@ -172,6 +174,8 @@ struct LoopFollowWatchApp: App {
                 // Picks up meal reminders started or cancelled while the app was closed.
                 if phase == .active {
                     WatchMealReminders.shared.readDeliveredReplies()
+                    WatchProfileCommandSender.shared.checkDeliveredReplies()
+                    WatchProfileSource.refreshIfDirect()
                 }
             }
             .onAppear {
@@ -180,6 +184,8 @@ struct LoopFollowWatchApp: App {
 
                 // A cold launch has no phase change to pick up meal reminders with.
                 WatchMealReminders.shared.readDeliveredReplies()
+                WatchProfileCommandSender.shared.checkDeliveredReplies()
+                WatchProfileSource.refreshIfDirect()
 
                 if let config = sessionManager.config, config.hasAnySource {
                     bgFetcher.start(config: config)

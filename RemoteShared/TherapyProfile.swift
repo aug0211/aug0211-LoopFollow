@@ -2,7 +2,6 @@
 // TherapyProfile.swift
 
 import Foundation
-import HealthKit
 
 /// A therapy profile from the Nightscout profile store of Loop or Trio.
 struct TherapyProfile: Identifiable, Equatable {
@@ -10,7 +9,6 @@ struct TherapyProfile: Identifiable, Equatable {
     static let defaultName = "Default"
 
     let name: String
-    let units: HKUnit
     let values: TherapyProfileValues
     /// Fingerprint of the store entry: the uploader's when it sends one, else computed from the values. Commands that
     /// act on an existing profile send it so the phone only acts when its profile still has these values.
@@ -45,7 +43,6 @@ struct TherapyProfile: Identifiable, Equatable {
 
         self.name = name
         let unitsText = TherapyProfileValues.normalizedUnits(store.units ?? documentUnits)
-        units = unitsText == TherapyProfileValues.mgdl ? .milligramsPerDeciliter : .millimolesPerLiter
         values = TherapyProfileValues(
             units: unitsText,
             basal: basal,
@@ -102,7 +99,7 @@ struct TherapyProfileSet: Equatable {
         self.init(
             profiles: TherapyProfile.profiles(from: profile),
             activeName: profile.defaultProfile,
-            uploadedAt: profile.startDate.flatMap { NightscoutUtils.parseDate($0) },
+            uploadedAt: profile.startDate.flatMap { NightscoutValues.date($0) },
             limits: profile.editLimits,
             scheduledSwitches: ScheduledSwitchList(profile)
         )

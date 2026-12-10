@@ -30,31 +30,15 @@ enum ProfileCommandFlow {
     }
 
     static func resultTitle(kind: ProfileCommandKind, success: Bool, message: String, remote: ProfileRemote) -> String {
-        if message == remote.timeoutMessage { return "No Reply From \(remote.appName)" }
-        switch (kind, success) {
-        case (.activate, true): return "Profile Activated"
-        case (.activate, false): return "Profile Not Activated"
-        case (.save, true): return "Profile Saved"
-        case (.save, false): return "Profile Not Saved"
-        case (.delete, true): return "Profile Deleted"
-        case (.delete, false): return "Profile Not Deleted"
-        case (.saveScheduledSwitches, true): return "Scheduled Switches Saved"
-        case (.saveScheduledSwitches, false): return "Scheduled Switches Not Saved"
-        }
+        ProfileCommandOutcome.title(kind: kind, success: success, message: message, remote: remote)
     }
 
-    /// True when the screen that sent the command closes after the result: on success; when no reply came,
-    /// because the change may have been applied; and when the profile changed or is gone on the phone, because
-    /// the screen's values are out of date. The profile list then shows the uploaded profiles. Any other refusal
-    /// keeps the screen open so the values can be corrected.
     static func leavesAfterResult(_ result: ProfileCommandResult, remote: ProfileRemote) -> Bool {
-        result.success || result.outdated || result.message == remote.timeoutMessage
+        ProfileCommandOutcome.leavesAfterResult(result, remote: remote)
     }
 
-    /// The reply text, with a note on what happens next when the profile was out of date.
     static func resultMessage(_ result: ProfileCommandResult, remote: ProfileRemote) -> String {
-        guard result.outdated else { return result.message }
-        return result.message + "\n\nLoopFollow is loading the profiles \(remote.appName) uploaded. Open the profile again to see its current values."
+        ProfileCommandOutcome.message(result, remote: remote)
     }
 
     /// Loads the newest profile document from Nightscout. Completes on the main queue, with nil when it can not be loaded.
@@ -92,14 +76,6 @@ enum ProfileCommandFlow {
     static func isAnyPending(_ tracker: RemoteCommandTracker, remote: ProfileRemote) -> Bool {
         tracker.isBusy(keyPrefixes: remote.keyPrefixes)
     }
-}
-
-/// The outcome of a profile command as the tracker reports it.
-struct ProfileCommandResult: Equatable {
-    let success: Bool
-    let message: String
-    /// The phone refused because the profile changed or no longer exists there.
-    var outdated = false
 }
 
 /// Reports a finished profile command once, also when the view was left while it was pending.

@@ -276,6 +276,13 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             )
             return
         }
+        // The watch sent a profile command to Trio itself: load the profiles Trio uploaded.
+        if userInfo["profileCommandFromWatch"] != nil {
+            DispatchQueue.main.async {
+                MainViewController.shared?.webLoadNSProfile()
+            }
+            return
+        }
         if userInfo["requestConfig"] != nil {
             refreshProfileIfAsked(userInfo)
             sendConfig()

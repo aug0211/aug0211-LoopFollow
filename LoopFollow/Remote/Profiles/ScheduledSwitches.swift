@@ -3,62 +3,13 @@
 
 import Foundation
 
-/// The scheduled switches in the latest profile document of Loop or Trio.
-struct ScheduledSwitchList: Equatable {
-    /// The entries, with Trio's `default` named Default as in the profile list.
-    let entries: [ScheduledProfileSwitch]
-    /// Fingerprint of the list as uploaded. A replace command sends it so the phone only replaces this list.
-    let fingerprint: String
-    /// False when an entry could not be read or the list does not match the fingerprint the phone uploaded, so the
-    /// list can not be replaced faithfully.
-    let isComplete: Bool
-    /// The time zone of the therapy schedules, in which the start times apply.
-    let timeZone: TimeZone
-
-    static let empty = ScheduledSwitchList(entries: [], fingerprint: ScheduledProfileSwitch.fingerprint([]), isComplete: true, timeZone: .current)
-
-    init(entries: [ScheduledProfileSwitch], fingerprint: String, isComplete: Bool, timeZone: TimeZone) {
-        self.entries = entries
-        self.fingerprint = fingerprint
-        self.isComplete = isComplete
-        self.timeZone = timeZone
-    }
-
-    init(_ profile: NSProfile) {
-        let readable = profile.scheduledSwitches.map { $0.value != nil } ?? true
-        let decoded = profile.scheduledSwitches?.value ?? []
-        let raw = decoded.compactMap(\.value)
-        let fingerprint = ScheduledProfileSwitch.fingerprint(raw)
-        let uploaded = profile.scheduledSwitchesFingerprint
-        self.init(
-            entries: raw.map { entry in
-                var entry = entry
-                if TherapyProfile.isDefaultName(entry.profile) { entry.profile = TherapyProfile.defaultName }
-                return entry
-            },
-            fingerprint: fingerprint,
-            isComplete: readable && raw.count == decoded.count && (uploaded == nil || uploaded == fingerprint),
-            timeZone: profile.store[profile.defaultProfile].map { ScheduledSwitches.timeZone(identifier: $0.timezone) } ?? .current
-        )
-    }
-
-    var pausedCount: Int { entries.filter(\.paused).count }
-}
-
 /// Week order, occurrences, validation and wording for scheduled switches.
 enum ScheduledSwitches {
     static let secondsPerDay = 86400
 
     /// A Nightscout `timezone` value, also in the `ETC/GMT+1` spelling some uploaders use.
     static func timeZone(identifier: String) -> TimeZone {
-        if let zone = TimeZone(identifier: identifier) ?? TimeZone(identifier: identifier.replacingOccurrences(of: "ETC/", with: "Etc/")) {
-            return zone
-        }
-        let parts = identifier.uppercased().components(separatedBy: "GMT")
-        if parts.count > 1, let hours = Int(parts[1]), let zone = TimeZone(secondsFromGMT: -hours * 3600) {
-            return zone
-        }
-        return .current
+        NightscoutValues.timeZone(identifier: identifier)
     }
 
     /// Monday first, Sunday last.

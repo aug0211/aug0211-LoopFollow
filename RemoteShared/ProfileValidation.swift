@@ -80,7 +80,7 @@ extension ProfileEditLimits {
         let units = kind.unitText(glucoseUnits: normalizedUnits)
         let decimals = kind.decimals(in: self)
         func text(_ value: Double) -> String {
-            Localizer.formatToLocalizedString(value, maxFractionDigits: max(decimals, 3), minFractionDigits: decimals)
+            NightscoutValues.number(value, maxFractionDigits: max(decimals, 3), minFractionDigits: decimals)
         }
         guard let range = kind.range(in: self) else {
             let rates = allowedBasalRates

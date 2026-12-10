@@ -91,10 +91,32 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
         // Ignore if it doesn't look like a config (needs at least one data source key)
         guard dict["nsURL"] != nil || dict["dexUsername"] != nil else { return }
 
-        let newConfig = WatchConfig(from: dict)
-        newConfig.saveToDefaults()
         DispatchQueue.main.async {
+            var newConfig = WatchConfig(from: dict)
+            // Keep profiles the watch loaded from Nightscout itself when they are from a newer upload.
+            if let shown = self.config?.therapyProfiles, let shownAt = shown.uploadedAt,
+               let incomingAt = newConfig.therapyProfiles?.uploadedAt, shownAt > incomingAt
+            {
+                newConfig.therapyProfiles = shown
+                newConfig.therapyProfilesSource = self.config?.therapyProfilesSource
+            }
+            newConfig.saveToDefaults()
             self.config = newConfig
+        }
+    }
+
+    /// Shows profiles the watch loaded from Nightscout itself, unless the ones shown are from a newer upload.
+    func updateTherapyProfiles(_ entry: [String: Any]) {
+        DispatchQueue.main.async {
+            guard var config = self.config, let incoming = WatchProfileSet(entry) else { return }
+            if let shownAt = config.therapyProfiles?.uploadedAt, let incomingAt = incoming.uploadedAt, incomingAt < shownAt {
+                return
+            }
+            config.therapyProfiles = incoming
+            config.therapyProfilesSource = entry as NSDictionary
+            guard config != self.config else { return }
+            config.saveToDefaults()
+            self.config = config
         }
     }
 }
