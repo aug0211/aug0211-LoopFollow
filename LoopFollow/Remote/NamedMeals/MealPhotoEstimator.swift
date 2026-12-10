@@ -37,7 +37,7 @@ enum MealPhotoError: LocalizedError {
     var errorDescription: String? {
         let name = MealPhotoEstimator.providerName
         switch self {
-        case .noKey: return "Add a Claude or ChatGPT API key in Food Lookup settings to use photos."
+        case .noKey: return "Add a Gemini, Claude or ChatGPT API key in Food Lookup settings to use photos."
         case .rejectedKey: return "\(name) rejected the API key. Check it in Food Lookup settings."
         case .busy: return "\(name) is busy right now. Try again in a minute."
         case .refused: return "\(name) declined to read this photo."
@@ -51,6 +51,7 @@ enum MealPhotoError: LocalizedError {
 enum PhotoAIProvider: String, CaseIterable, Identifiable {
     case claude
     case chatGPT
+    case gemini
 
     var id: String { rawValue }
 
@@ -58,6 +59,7 @@ enum PhotoAIProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "Claude"
         case .chatGPT: return "ChatGPT"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -65,11 +67,12 @@ enum PhotoAIProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return FoodLookupKeys.anthropic
         case .chatGPT: return FoodLookupKeys.openAI
+        case .gemini: return FoodLookupKeys.gemini
         }
     }
 }
 
-/// Estimates meals and reads labels from photos with Claude or ChatGPT, using the API key kept on this phone. Each
+/// Estimates meals and reads labels from photos with Claude, ChatGPT or Gemini, using the API key kept on this phone. Each
 /// photo costs a few cents on the key's account.
 enum MealPhotoEstimator {
     static let model = "claude-opus-5-5"
@@ -218,6 +221,8 @@ enum MealPhotoEstimator {
             return try await sendToClaude(jpeg: jpeg, key: key, system: system, prompt: prompt, schema: schema)
         case .chatGPT:
             return try await sendToChatGPT(jpeg: jpeg, key: key, system: system, prompt: prompt, schema: schema)
+        case .gemini:
+            return try await sendToGemini(jpeg: jpeg, key: key, system: system, prompt: prompt, schema: schema)
         }
     }
 
@@ -313,6 +318,90 @@ enum MealPhotoEstimator {
             }
         }
         return try chatGPTAnswer(object)
+    }
+
+    private static func sendToGemini(jpeg: Data, key: String, system: String, prompt: String, schema: [String: Any]) async throws -> [String: Any] {
+        let typedModel = Storage.shared.geminiModel.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = typedModel.isEmpty ? "gemini-flash-latest" : typedModel
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
+            throw MealPhotoError.server("The Gemini model name isn't valid.")
+        }
+        let body: [String: Any] = [
+            "systemInstruction": ["parts": [["text": system]]],
+            "contents": [[
+                "role": "user",
+                "parts": [
+                    ["text": prompt],
+                    ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]],
+                ],
+            ]],
+            "generationConfig": [
+                "maxOutputTokens": 16000,
+                "responseMimeType": "application/json",
+                "responseSchema": geminiSchema(schema),
+            ],
+        ]
+
+        var request = URLRequest(url: url, timeoutInterval: 180)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard status == 200 else {
+            let error = object?["error"] as? [String: Any]
+            let message = error?["message"] as? String ?? ""
+            LogManager.shared.log(category: .general, message: "Gemini photo request failed: \(status) \(message)")
+            if status == 401 || status == 403 || message.localizedCaseInsensitiveContains("api key") {
+                throw MealPhotoError.rejectedKey
+            }
+            switch status {
+            case 404: throw MealPhotoError.server("Gemini doesn't know the model “\(model)”. Check the model name in Food Lookup settings.")
+            case 429: throw MealPhotoError.server("Gemini's free limit is used up for now. Try again later.")
+            case 500 ..< 600: throw MealPhotoError.busy
+            default: throw MealPhotoError.server(message.isEmpty ? "Gemini answered with error \(status)." : "Gemini: \(message)")
+            }
+        }
+        return try geminiAnswer(object)
+    }
+
+    /// Gemini takes an OpenAPI-style schema: upper-case type names, and no additionalProperties.
+    static func geminiSchema(_ schema: [String: Any]) -> [String: Any] {
+        var converted: [String: Any] = [:]
+        for (key, value) in schema where key != "additionalProperties" {
+            switch key {
+            case "type":
+                converted[key] = (value as? String)?.uppercased() ?? value
+            case "properties":
+                let properties = value as? [String: Any] ?? [:]
+                converted[key] = properties.mapValues { ($0 as? [String: Any]).map(geminiSchema) ?? $0 }
+            case "items":
+                converted[key] = (value as? [String: Any]).map(geminiSchema) ?? value
+            default:
+                converted[key] = value
+            }
+        }
+        return converted
+    }
+
+    /// The JSON in a Gemini answer, after checking it finished normally.
+    static func geminiAnswer(_ response: [String: Any]?) throws -> [String: Any] {
+        if (response?["promptFeedback"] as? [String: Any])?["blockReason"] != nil { throw MealPhotoError.refused }
+        guard let candidate = (response?["candidates"] as? [[String: Any]])?.first else { throw MealPhotoError.unreadable }
+        switch candidate["finishReason"] as? String {
+        case "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII": throw MealPhotoError.refused
+        case "MAX_TOKENS": throw MealPhotoError.unreadable
+        default: break
+        }
+        let parts = (candidate["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        let text = parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined()
+        guard let data = text.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { throw MealPhotoError.unreadable }
+        return object
     }
 
     /// The JSON in a Chat Completions answer, after checking it finished normally.

@@ -190,6 +190,35 @@ struct FoodLookupTests {
         }
     }
 
+    @Test func readsGeminisAnswer() throws {
+        let response: [String: Any] = [
+            "candidates": [[
+                "finishReason": "STOP",
+                "content": ["parts": [["text": #"{"items":[{"name":"Toast","grams":30,"carbs":14,"fat":1,"protein":3,"confidence":"high"}],"note":""}"#]]],
+            ]],
+        ]
+        let result = try MealPhotoEstimator.parseMeal(MealPhotoEstimator.geminiAnswer(response))
+        #expect(result.items.first?.carbs == 14)
+        #expect(throws: MealPhotoError.self) {
+            try MealPhotoEstimator.geminiAnswer(["candidates": [["finishReason": "SAFETY"]]])
+        }
+    }
+
+    @Test func geminiSchemaDropsUnsupportedFields() throws {
+        let schema: [String: Any] = [
+            "type": "object",
+            "properties": ["items": ["type": "array", "items": ["type": "object", "additionalProperties": false]]],
+            "additionalProperties": false,
+        ]
+        let converted = MealPhotoEstimator.geminiSchema(schema)
+        #expect(converted["type"] as? String == "OBJECT")
+        #expect(converted["additionalProperties"] == nil)
+        let items = try #require((converted["properties"] as? [String: Any])?["items"] as? [String: Any])
+        let inner = try #require(items["items"] as? [String: Any])
+        #expect(inner["type"] as? String == "OBJECT")
+        #expect(inner["additionalProperties"] == nil)
+    }
+
     @Test func refusalsAreReported() {
         #expect(throws: MealPhotoError.self) {
             try MealPhotoEstimator.answer(["stop_reason": "refusal", "content": [[String: Any]]()])

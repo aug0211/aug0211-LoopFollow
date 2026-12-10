@@ -136,13 +136,14 @@ enum FoodLookupFormat {
 
 // MARK: - Keys
 
-/// The USDA, Anthropic and OpenAI API keys, kept in this phone's Keychain only: not synced to Nightscout, not in settings
+/// The USDA, Anthropic, OpenAI and Google API keys, kept in this phone's Keychain only: not synced to Nightscout, not in settings
 /// exports and not in backups.
 enum FoodLookupKeys {
     private static let service = "LoopFollowFoodLookup"
     static let usdaAccount = "usdaKey"
     static let anthropicAccount = "anthropicKey"
     static let openAIAccount = "openAIKey"
+    static let geminiAccount = "geminiKey"
 
     /// USDA's shared key for trying the API, limited to a few requests an hour.
     static let usdaDemoKey = "DEMO_KEY"
@@ -159,6 +160,11 @@ enum FoodLookupKeys {
 
     static var openAI: String? {
         let saved = load(openAIAccount) ?? ""
+        return saved.isEmpty ? nil : saved
+    }
+
+    static var gemini: String? {
+        let saved = load(geminiAccount) ?? ""
         return saved.isEmpty ? nil : saved
     }
 

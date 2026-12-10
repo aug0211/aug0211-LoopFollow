@@ -274,7 +274,7 @@ struct FoodLookupView: View {
             }
             guard values.foundAnything else {
                 message = "No nutrition facts could be read. Try again closer, straight on and in good light"
-                    + (MealPhotoEstimator.isAvailable ? "." : ", or add a Claude or ChatGPT API key in Food Lookup settings so AI can read labels.")
+                    + (MealPhotoEstimator.isAvailable ? "." : ", or add a Gemini, Claude or ChatGPT API key in Food Lookup settings so AI can read labels.")
                 return
             }
             onDraft(values.draft(name: ""), "Read from the label photo on this phone. Check every number against the label; anything not read is 0.")
@@ -340,7 +340,7 @@ struct FoodServingChooser: View {
 
 // MARK: - Estimating from a photo
 
-/// Has Claude or ChatGPT estimate the items in a photo of a meal, to review and add to a meal as estimated items.
+/// Has Gemini, Claude or ChatGPT estimate the items in a photo of a meal, to review and add to a meal as estimated items.
 struct PlatePhotoView: View {
     var onAdd: ([MealComponent]) -> Void
     var onClose: () -> Void
@@ -359,7 +359,7 @@ struct PlatePhotoView: View {
         NavigationStack {
             Form {
                 if !hasKey {
-                    Section(footer: Text("Claude or ChatGPT estimates each item's weight, carbs, fat and protein from the photo. It needs an API key from Anthropic or OpenAI, kept on this phone only. Each photo costs a few cents on that key's account.")) {
+                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs an API key, kept on this phone only. Google's Gemini key is free; Claude and ChatGPT keys cost a few cents a photo.")) {
                         NavigationLink("Add an API Key", destination: FoodLookupSettingsView())
                     }
                 } else {
@@ -546,9 +546,20 @@ struct FoodLookupSettingsView: View {
     @State private var usdaKey = ""
     @State private var anthropicKey = ""
     @State private var openAIKey = ""
+    @State private var geminiKey = ""
+    @ObservedObject private var geminiModel = Storage.shared.geminiModel
     @ObservedObject private var photoAIProvider = Storage.shared.photoAIProvider
     @ObservedObject private var openAIModel = Storage.shared.openAIModel
     @State private var loaded = false
+
+    /// The services with a key typed in, in the order shown.
+    private var savedProviders: [PhotoAIProvider] {
+        [
+            geminiKey.isEmpty ? nil : PhotoAIProvider.gemini,
+            anthropicKey.isEmpty ? nil : .claude,
+            openAIKey.isEmpty ? nil : .chatGPT,
+        ].compactMap { $0 }
+    }
 
     var body: some View {
         Form {
@@ -565,6 +576,22 @@ struct FoodLookupSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                 Link("Get a free key", destination: URL(string: "https://api.data.gov/signup/")!)
+            }
+            Section(
+                header: Text("Gemini (Google), free"),
+                footer: Text("A free key from Google AI Studio, with daily limits well above a few photos a day. On the free tier Google may use what's sent to improve its products. The model is the Gemini model name to use.")
+            ) {
+                SecureField("Gemini API key", text: $geminiKey)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                HStack {
+                    Text("Model")
+                    TextField("gemini-flash-latest", text: $geminiModel.value)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                }
+                Link("Get a free Gemini API key", destination: URL(string: "https://aistudio.google.com/apikey")!)
             }
             Section(
                 header: Text("Claude (Anthropic)"),
@@ -593,16 +620,14 @@ struct FoodLookupSettingsView: View {
             }
             Section(
                 header: Text("Photos"),
-                footer: Text("Used to estimate meals from photos, and to read labels this phone can't. A photo is sent only when you ask for an estimate or a label can't be read here. Each photo costs a few cents on the key's account.")
+                footer: Text("Used to estimate meals from photos, and to read labels this phone can't. A photo is sent only when you ask for an estimate or a label can't be read here.")
             ) {
-                if !anthropicKey.isEmpty, !openAIKey.isEmpty {
+                if savedProviders.count > 1 {
                     Picker("Use", selection: $photoAIProvider.value) {
-                        ForEach(PhotoAIProvider.allCases) { Text($0.name).tag($0.rawValue) }
+                        ForEach(savedProviders) { Text($0.name).tag($0.rawValue) }
                     }
                 } else {
-                    Text(anthropicKey.isEmpty && openAIKey.isEmpty
-                        ? "Add a key above to use photos."
-                        : "Using \(anthropicKey.isEmpty ? "ChatGPT" : "Claude").")
+                    Text(savedProviders.first.map { "Using \($0.name)." } ?? "Add a key above to use photos.")
                         .foregroundColor(.secondary)
                 }
             }
@@ -620,6 +645,7 @@ struct FoodLookupSettingsView: View {
             usdaKey = FoodLookupKeys.load(FoodLookupKeys.usdaAccount) ?? ""
             anthropicKey = FoodLookupKeys.load(FoodLookupKeys.anthropicAccount) ?? ""
             openAIKey = FoodLookupKeys.load(FoodLookupKeys.openAIAccount) ?? ""
+            geminiKey = FoodLookupKeys.load(FoodLookupKeys.geminiAccount) ?? ""
         }
         .onChange(of: usdaKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.usdaAccount) }
@@ -629,6 +655,9 @@ struct FoodLookupSettingsView: View {
         }
         .onChange(of: openAIKey) { _, value in
             if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.openAIAccount) }
+        }
+        .onChange(of: geminiKey) { _, value in
+            if loaded { FoodLookupKeys.save(value, account: FoodLookupKeys.geminiAccount) }
         }
     }
 }
