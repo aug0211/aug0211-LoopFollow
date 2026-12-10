@@ -11,7 +11,7 @@ import Foundation
 
 /// "Remind me to eat": when Trio confirms a remote meal or bolus sent with a reminder,
 /// the device that sent it rings that many minutes later: the iPhone as an alarm, or the
-/// watch with alerts. The minutes, and which device rings, travel at the end of the
+/// watch as a watch alarm backed by alerts. The minutes, and which device rings, travel at the end of the
 /// command's id, which Trio echoes in its reply, so the reply alone is enough to start
 /// the reminder, also when LoopFollow is not running.
 enum MealReminder {

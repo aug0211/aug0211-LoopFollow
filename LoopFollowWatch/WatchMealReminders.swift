@@ -6,9 +6,9 @@ import UserNotifications
 import WatchConnectivity
 
 /// The watch app's side of the meal reminders the watch rings: records the reminder a
-/// command is sent with, publishes it for the Remote screen, and cancels it on the watch and
-/// the iPhone. The notification service extension starts it from Trio's reply; both keep the
-/// reminders in `MealReminderStore`.
+/// command is sent with and sets its alarm, publishes it for the Remote screen, and cancels it
+/// on the watch and the iPhone. The notification service extension starts it from Trio's
+/// reply; both keep the reminders in `MealReminderStore`.
 @MainActor
 final class WatchMealReminders: ObservableObject {
     static let shared = WatchMealReminders()
@@ -17,20 +17,42 @@ final class WatchMealReminders: ObservableObject {
     @Published private(set) var active: MealReminderRecord?
     /// The newest reminder waiting for Trio to confirm its command, if any.
     @Published private(set) var waiting: MealReminderRecord?
+    /// The command whose reminder the watch alarm is set for, if any.
+    @Published private(set) var alarmCommandID: String?
+    /// Why the newest reminder's watch alarm could not be set.
+    @Published private(set) var alarmProblem: String?
+    /// Whether the watch alarm taps now, until stopped.
+    @Published private(set) var alarmRinging = false
+    /// The reminder whose watch alarm rang, until acknowledged or for a while.
+    @Published private(set) var rang: MealReminderRecord?
+    /// What the reminder's alerts, the backup to the alarm, can do under a Focus.
+    @Published private(set) var backupAlerts: BackupAlerts?
+
+    enum BackupAlerts: Equatable {
+        case notAllowed
+        case breakThroughFocus
+        case mayBeSilenced
+    }
 
     /// Replies still in Notification Center this recent are read again when the app opens.
     private static let replyLookback: TimeInterval = 75 * 60
+    /// The Remote screen says the alarm rang for this long, unless acknowledged.
+    private static let rangLimit: TimeInterval = 15 * 60
 
     private var refreshTimer: Timer?
+    private var rangAt: Date?
 
     private init() {
         refresh()
     }
 
-    /// Records the reminder a command is being sent with.
+    /// Records the reminder a command is being sent with, and sets its alarm while the app is
+    /// active, as watchOS requires.
     func register(commandID: String, commandType: String, minutes: Int, carbs: Double, bolus: Double, sentAt: Date) {
         let record = MealReminderRecord(commandID: commandID, commandType: commandType, minutes: minutes,
                                         carbs: carbs, bolus: bolus, sentAt: sentAt)
+        WatchMealReminderAlarm.shared.schedule(commandID: commandID,
+                                               fireDate: sentAt.addingTimeInterval(TimeInterval(minutes * 60)))
         Task {
             await WatchMealReminderAlerts.register(record)
             refresh()
@@ -51,6 +73,19 @@ final class WatchMealReminders: ObservableObject {
             await WatchMealReminderAlerts.cancel(commandID: commandID)
             refresh()
         }
+    }
+
+    /// The watch alarm rang for the reminder of `commandID`, which it ended: the Remote screen
+    /// says so, for when the app is opened from the alarm.
+    func alarmRang(commandID: String) {
+        rang = MealReminderStore.load().first { $0.commandID == commandID }
+        rangAt = Date()
+        refresh()
+    }
+
+    func acknowledgeRang() {
+        rang = nil
+        rangAt = nil
     }
 
     /// Applies a reply from Trio that reached the app. One the extension applied already changes nothing.
@@ -81,8 +116,9 @@ final class WatchMealReminders: ObservableObject {
         }
     }
 
-    /// Publishes the reminders the watch rings. Refreshes again when one ends, and every few
-    /// seconds while one waits for Trio, whose reply the extension applies.
+    /// Publishes the reminders the watch rings, and withdraws the alarm of one that ended.
+    /// Refreshes again when one ends, and every few seconds while one waits for Trio, whose
+    /// reply the extension applies.
     func refresh() {
         let now = Date()
         let records = MealReminderStore.load(now: now).filter(\.ringsOnWatch)
@@ -93,26 +129,58 @@ final class WatchMealReminders: ObservableObject {
         if active != counting { active = counting }
         if waiting != newestWaiting { waiting = newestWaiting }
 
+        let alarm = WatchMealReminderAlarm.shared
+        alarm.sync()
+        let alarmID = alarm.commandID()
+        if alarmCommandID != alarmID { alarmCommandID = alarmID }
+        if alarmProblem != alarm.problem { alarmProblem = alarm.problem }
+        if alarmRinging != alarm.isRinging { alarmRinging = alarm.isRinging }
+        if counting != nil || newestWaiting != nil { readBackupAlerts() }
+        if let rangAt, now.timeIntervalSince(rangAt) >= Self.rangLimit { acknowledgeRang() }
+
         refreshTimer?.invalidate()
         refreshTimer = nil
         var ends: [Date?] = [counting?.fireDate, newestWaiting.map { $0.sentAt.addingTimeInterval(MealReminderStore.waitLimit) }]
         if newestWaiting != nil { ends.append(now.addingTimeInterval(5)) }
+        if let rangAt { ends.append(rangAt.addingTimeInterval(Self.rangLimit)) }
         if let next = ends.compactMap({ $0 }).min() {
             refreshTimer = Timer.scheduledTimer(withTimeInterval: max(next.timeIntervalSinceNow, 0) + 1, repeats: false) { _ in
                 Task { @MainActor in WatchMealReminders.shared.refresh() }
             }
         }
     }
+
+    /// The watch's profiles have no Time Sensitive entitlement, so this reads whether watchOS
+    /// lets the alerts through a Focus anyway.
+    private func readBackupAlerts() {
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            let state: BackupAlerts
+            switch settings.authorizationStatus {
+            case .denied, .notDetermined:
+                state = .notAllowed
+            default:
+                state = settings.timeSensitiveSetting == .enabled ? .breakThroughFocus : .mayBeSilenced
+            }
+            if backupAlerts != state { backupAlerts = state }
+        }
+    }
 }
 
 /// The meal reminder the watch rings, on the Remote screen: its countdown once Trio confirmed
-/// the command, or that it waits for Trio, with Cancel. Nothing when there is none.
+/// the command, or that it waits for Trio, with Cancel, and whether its alarm is set. Stop while
+/// its alarm taps, and that it rang after. Nothing when there is none.
 struct WatchMealReminderRow: View {
     @ObservedObject private var reminders = WatchMealReminders.shared
 
     var body: some View {
-        if let active = reminders.active, let fireDate = active.fireDate {
-            row(title: "Time to eat in", tint: .orange, detail: active.summary, cancel: { reminders.cancel(active) }) {
+        if reminders.alarmRinging {
+            row(title: "Time to eat", tint: .orange, detail: reminders.rang?.summary ?? "", status: [],
+                button: "Stop Alarm", role: nil, action: { WatchMealReminderAlarm.shared.stop() },
+                countdown: { EmptyView() })
+        } else if let active = reminders.active, let fireDate = active.fireDate {
+            row(title: "Time to eat in", tint: .orange, detail: active.summary, status: status(for: active),
+                button: "Cancel Reminder", role: .destructive, action: { reminders.cancel(active) }) {
                 Text(timerInterval: Date() ... max(Date(), fireDate), countsDown: true)
                     .font(Font.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
             }
@@ -121,17 +189,52 @@ struct WatchMealReminderRow: View {
                 title: "Eat reminder: \(waiting.minutes) min",
                 tint: .secondary,
                 detail: "Starts when Trio confirms the \(waiting.commandType).",
-                cancel: { reminders.cancel(waiting) },
+                status: status(for: waiting),
+                button: "Cancel Reminder",
+                role: .destructive,
+                action: { reminders.cancel(waiting) },
                 countdown: { EmptyView() }
             )
+        } else if let rang = reminders.rang {
+            row(title: "Time to eat", tint: .orange, detail: rang.summary, status: [],
+                button: "OK", role: nil, action: { reminders.acknowledgeRang() },
+                countdown: { EmptyView() })
         }
+    }
+
+    /// Whether the reminder's alarm is set, and what its backup alerts can do under a Focus.
+    private func status(for record: MealReminderRecord) -> [String] {
+        var lines: [String] = []
+        if reminders.alarmCommandID == record.commandID {
+            lines.append("Watch alarm set.")
+        } else if reminders.alarmCommandID != nil {
+            lines.append("Watch alarm set for another reminder.")
+        } else if let problem = reminders.alarmProblem {
+            lines.append("Watch alarm off: \(problem)")
+        } else {
+            lines.append("Watch alarm off.")
+        }
+        switch reminders.backupAlerts {
+        case .breakThroughFocus?:
+            lines.append("Backup alerts break through a Focus.")
+        case .mayBeSilenced?:
+            lines.append("Backup alerts may be silenced by a Focus.")
+        case .notAllowed?:
+            lines.append("Backup alerts off: LoopFollow's notifications aren't allowed.")
+        case nil:
+            break
+        }
+        return lines
     }
 
     private func row<Countdown: View>(
         title: String,
         tint: Color,
         detail: String,
-        cancel: @escaping () -> Void,
+        status: [String],
+        button: String,
+        role: ButtonRole?,
+        action: @escaping () -> Void,
         @ViewBuilder countdown: () -> Countdown
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -145,8 +248,14 @@ struct WatchMealReminderRow: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(role: .destructive, action: cancel) {
-                Text("Cancel Reminder")
+            ForEach(status, id: \.self) { line in
+                Text(line)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(role: role, action: action) {
+                Text(button)
                     .font(.system(size: 14, weight: .semibold))
             }
             .padding(.top, 2)

@@ -7,10 +7,10 @@
     import Foundation
     import UserNotifications
 
-    /// Rings the meal reminders the watch sends: alerts when one is due and a minute and
-    /// two minutes later, until one is answered. The watch's notification service
-    /// extension starts and cancels them from Trio's replies, which reach the watch without
-    /// the iPhone; the app records them when sending and cancels them.
+    /// The alerts of the meal reminders the watch sends, the backup to their watch alarm: when
+    /// one is due and a minute and two minutes later, until one is answered or the alarm rings.
+    /// The watch's notification service extension starts and cancels them from Trio's replies,
+    /// which reach the watch without the iPhone; the app records them when sending and cancels them.
     enum WatchMealReminderAlerts {
         static let categoryID = "mealReminder"
         /// The command id an alert belongs to, in the alert's userInfo.

@@ -22,6 +22,16 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         Self.scheduleBackgroundRefresh()
     }
 
+    func applicationDidBecomeActive() {
+        // Opening the app answers a meal reminder's alarm, and lets it withdraw stale ones.
+        WatchMealReminderAlarm.shared.appBecameActive()
+    }
+
+    /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.
+    func handle(_ extendedRuntimeSession: WKExtendedRuntimeSession) {
+        WatchMealReminderAlarm.shared.resume(extendedRuntimeSession)
+    }
+
     func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
         WatchPushToken.save(deviceToken)
     }
