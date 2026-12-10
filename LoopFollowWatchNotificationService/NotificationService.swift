@@ -1,0 +1,54 @@
+// LoopFollow
+// NotificationService.swift
+
+import Foundation
+import UserNotifications
+
+/// Runs for Trio's replies to the commands this watch sends, which Trio marks
+/// `mutable-content` and sends to the watch as well as to the iPhone. A reply to a meal or
+/// bolus sent with a meal reminder starts or cancels the reminder the watch rings, also
+/// when the app is not running and the iPhone is not with the watch, and says so in the
+/// reply's text. Other notifications are left as they are.
+final class NotificationService: UNNotificationServiceExtension {
+    private let lock = NSLock()
+    private var contentHandler: ((UNNotificationContent) -> Void)?
+    private var content: UNMutableNotificationContent?
+
+    /// Hands the notification to the system once; whichever of the work and the expiry
+    /// comes second does nothing.
+    private func deliver(_ content: UNNotificationContent) {
+        let handler = lock.withLock {
+            defer { contentHandler = nil }
+            return contentHandler
+        }
+        handler?(content)
+    }
+
+    override func didReceive(_ request: UNNotificationRequest,
+                             withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void)
+    {
+        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
+            contentHandler(request.content)
+            return
+        }
+        lock.withLock {
+            self.contentHandler = contentHandler
+            self.content = content
+        }
+
+        guard let reply = MealReminderReplyInfo(userInfo: request.content.userInfo) else {
+            deliver(content)
+            return
+        }
+        Task {
+            if let outcome = await WatchMealReminderAlerts.handleReply(reply, receivedAt: Date()), let note = outcome.note {
+                content.body = content.body.isEmpty ? note : "\(content.body)\n\(note)"
+            }
+            self.deliver(content)
+        }
+    }
+
+    override func serviceExtensionTimeWillExpire() {
+        if let pending = lock.withLock({ self.content }) { deliver(pending) }
+    }
+}

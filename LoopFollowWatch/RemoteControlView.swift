@@ -18,6 +18,8 @@ struct RemoteControlView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                WatchMealReminderRow()
+
                 LazyVGrid(columns: columns, spacing: 8) {
                     Button {
                         router.activeDestination = .bolus

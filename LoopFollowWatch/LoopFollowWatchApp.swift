@@ -11,10 +11,23 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.startSession()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        center.setNotificationCategories([WatchMealReminderAlerts.category])
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+
+        // Trio replies to the commands this watch sends at its own push address too, so the
+        // replies, and the meal reminders they start, reach the watch without the iPhone.
+        WKApplication.shared().registerForRemoteNotifications()
 
         // Kick off the first background refresh request immediately.
         Self.scheduleBackgroundRefresh()
+    }
+
+    func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
+        WatchPushToken.save(deviceToken)
+    }
+
+    func didFailToRegisterForRemoteNotificationsWithError(_ error: Error) {
+        print("[Push] Registration failed: \(error.localizedDescription)")
     }
 
     // MARK: - Background Task Handling
@@ -81,10 +94,29 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
     // Show notifications even when the app is in the foreground
     func userNotificationCenter(
         _: UNUserNotificationCenter,
-        willPresent _: UNNotification,
+        willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // A reply from Trio: the extension started or cancelled its meal reminder already,
+        // and applying it again here changes nothing then.
+        let userInfo = notification.request.content.userInfo
+        if MealReminderReplyInfo(userInfo: userInfo) != nil {
+            let receivedAt = notification.date
+            Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
+        }
         completionHandler([.banner, .sound])
+    }
+
+    // Any answer to a meal reminder alert, Dismiss included, stops the alerts still to come.
+    func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if let commandID = response.notification.request.content.userInfo[WatchMealReminderAlerts.commandIDKey] as? String {
+            WatchMealReminderAlerts.removeAlerts(forCommandID: commandID)
+        }
+        completionHandler()
     }
 }
 
@@ -95,6 +127,7 @@ struct LoopFollowWatchApp: App {
     @StateObject private var sessionManager = WatchSessionManager.shared
     @StateObject private var bgFetcher = BGFetcher.shared
     @StateObject private var router = NavigationRouter()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -125,9 +158,18 @@ struct LoopFollowWatchApp: App {
                     bgFetcher.stop()
                 }
             }
+            .onChange(of: scenePhase) { phase in
+                // Picks up meal reminders started or cancelled while the app was closed.
+                if phase == .active {
+                    WatchMealReminders.shared.readDeliveredReplies()
+                }
+            }
             .onAppear {
                 // Free foreground reload — doesn't count toward daily budget
                 WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
+
+                // A cold launch has no phase change to pick up meal reminders with.
+                WatchMealReminders.shared.readDeliveredReplies()
 
                 if let config = sessionManager.config, config.hasAnySource {
                     bgFetcher.start(config: config)

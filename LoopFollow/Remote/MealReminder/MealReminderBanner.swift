@@ -4,7 +4,7 @@
 import SwiftUI
 
 /// The meal reminder on the Remote screen: its countdown once Trio confirmed the command,
-/// or that it waits for Trio, each with a Cancel button.
+/// or that it waits for Trio, each with a Cancel button. One the watch sent rings there.
 struct MealReminderBanner: View {
     @ObservedObject private var center = MealReminderCenter.shared
 
@@ -22,6 +22,11 @@ struct MealReminderBanner: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
+                if active.ringsOnWatch {
+                    Text("Rings on the watch.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         } else if let waiting = center.waiting {
             banner(icon: "hourglass", tint: .secondary, cancel: { center.cancel(waiting) }) {
@@ -30,6 +35,11 @@ struct MealReminderBanner: View {
                 Text("Starts when Trio confirms the \(waiting.commandType).")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                if waiting.ringsOnWatch {
+                    Text("Rings on the watch.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
     }

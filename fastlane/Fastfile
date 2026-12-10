@@ -46,6 +46,7 @@ LA_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowLAExtension"
 NOTIFICATION_SERVICE_IDENTIFIER = "#{APP_IDENTIFIER}.LoopFollowNotificationService"
 WATCH_IDENTIFIER = "#{APP_IDENTIFIER}.watchkitapp"
 WATCH_WIDGETS_IDENTIFIER = "#{WATCH_IDENTIFIER}.widgets"
+WATCH_NOTIFICATION_SERVICE_IDENTIFIER = "#{WATCH_IDENTIFIER}.NotificationService"
 WATCH_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#update-for-the-apple-watch-app"
 NOTIFICATION_SERVICE_SETUP_DOCS = "https://loopfollowdocs.org/build/lf-browser-build/#update-for-lf-hub"
 
@@ -60,12 +61,13 @@ def notification_service_setup_error!
   )
 end
 
-# The watch app needs two identifiers with the LoopFollow App Group, which
+# The watch app needs three identifiers with the LoopFollow App Group, which
 # existing browser builders have to add once by hand.
 def watch_setup_error!
   UI.user_error!(
     "The Apple Watch app identifiers are not set up yet. Run the Add Identifiers action, " \
-    "add the LoopFollow App Group to the LoopFollow Watch App and LoopFollow Watch Complications identifiers, " \
+    "add the LoopFollow App Group to the LoopFollow Watch App, LoopFollow Watch Complications and " \
+    "LoopFollow Watch Notification Service identifiers, run the Create Certificates action, " \
     "then build again. Instructions: #{WATCH_SETUP_DOCS}"
   )
 end
@@ -76,7 +78,7 @@ def ensure_notification_service_identifier_exists
 end
 
 def ensure_watch_identifiers_exist
-  missing = [WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER].reject { |id| Spaceship::ConnectAPI::BundleId.find(id) }
+  missing = [WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER, WATCH_NOTIFICATION_SERVICE_IDENTIFIER].reject { |id| Spaceship::ConnectAPI::BundleId.find(id) }
   watch_setup_error! unless missing.empty?
 end
 
@@ -98,7 +100,7 @@ def explain_signing_failure(error, log_dir = nil)
   scope = log_dir ? text.lines.grep(app_group_error).join : text
   notification_service_setup_error! if [NOTIFICATION_SERVICE_IDENTIFIER, "LoopFollowNotificationService"].any? { |id| scope.include?(id) }
 
-  mentions_watch = [WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER, "LoopFollowWatch"].any? { |id| scope.include?(id) }
+  mentions_watch = [WATCH_IDENTIFIER, WATCH_WIDGETS_IDENTIFIER, WATCH_NOTIFICATION_SERVICE_IDENTIFIER, "LoopFollowWatch"].any? { |id| scope.include?(id) }
   watch_setup_error! if mentions_watch && scope.match?(app_group_error)
 end
 
@@ -157,7 +159,8 @@ platform :ios do
           LA_IDENTIFIER,
           NOTIFICATION_SERVICE_IDENTIFIER,
           WATCH_IDENTIFIER,
-          WATCH_WIDGETS_IDENTIFIER
+          WATCH_WIDGETS_IDENTIFIER,
+          WATCH_NOTIFICATION_SERVICE_IDENTIFIER
         ]
       )
     rescue => e
@@ -204,6 +207,13 @@ platform :ios do
       targets: ["LoopFollowWatchWidgets"]
     )
 
+    update_code_signing_settings(
+      path: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj",
+      profile_name: mapping[WATCH_NOTIFICATION_SERVICE_IDENTIFIER],
+      code_sign_identity: "iPhone Distribution",
+      targets: ["LoopFollowWatchNotificationService"]
+    )
+
     begin
       gym(
         export_method: "app-store",
@@ -218,7 +228,8 @@ platform :ios do
             LA_IDENTIFIER => mapping[LA_IDENTIFIER],
             NOTIFICATION_SERVICE_IDENTIFIER => mapping[NOTIFICATION_SERVICE_IDENTIFIER],
             WATCH_IDENTIFIER => mapping[WATCH_IDENTIFIER],
-            WATCH_WIDGETS_IDENTIFIER => mapping[WATCH_WIDGETS_IDENTIFIER]
+            WATCH_WIDGETS_IDENTIFIER => mapping[WATCH_WIDGETS_IDENTIFIER],
+            WATCH_NOTIFICATION_SERVICE_IDENTIFIER => mapping[WATCH_NOTIFICATION_SERVICE_IDENTIFIER]
           }
         }
       )
@@ -285,11 +296,17 @@ platform :ios do
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
+    # Push Notifications lets Trio reply to the watch itself, for the meal reminders it rings.
     configure_bundle_id("LoopFollow Watch App", WATCH_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
     configure_bundle_id("LoopFollow Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+    ])
+
+    configure_bundle_id("LoopFollow Watch Notification Service", WATCH_NOTIFICATION_SERVICE_IDENTIFIER, [
       Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
     ])
 
@@ -318,7 +335,8 @@ platform :ios do
         LA_IDENTIFIER,
         NOTIFICATION_SERVICE_IDENTIFIER,
         WATCH_IDENTIFIER,
-        WATCH_WIDGETS_IDENTIFIER
+        WATCH_WIDGETS_IDENTIFIER,
+        WATCH_NOTIFICATION_SERVICE_IDENTIFIER
       ]
     )
   end

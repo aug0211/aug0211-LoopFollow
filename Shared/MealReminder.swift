@@ -10,32 +10,56 @@ import Foundation
 #endif
 
 /// "Remind me to eat": when Trio confirms a remote meal or bolus sent with a reminder,
-/// the iPhone that sent it, or whose watch sent it, rings an alarm that many minutes
-/// later. The minutes travel at the end of the command's id, which Trio echoes in its
-/// reply, so the reply alone is enough to start the reminder, also when LoopFollow is
-/// not running and when the watch sent the command.
+/// the device that sent it rings that many minutes later: the iPhone as an alarm, or the
+/// watch with alerts. The minutes, and which device rings, travel at the end of the
+/// command's id, which Trio echoes in its reply, so the reply alone is enough to start
+/// the reminder, also when LoopFollow is not running.
 enum MealReminder {
     static let minutesRange = 1 ... 60
     static let defaultPresets = [15, 30]
     static let maxPresets = 3
 
-    /// Separates the command's UUID from the reminder minutes: "<UUID>.mr15".
-    private static let commandIDMarker = ".mr"
+    /// Separates the command's UUID from the reminder: "<UUID>.mr15" for a reminder the
+    /// iPhone rings, "<UUID>.mw15" for one the watch that sent the command rings.
+    private static let commandIDMarker = ".m"
+    private static let phoneMarker: Character = "r"
+    private static let watchMarker: Character = "w"
 
     /// A command id for a meal or bolus command, carrying `minutes` when a reminder is set.
-    static func commandID(reminderMinutes minutes: Int?, uuid: UUID = UUID()) -> String {
+    /// `ringsOnWatch` marks a command the watch sends: the watch rings its reminder, not the iPhone.
+    static func commandID(reminderMinutes minutes: Int?, ringsOnWatch: Bool = false, uuid: UUID = UUID()) -> String {
         guard let minutes, minutesRange.contains(minutes) else { return uuid.uuidString }
-        return uuid.uuidString + commandIDMarker + String(minutes)
+        return uuid.uuidString + commandIDMarker + String(ringsOnWatch ? watchMarker : phoneMarker) + String(minutes)
     }
 
     /// The reminder minutes a command id carries, or nil.
     static func minutes(inCommandID commandID: String) -> Int? {
+        reminder(inCommandID: commandID)?.minutes
+    }
+
+    /// Whether the watch rings the reminder a command id carries, rather than the iPhone.
+    static func ringsOnWatch(commandID: String) -> Bool {
+        reminder(inCommandID: commandID)?.ringsOnWatch ?? false
+    }
+
+    private static func reminder(inCommandID commandID: String) -> (minutes: Int, ringsOnWatch: Bool)? {
         guard let marker = commandID.range(of: commandIDMarker, options: .backwards) else { return nil }
-        let digits = commandID[marker.upperBound...]
+        let rest = commandID[marker.upperBound...]
+        guard let device = rest.first, device == phoneMarker || device == watchMarker else { return nil }
+        let digits = rest.dropFirst()
         guard !digits.isEmpty, digits.count <= 2, digits.allSatisfy({ $0 >= "0" && $0 <= "9" }),
               let minutes = Int(digits), minutesRange.contains(minutes)
         else { return nil }
-        return minutes
+        return (minutes, device == watchMarker)
+    }
+
+    /// When the watch alerts for a reminder, after the time it is due: then, and twice more
+    /// a minute apart until one is answered.
+    static let watchAlertOffsets: [TimeInterval] = [0, 60, 120]
+
+    /// The identifiers of the watch's alerts for the reminder of `commandID`.
+    static func watchAlertIDs(forCommandID commandID: String) -> [String] {
+        watchAlertOffsets.indices.map { "mealReminder.\(commandID).\($0 + 1)" }
     }
 
     /// The UUID a command id starts with: the reminder's alarm takes it, so every handler
@@ -88,8 +112,21 @@ struct MealReminderRecord: Codable, Equatable {
 
     var summary: String { MealReminder.summary(carbs: carbs, bolus: bolus) }
 
+    /// Whether the watch that sent the command rings this reminder; the iPhone then only shows it.
+    var ringsOnWatch: Bool { MealReminder.ringsOnWatch(commandID: commandID) }
+
     /// The identifier of the notification that stands in for the alarm without AlarmKit.
     var notificationID: String { "mealReminder.\(commandID)" }
+
+    /// A reminder cancelled before its record arrived (the other device cancelled it), kept
+    /// ended so that Trio's reply does not start it.
+    static func cancelled(commandID: String, at date: Date) -> MealReminderRecord {
+        var record = MealReminderRecord(commandID: commandID, commandType: "",
+                                        minutes: MealReminder.minutes(inCommandID: commandID) ?? 0,
+                                        carbs: 0, bolus: 0, sentAt: date)
+        record.endedAt = date
+        return record
+    }
 }
 
 /// The reminders, in the App Group's defaults so the app and its notification service

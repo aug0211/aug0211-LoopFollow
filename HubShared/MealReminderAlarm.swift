@@ -16,7 +16,8 @@ import UserNotifications
 
 /// Rings the meal reminder: an AlarmKit countdown timer (iOS 26+, when allowed), which
 /// rings through silent mode and Focus, shows its countdown on the Lock Screen and in the
-/// Dynamic Island, and alerts on a paired Apple Watch too. Otherwise a notification.
+/// Dynamic Island, and alerts on a paired Apple Watch too. Otherwise a notification. A
+/// reminder the watch sent is only recorded here: the watch rings it.
 enum MealReminderAlarm {
     /// What a reply did, for the log, and a line for the reply's own notification.
     struct Outcome: Sendable {
@@ -41,13 +42,18 @@ enum MealReminderAlarm {
         }
     }
 
-    /// Cancels the reminder of `commandID`: stops its alarm and ends it.
+    /// Cancels the reminder of `commandID`: stops its alarm and ends it. One without a record
+    /// yet (the watch cancelled it before its record or reply arrived) is kept ended.
     static func cancel(commandID: String) async {
         await queue.run {
             var records = MealReminderStore.load()
-            guard let index = records.firstIndex(where: { $0.commandID == commandID }) else { return }
-            stop(records[index])
-            records[index].endedAt = Date()
+            let now = Date()
+            if let index = records.firstIndex(where: { $0.commandID == commandID }) {
+                stop(records[index])
+                records[index].endedAt = now
+            } else {
+                records.append(.cancelled(commandID: commandID, at: now))
+            }
             MealReminderStore.save(records)
         }
     }
@@ -64,10 +70,21 @@ enum MealReminderAlarm {
                 MealReminderStore.save(records)
                 return Outcome(log: "\(record.minutes) min reminder for the \(record.commandType) not started: the reply came too late", note: nil)
             }
-            // One reminder counts down at a time: a newer meal replaces an older one.
-            for index in records.indices where records[index].commandID != record.commandID && records[index].isCountingDown(at: now) {
+            // One reminder counts down at a time on each device: a newer meal replaces an older one.
+            for index in records.indices where records[index].commandID != record.commandID
+                && records[index].ringsOnWatch == record.ringsOnWatch && records[index].isCountingDown(at: now)
+            {
                 stop(records[index])
                 records[index].endedAt = now
+            }
+            if record.ringsOnWatch {
+                // The watch that sent the command rings it; this iPhone only shows the countdown.
+                MealReminderStore.upsert(record, into: &records)
+                MealReminderStore.save(records)
+                return Outcome(
+                    log: "\(record.minutes) min reminder for the \(record.commandType) started, rings on the watch at \(fireDate)",
+                    note: "Meal reminder at \(timeText(fireDate))."
+                )
             }
             let ringsAsAlarm = await schedule(record, fireDate: fireDate)
             record.ringsAsAlarm = ringsAsAlarm

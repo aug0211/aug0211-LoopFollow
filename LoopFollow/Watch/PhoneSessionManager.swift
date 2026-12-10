@@ -206,8 +206,21 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         }
     }
 
+    /// Tells the watch that a meal reminder it rings was cancelled on this iPhone. Delivered
+    /// when the watch is next in reach.
+    func sendMealReminderCancel(commandID: String) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isPaired, WCSession.default.isWatchAppInstalled
+        else { return }
+        WCSession.default.transferUserInfo(["mealReminderCancel": commandID])
+    }
+
     // Handle Watch requesting config via transferUserInfo
     func session(_: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let commandID = userInfo["mealReminderCancel"] as? String {
+            Task { @MainActor in MealReminderCenter.shared.cancel(commandID: commandID, on: "the watch") }
+            return
+        }
         if let reminder = userInfo["mealReminderSet"] as? [String: Any],
            let commandID = reminder["commandID"] as? String,
            let commandType = reminder["commandType"] as? String,

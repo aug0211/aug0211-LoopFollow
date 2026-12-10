@@ -77,6 +77,11 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func handleReceivedConfig(_ dict: [String: Any]) {
+        // A meal reminder the watch rings was cancelled on the iPhone.
+        if let commandID = dict["mealReminderCancel"] as? String {
+            Task { @MainActor in WatchMealReminders.shared.end(commandID: commandID) }
+            return
+        }
         if let result = dict["profileCommandResult"] as? [String: Any] {
             WatchProfileCommandSender.shared.receive(result)
             return

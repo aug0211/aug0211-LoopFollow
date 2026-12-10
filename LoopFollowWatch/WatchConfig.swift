@@ -37,8 +37,8 @@ struct WatchConfig: Equatable {
     var trcUser: String
 
     // LoopFollow's own APNS credentials — used to populate
-    // `return_notification` so Trio's ack lands on the iPhone, which
-    // can forward it to the watch over WCSession.
+    // `return_notification` so Trio's ack lands on the iPhone, and, with
+    // the watch's own push token, `watch_return_notification`.
     var lfDeviceToken: String
     var lfApnsKey: String
     var lfKeyId: String
@@ -88,10 +88,13 @@ struct WatchConfig: Equatable {
         remoteType != "None"
     }
 
-    /// Trio can confirm commands to the iPhone, which starts the meal reminder from that reply.
+    /// Trio can confirm commands to this watch, which then rings the meal reminder, or else to
+    /// the iPhone, which rings it.
     var offersMealReminder: Bool {
-        mealReminderEnabled && remoteType == "Trio Remote Control"
-            && !lfDeviceToken.isEmpty && !lfApnsKey.isEmpty && !lfKeyId.isEmpty && !lfTeamId.isEmpty && !lfBundleId.isEmpty
+        guard mealReminderEnabled, remoteType == "Trio Remote Control",
+              !lfApnsKey.isEmpty, !lfKeyId.isEmpty, !lfTeamId.isEmpty
+        else { return false }
+        return WatchPushToken.current != nil || (!lfDeviceToken.isEmpty && !lfBundleId.isEmpty)
     }
 
     var dexServerURL: String {

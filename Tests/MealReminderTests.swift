@@ -46,11 +46,31 @@ struct MealReminderTests {
 
     @Test("Malformed minutes are not read")
     func malformedMinutes() {
-        for id in ["X.mr", "X.mr0", "X.mr61", "X.mr123", "X.mr1x", "X.mr-5", "X.mr 5"] {
+        for id in ["X.mr", "X.mr0", "X.mr61", "X.mr123", "X.mr1x", "X.mr-5", "X.mr 5", "X.mw", "X.mw0", "X.mx15", "X.m15"] {
             #expect(MealReminder.minutes(inCommandID: id) == nil, "\(id)")
+            #expect(MealReminder.ringsOnWatch(commandID: id) == false, "\(id)")
         }
         #expect(MealReminder.minutes(inCommandID: "X.mr60") == 60)
         #expect(MealReminder.minutes(inCommandID: "X.mr1") == 1)
+    }
+
+    @Test("A command the watch sends carries that the watch rings its reminder")
+    func watchCommandID() {
+        let id = MealReminder.commandID(reminderMinutes: 20, ringsOnWatch: true, uuid: uuid)
+        #expect(id == uuid.uuidString + ".mw20")
+        #expect(MealReminder.minutes(inCommandID: id) == 20)
+        #expect(MealReminder.ringsOnWatch(commandID: id))
+        #expect(MealReminder.alarmID(forCommandID: id) == uuid)
+        #expect(MealReminder.ringsOnWatch(commandID: MealReminder.commandID(reminderMinutes: 20, uuid: uuid)) == false)
+        #expect(MealReminder.commandID(reminderMinutes: nil, ringsOnWatch: true, uuid: uuid) == uuid.uuidString)
+    }
+
+    @Test("The watch alerts when the reminder is due and twice more, a minute apart")
+    func watchAlerts() {
+        #expect(MealReminder.watchAlertOffsets == [0, 60, 120])
+        #expect(MealReminder.watchAlertIDs(forCommandID: "A.mw15") == [
+            "mealReminder.A.mw15.1", "mealReminder.A.mw15.2", "mealReminder.A.mw15.3",
+        ])
     }
 
     @Test("Presets keep at most three in-range minutes, ascending and without repeats")
@@ -117,6 +137,27 @@ struct MealReminderTests {
         #expect(armed.minutes == 20)
         #expect(armed.commandType == "bolus")
         #expect(armed.confirmedAt == now)
+    }
+
+    @Test("A reply to a command the watch sent starts a reminder the watch rings")
+    func watchReplyArms() {
+        let action = MealReminderReply.action(for: reply("success", type: "bolus", commandID: "W.mw20"), records: [], receivedAt: now)
+        guard case let .arm(armed) = action else {
+            Issue.record("expected arm, got \(String(describing: action))")
+            return
+        }
+        #expect(armed.ringsOnWatch)
+        #expect(armed.minutes == 20)
+        #expect(record("A.mr15").ringsOnWatch == false)
+    }
+
+    @Test("A reminder cancelled before its record arrived is kept ended, so Trio's reply does not start it")
+    func cancelledBeforeRecord() {
+        let cancelled = MealReminderRecord.cancelled(commandID: "W.mw20", at: now)
+        #expect(cancelled.endedAt == now)
+        #expect(cancelled.minutes == 20)
+        #expect(MealReminderReply.action(for: reply("success", type: "bolus", commandID: "W.mw20"), records: [cancelled], receivedAt: now) == nil)
+        #expect(MealReminderStore.pruned([cancelled], now: now).count == 1)
     }
 
     @Test("A reply for a command without a reminder does nothing")

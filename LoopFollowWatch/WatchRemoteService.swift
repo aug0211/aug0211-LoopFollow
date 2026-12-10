@@ -22,14 +22,15 @@ class WatchRemoteService {
 
     // MARK: - Public API
 
-    /// `reminderMinutes` sets the meal reminder, which the iPhone starts when Trio confirms
-    /// the bolus; `reminderCarbs` are the carbs of the meal sent after it, for the reminder's text.
+    /// `reminderMinutes` sets the meal reminder, which starts when Trio confirms the bolus;
+    /// `reminderCarbs` are the carbs of the meal sent after it, for the reminder's text.
     static func sendBolus(amount: Double, config: WatchConfig, reminderMinutes: Int? = nil, reminderCarbs: Int = 0,
                           completion: @escaping (Bool, String?) -> Void)
     {
         switch config.remoteType {
         case "Trio Remote Control":
-            let commandID = MealReminder.commandID(reminderMinutes: reminderMinutes)
+            let ringsOnWatch = reminderRingsOnWatch(reminderMinutes, config: config)
+            let commandID = MealReminder.commandID(reminderMinutes: reminderMinutes, ringsOnWatch: ringsOnWatch)
             let payload = TRCPayload(
                 user: config.trcUser,
                 commandType: "bolus",
@@ -39,6 +40,10 @@ class WatchRemoteService {
                 commandID: commandID
             )
             let sentAt = Date()
+            if ringsOnWatch, let reminderMinutes {
+                recordReminder(commandID: commandID, commandType: "bolus", minutes: reminderMinutes,
+                               carbs: Double(reminderCarbs), bolus: amount, sentAt: sentAt)
+            }
             sendTRCCommand(payload: payload, config: config) { success, error in
                 if success {
                     // The iPhone writes the note that labels this bolus with its sender.
@@ -51,6 +56,8 @@ class WatchRemoteService {
                         tellPhoneAboutReminder(commandID: commandID, commandType: "bolus", minutes: reminderMinutes,
                                                carbs: Double(reminderCarbs), bolus: amount, sentAt: sentAt)
                     }
+                } else if ringsOnWatch {
+                    dropReminder(commandID: commandID)
                 }
                 completion(success, error)
             }
@@ -67,14 +74,15 @@ class WatchRemoteService {
         }
     }
 
-    /// `reminderMinutes` sets the meal reminder, which the iPhone starts when Trio confirms the meal.
+    /// `reminderMinutes` sets the meal reminder, which starts when Trio confirms the meal.
     static func sendMeal(carbs: Int, protein: Int? = nil, fat: Int? = nil, entryTime: Date? = nil, config: WatchConfig,
                          reminderMinutes: Int? = nil, completion: @escaping (Bool, String?) -> Void)
     {
         let timestamp = entryTime ?? Date()
         switch config.remoteType {
         case "Trio Remote Control":
-            let commandID = MealReminder.commandID(reminderMinutes: reminderMinutes)
+            let ringsOnWatch = reminderRingsOnWatch(reminderMinutes, config: config)
+            let commandID = MealReminder.commandID(reminderMinutes: reminderMinutes, ringsOnWatch: ringsOnWatch)
             var payload = TRCPayload(
                 user: config.trcUser,
                 commandType: "meal",
@@ -89,6 +97,10 @@ class WatchRemoteService {
                 payload.scheduledTime = entryTime.timeIntervalSince1970
             }
             let sentAt = Date()
+            if ringsOnWatch, let reminderMinutes {
+                recordReminder(commandID: commandID, commandType: "meal", minutes: reminderMinutes,
+                               carbs: Double(carbs), bolus: 0, sentAt: sentAt)
+            }
             sendTRCCommand(payload: payload, config: config) { success, error in
                 if success {
                     // The iPhone writes the note that labels this meal with its sender.
@@ -102,6 +114,8 @@ class WatchRemoteService {
                         tellPhoneAboutReminder(commandID: commandID, commandType: "meal", minutes: reminderMinutes,
                                                carbs: Double(carbs), bolus: 0, sentAt: sentAt)
                     }
+                } else if ringsOnWatch {
+                    dropReminder(commandID: commandID)
                 }
                 completion(success, error)
             }
@@ -227,6 +241,9 @@ class WatchRemoteService {
         var overrideName: String?
         var scheduledTime: TimeInterval?
         var returnNotification: ReturnNotificationInfo?
+        /// This watch's own address, set for every command: Trio replies here as well as to
+        /// the iPhone, so the reply reaches the watch when the iPhone is not with it.
+        var watchReturnNotification: ReturnNotificationInfo?
         /// Bolus and meal commands only. Trio enacts a command id once and echoes it in its
         /// reply; a meal reminder's minutes ride at its end.
         var commandID: String?
@@ -257,8 +274,31 @@ class WatchRemoteService {
             case target, duration, carbs, protein, fat, overrideName
             case scheduledTime = "scheduled_time"
             case returnNotification = "return_notification"
+            case watchReturnNotification = "watch_return_notification"
             case commandID = "command_id"
         }
+    }
+
+    /// Whether this watch rings the reminder of a command it sends: when Trio can reply to the
+    /// watch itself. Otherwise the iPhone rings it, as it does for its own commands.
+    private static func reminderRingsOnWatch(_ minutes: Int?, config: WatchConfig) -> Bool {
+        minutes != nil && makeWatchReturnNotificationInfo(config: config) != nil
+    }
+
+    /// Records the reminder the watch rings for a command before the command goes out, so
+    /// Trio's reply finds it with its amounts.
+    private static func recordReminder(commandID: String, commandType: String, minutes: Int,
+                                       carbs: Double, bolus: Double, sentAt: Date)
+    {
+        Task { @MainActor in
+            WatchMealReminders.shared.register(commandID: commandID, commandType: commandType, minutes: minutes,
+                                               carbs: carbs, bolus: bolus, sentAt: sentAt)
+        }
+    }
+
+    /// The command was not sent: its reminder is dropped.
+    private static func dropReminder(commandID: String) {
+        Task { @MainActor in WatchMealReminders.shared.end(commandID: commandID) }
     }
 
     /// Lets the iPhone show the reminder, with its amounts, while it waits for Trio. Trio's
@@ -299,6 +339,28 @@ class WatchRemoteService {
         )
     }
 
+    /// The watch's own return address: its push token and bundle id with LoopFollow's APNs
+    /// key, which serves every app of the team. The watch and the iPhone app are built and
+    /// signed together, so they share the iPhone's APNs environment. Nil without a token.
+    private static func makeWatchReturnNotificationInfo(config: WatchConfig) -> TRCPayload.ReturnNotificationInfo? {
+        guard let token = WatchPushToken.current,
+              let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty,
+              !config.lfApnsKey.isEmpty,
+              !config.lfKeyId.isEmpty,
+              !config.lfTeamId.isEmpty
+        else {
+            return nil
+        }
+        return TRCPayload.ReturnNotificationInfo(
+            productionEnvironment: config.lfProductionEnv,
+            deviceToken: token,
+            bundleId: bundleID,
+            teamId: config.lfTeamId,
+            keyId: config.lfKeyId,
+            apnsKey: config.lfApnsKey
+        )
+    }
+
     private struct APSPayload: Encodable {
         let contentAvailable: Int = 1
         let interruptionLevel: String = "time-sensitive"
@@ -332,6 +394,9 @@ class WatchRemoteService {
             completion(false, "Missing TRC credentials")
             return
         }
+
+        var payload = payload
+        payload.watchReturnNotification = makeWatchReturnNotificationInfo(config: config)
 
         // Encrypt payload
         guard let encryptedData = encryptPayload(payload, sharedSecret: config.trcSharedSecret) else {

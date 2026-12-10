@@ -66,9 +66,18 @@ final class MealReminderCenter: ObservableObject {
     }
 
     func cancel(_ record: MealReminderRecord) {
+        // The watch that sent it rings it, so it is cancelled there too.
+        if record.ringsOnWatch {
+            PhoneSessionManager.shared.sendMealReminderCancel(commandID: record.commandID)
+        }
+        cancel(commandID: record.commandID, on: "this iPhone")
+    }
+
+    /// Cancels the reminder of `commandID`; `device` says where, for the log.
+    func cancel(commandID: String, on device: String) {
         Task {
-            await MealReminderAlarm.cancel(commandID: record.commandID)
-            LogManager.shared.log(category: .apns, message: "Meal reminder for the \(record.commandType) cancelled")
+            await MealReminderAlarm.cancel(commandID: commandID)
+            LogManager.shared.log(category: .apns, message: "Meal reminder cancelled on \(device)")
             refresh()
         }
     }
