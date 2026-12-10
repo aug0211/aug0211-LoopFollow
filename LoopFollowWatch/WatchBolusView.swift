@@ -30,6 +30,8 @@ struct WatchBolusView: View {
     @State private var bolusMode: BolusCalculatorMode = .standard
     @State private var showCelebration = false
     @State private var isRefreshing = true
+    /// "Remind me to eat" minutes for this command; nil is off.
+    @State private var reminderMinutes: Int?
 
     /// The displayed amount, snapped to 0.05U increments
     private var amount: Double {
@@ -85,7 +87,12 @@ struct WatchBolusView: View {
                     }
                 } else if showConfirm {
                     confirmSummary
-                        .padding(.bottom, 12)
+                        .padding(.bottom, config.offersMealReminder ? 6 : 12)
+
+                    if config.offersMealReminder {
+                        reminderChip
+                            .padding(.bottom, 6)
+                    }
 
                     CrownConfirmView(label: confirmedAmount > 0 ? "to deliver" : "to send meal") {
                         sendBolusAndMeal()
@@ -314,6 +321,38 @@ struct WatchBolusView: View {
         }
     }
 
+    /// Tapping steps through off and the iPhone's quick times.
+    private var reminderChip: some View {
+        let title: String = reminderMinutes.map { "Eat reminder: \($0) min" } ?? "Eat reminder: Off"
+        return Button {
+            reminderMinutes = Self.nextReminder(after: reminderMinutes, quickTimes: config.mealReminderPresets)
+            WKInterfaceDevice.current().play(.click)
+        } label: {
+            Label(title, systemImage: reminderMinutes == nil ? "bell.slash" : "bell.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(reminderMinutes == nil ? .secondary : .orange)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(minHeight: 28)
+                .padding(.horizontal, 10)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Steps through the meal reminder times")
+    }
+
+    /// Off, then each quick time in turn, then off again.
+    static func nextReminder(after current: Int?, quickTimes: [Int]) -> Int? {
+        let times = quickTimes.isEmpty ? [MealReminder.defaultPresets[0]] : quickTimes
+        guard let current else { return times[0] }
+        guard let index = times.firstIndex(of: current), index + 1 < times.count else { return nil }
+        return times[index + 1]
+    }
+
+    private static func reminderLine(_ minutes: Int?) -> String {
+        minutes.map { "\nMeal reminder: \($0) min after Trio confirms" } ?? ""
+    }
+
     private func autoDismiss() {
         let delay = showCelebration ? CelebrationOverlay.displayDuration : 3.0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -326,31 +365,35 @@ struct WatchBolusView: View {
     }
 
     private func sendBolusAndMeal() {
+        // The reminder rides on the first command: the bolus when there is one.
+        let reminder = config.offersMealReminder ? reminderMinutes : nil
         if confirmedAmount > 0 {
             // Send bolus first — if carbs arrived before the bolus, Trio could
             // auto-dose on the carbs and stack with our remote bolus.
-            sendBolus()
+            sendBolus(reminder: reminder)
         } else if let meal = pendingMeal {
             // Skip (0U) — send meal only
-            sendMeal(meal)
+            sendMeal(meal, reminder: reminder)
         }
     }
 
-    private func sendBolus() {
-        WatchRemoteService.sendBolus(amount: confirmedAmount, config: config) { success, error in
+    private func sendBolus(reminder: Int?) {
+        WatchRemoteService.sendBolus(
+            amount: confirmedAmount, config: config, reminderMinutes: reminder, reminderCarbs: pendingMeal?.carbs ?? 0
+        ) { success, error in
             if success {
                 bgFetcher.pendingInsulin += confirmedAmount
                 bgFetcher.updateRecommendedBolus()
                 if let meal = pendingMeal {
                     // Bolus succeeded — now safe to send carbs
-                    sendMeal(meal)
+                    sendMeal(meal, reminder: nil, bolusReminder: reminder)
                 } else {
                     bgFetcher.pendingCarbs = 0
                     resultMessage = "Bolus sent!"
                     showCelebration = CelebrationOverlay.shouldCelebrate()
                     WatchRemoteService.postLocalNotification(
                         title: "Bolus Sent",
-                        body: String(format: "%.2fU bolus command sent", confirmedAmount)
+                        body: String(format: "%.2fU bolus command sent", confirmedAmount) + Self.reminderLine(reminder)
                     )
                     autoDismiss()
                 }
@@ -362,7 +405,8 @@ struct WatchBolusView: View {
         }
     }
 
-    private func sendMeal(_ meal: PendingMealData) {
+    /// `reminder` rides on this meal command; `bolusReminder` rode on the bolus sent before it.
+    private func sendMeal(_ meal: PendingMealData, reminder: Int?, bolusReminder: Int? = nil) {
         let mealProtein = (config.mealWithFatProtein && meal.protein != nil && meal.protein! > 0) ? meal.protein : nil
         let mealFat = (config.mealWithFatProtein && meal.fat != nil && meal.fat! > 0) ? meal.fat : nil
         let mealTime = abs(meal.timeOffset) >= 1 ? Date().addingTimeInterval(meal.timeOffset * 60) : nil
@@ -372,7 +416,8 @@ struct WatchBolusView: View {
             protein: mealProtein,
             fat: mealFat,
             entryTime: mealTime,
-            config: config
+            config: config,
+            reminderMinutes: reminder
         ) { success, error in
             // Always clear pending carbs — whether the send succeeded or failed,
             // the meal flow is done and we must not double-count.
@@ -385,13 +430,14 @@ struct WatchBolusView: View {
                     WatchRemoteService.postLocalNotification(
                         title: "Bolus + Meal Sent",
                         body: String(format: "%.2fU bolus + %dg carbs", confirmedAmount, meal.carbs)
+                            + Self.reminderLine(reminder ?? bolusReminder)
                     )
                 } else {
                     resultMessage = "Meal sent!"
                     showCelebration = CelebrationOverlay.shouldCelebrate()
                     WatchRemoteService.postLocalNotification(
                         title: "Meal Sent",
-                        body: "\(meal.carbs)g carbs logged"
+                        body: "\(meal.carbs)g carbs logged" + Self.reminderLine(reminder ?? bolusReminder)
                     )
                 }
                 autoDismiss()

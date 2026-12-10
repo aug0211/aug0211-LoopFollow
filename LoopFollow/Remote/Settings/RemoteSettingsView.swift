@@ -95,6 +95,8 @@ struct RemoteSettingsView: View {
                         .toggleStyle(SwitchToggleStyle())
                 }
 
+                MealReminderSettingsSection()
+
                 Section(
                     header: Text("Named Meals"),
                     footer: Text(nsWriteAuth.value

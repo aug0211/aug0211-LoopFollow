@@ -59,6 +59,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             s.bolusCalculatorSettings.$value.map { _ in () }.eraseToAnyPublisher(),
             s.mealWithFatProtein.$value.map { _ in () }.eraseToAnyPublisher(),
             s.namedMeals.$value.map { _ in () }.eraseToAnyPublisher(),
+            s.mealReminderEnabled.$value.map { _ in () }.eraseToAnyPublisher(),
+            s.mealReminderPresets.$value.map { _ in () }.eraseToAnyPublisher(),
             Observable.shared.loopFollowDeviceToken.$value.map { _ in () }.eraseToAnyPublisher(),
             Observable.shared.therapyProfiles.$value.map { _ in () }.eraseToAnyPublisher(),
             s.remoteCommands.$value.map { _ in () }.eraseToAnyPublisher(),
@@ -120,6 +122,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             "maxProtein": Storage.shared.maxProtein.value.doubleValue(for: .gram()),
             "maxFat": Storage.shared.maxFat.value.doubleValue(for: .gram()),
             "namedMeals": Self.watchNamedMeals(),
+            "mealReminderEnabled": Storage.shared.mealReminderEnabled.value,
+            "mealReminderPresets": MealReminder.sanitizedPresets(Storage.shared.mealReminderPresets.value),
         ]
         if let profiles = WatchProfileBridge.configEntry() {
             config["therapyProfiles"] = profiles
@@ -204,6 +208,21 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
 
     // Handle Watch requesting config via transferUserInfo
     func session(_: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let reminder = userInfo["mealReminderSet"] as? [String: Any],
+           let commandID = reminder["commandID"] as? String,
+           let commandType = reminder["commandType"] as? String,
+           let minutes = (reminder["minutes"] as? NSNumber)?.intValue
+        {
+            func number(_ key: String) -> Double { (reminder[key] as? NSNumber)?.doubleValue ?? 0 }
+            let sentAt = (reminder["date"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
+            let carbs = number("carbs")
+            let bolus = number("bolus")
+            Task { @MainActor in
+                MealReminderCenter.shared.register(commandID: commandID, commandType: commandType, minutes: minutes,
+                                                   carbs: carbs, bolus: bolus, sentAt: sentAt)
+            }
+            return
+        }
         if let bolus = userInfo["remoteBolusSent"] as? [String: Any],
            let units = (bolus["units"] as? NSNumber)?.doubleValue,
            let date = (bolus["date"] as? NSNumber)?.doubleValue

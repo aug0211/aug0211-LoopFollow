@@ -13,6 +13,10 @@ struct TrioRemoteControlView: View {
     var body: some View {
         // Buttons sit at the bottom, within thumb reach.
         VStack(spacing: 16) {
+            MealReminderBanner()
+                .padding(.horizontal)
+                .padding(.top, 8)
+
             Spacer()
 
             let columns = [

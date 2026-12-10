@@ -39,6 +39,9 @@ struct MealView: View {
     @ObservedObject private var namedMeals = Storage.shared.namedMeals
     @ObservedObject private var mealOccurrences = Storage.shared.mealOccurrences
     @ObservedObject private var mealMatchTolerance = Storage.shared.mealMatchTolerance
+    @ObservedObject private var mealReminderEnabled = Storage.shared.mealReminderEnabled
+    /// "Remind me to eat" minutes for this meal; 0 is off.
+    @State private var reminderMinutes = 0
     @State private var optionalPrebolusText = ""
     /// Shown when the clipboard holds text with a number, which might be a meal.
     @State private var clipboardMayHoldMeal = false
@@ -191,6 +194,10 @@ struct MealView: View {
                             }
                         }
                     }
+
+                    if mealReminderEnabled.value {
+                        MealReminderSection(minutes: $reminderMinutes, suggestedMinutes: suggestedReminderMinutes)
+                    }
                 }
                 .safeAreaInset(edge: .bottom) {
                     Button {
@@ -320,7 +327,8 @@ struct MealView: View {
                 case .confirmMeal:
                     let submission = MealSubmission(
                         carbs: carbs, protein: protein, fat: fat, bolus: bolusToSend,
-                        scheduledTime: isScheduling ? MealTime.nearestDate(to: selectedTime ?? Date(), now: Date()) : nil
+                        scheduledTime: isScheduling ? MealTime.nearestDate(to: selectedTime ?? Date(), now: Date()) : nil,
+                        reminderMinutes: mealReminderEnabled.value && reminderMinutes > 0 ? reminderMinutes : nil
                     )
                     let carbsAmount = carbs.doubleValue(for: HKUnit.gram())
                     let proteinAmount = protein.doubleValue(for: HKUnit.gram())
@@ -367,6 +375,10 @@ struct MealView: View {
 
                     if bolusAmount > 0 {
                         message += String(format: "\nBolus: %.2f U", bolusAmount)
+                    }
+
+                    if let reminder = submission.reminderMinutes {
+                        message += "\nMeal reminder: \(reminder) min after Trio confirms"
                     }
 
                     return Alert(
@@ -441,6 +453,8 @@ struct MealView: View {
         let fat: HKQuantity
         let bolus: Double
         let scheduledTime: Date?
+        /// Minutes after Trio's confirmation to remind to eat; nil for none.
+        let reminderMinutes: Int?
     }
 
     // Watch meal entry uses whole grams. Normalize the UI, calculator, and payload together.
@@ -518,6 +532,9 @@ struct MealView: View {
 
         // Dated when confirmed, to the occurrence of the picked time closest to now.
         let scheduledDate = submission.scheduledTime
+        // Trio echoes the command id in its reply; the reminder's minutes ride along in it.
+        let reminder = submission.reminderMinutes
+        let commandID = MealReminder.commandID(reminderMinutes: reminder)
 
         pushNotificationManager.sendMealPushNotification(
             carbs: submittedCarbs,
@@ -525,7 +542,8 @@ struct MealView: View {
             fat: submittedFat,
             bolusAmount: HKQuantity(unit: .internationalUnit(), doubleValue: submittedBolus),
             scheduledTime: scheduledDate,
-            origin: origin
+            origin: origin,
+            commandID: commandID
         ) { success, errorMessage in
             DispatchQueue.main.async {
                 isLoading = false
@@ -567,6 +585,16 @@ struct MealView: View {
                         )
                     }
                     statusMessage = RemoteCommandMessage.sent
+                    if let reminder {
+                        MealReminderCenter.shared.register(
+                            commandID: commandID,
+                            commandType: "meal",
+                            minutes: reminder,
+                            carbs: sentCarbs,
+                            bolus: submittedBolus
+                        )
+                        statusMessage = RemoteCommandMessage.sent + "\n\nMeal reminder: \(reminder) min after Trio confirms."
+                    }
                     LogManager.shared.log(
                         category: .apns,
                         message: "sendMealPushNotification succeeded - Carbs: \(submittedCarbs.doubleValue(for: .gram())) g, Fat: \(submittedFat.doubleValue(for: .gram())) g, Protein: \(submittedProtein.doubleValue(for: .gram())) g, Bolus: \(submittedBolus) U, Scheduled: \(scheduledDate != nil ? formatDate(scheduledDate!) : "now")"
@@ -585,6 +613,7 @@ struct MealView: View {
                     declinedSuggestions = []
                     selectedTime = nil
                     isScheduling = false
+                    reminderMinutes = 0
                     alertType = .statusSuccess
                 } else {
                     statusMessage = errorMessage ?? "Failed to send meal command."
@@ -597,6 +626,23 @@ struct MealView: View {
                 showAlert = true
             }
         }
+    }
+
+    /// Where "Remind me to eat" starts: at the meal time set ahead, else at the pre-bolus typed.
+    private func suggestedReminderMinutes() -> Int? {
+        if isScheduling, let selectedTime {
+            let mealDate = MealTime.nearestDate(to: selectedTime, now: Date())
+            let minutes = Int((mealDate.timeIntervalSinceNow / 60).rounded())
+            if minutes >= MealReminder.minutesRange.lowerBound {
+                return min(minutes, MealReminder.minutesRange.upperBound)
+            }
+        }
+        if case let .minutes(value) = NamedMealFormat.parsePrebolus(optionalPrebolusText, negative: optionalPrebolusNegative),
+           value >= MealReminder.minutesRange.lowerBound
+        {
+            return min(value, MealReminder.minutesRange.upperBound)
+        }
+        return nil
     }
 
     private func formatDate(_ date: Date) -> String {

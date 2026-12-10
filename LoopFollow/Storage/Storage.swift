@@ -44,6 +44,10 @@ class Storage {
 
     var mealWithBolus = StorageValue<Bool>(key: "mealWithBolus", defaultValue: false)
     var mealWithFatProtein = StorageValue<Bool>(key: "mealWithFatProtein", defaultValue: false)
+    /// Offers "Remind me to eat" on the Meal screen and on the watch (Trio only).
+    var mealReminderEnabled = StorageValue<Bool>(key: "mealReminderEnabled", defaultValue: false)
+    /// The reminder's quick times in minutes, at most `MealReminder.maxPresets`.
+    var mealReminderPresets = StorageValue<[Int]>(key: "mealReminderPresets", defaultValue: MealReminder.defaultPresets)
     /// Lets the Apple Watch app send remote commands through this phone.
     var watchRemoteCommands = StorageValue<Bool>(key: "watchRemoteCommands", defaultValue: true)
 

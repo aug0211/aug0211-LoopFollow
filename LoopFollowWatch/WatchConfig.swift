@@ -64,6 +64,9 @@ struct WatchConfig: Equatable {
     var maxFat: Double
     /// Saved meals, most eaten first (synced from iPhone).
     var namedMeals: [WatchNamedMeal]
+    /// "Remind me to eat" on the bolus confirmation, with the iPhone's quick times.
+    var mealReminderEnabled: Bool
+    var mealReminderPresets: [Int]
 
     /// Remote profiles, as the iPhone sent them; nil when profile commands aren't available.
     var therapyProfilesSource: NSDictionary?
@@ -83,6 +86,12 @@ struct WatchConfig: Equatable {
 
     var remoteEnabled: Bool {
         remoteType != "None"
+    }
+
+    /// Trio can confirm commands to the iPhone, which starts the meal reminder from that reply.
+    var offersMealReminder: Bool {
+        mealReminderEnabled && remoteType == "Trio Remote Control"
+            && !lfDeviceToken.isEmpty && !lfApnsKey.isEmpty && !lfKeyId.isEmpty && !lfTeamId.isEmpty && !lfBundleId.isEmpty
     }
 
     var dexServerURL: String {
@@ -128,6 +137,8 @@ struct WatchConfig: Equatable {
             "maxProtein": maxProtein,
             "maxFat": maxFat,
             "namedMeals": namedMeals.map { meal -> [String: Any] in ["name": meal.name, "carbs": meal.carbs, "fat": meal.fat, "protein": meal.protein] },
+            "mealReminderEnabled": mealReminderEnabled,
+            "mealReminderPresets": mealReminderPresets,
         ]
         if let therapyProfilesSource {
             dict["therapyProfiles"] = therapyProfilesSource
@@ -175,6 +186,10 @@ struct WatchConfig: Equatable {
             func number(_ key: String) -> Double { (entry[key] as? NSNumber)?.doubleValue ?? 0 }
             return WatchNamedMeal(name: name, carbs: number("carbs"), fat: number("fat"), protein: number("protein"))
         }
+        mealReminderEnabled = dict["mealReminderEnabled"] as? Bool ?? false
+        mealReminderPresets = MealReminder.sanitizedPresets(
+            (dict["mealReminderPresets"] as? [NSNumber])?.map(\.intValue) ?? MealReminder.defaultPresets
+        )
         let profiles = dict["therapyProfiles"] as? [String: Any]
         therapyProfilesSource = profiles.map { $0 as NSDictionary }
         therapyProfiles = WatchProfileSet(profiles)

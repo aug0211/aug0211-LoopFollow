@@ -1,0 +1,118 @@
+// LoopFollow
+// MealReminderCenter.swift
+
+import Combine
+import Foundation
+import UIKit
+import UserNotifications
+
+/// The app's side of the meal reminder: records the reminder a meal or bolus is sent
+/// with, applies the Trio replies that reach the app itself, and publishes the reminder
+/// for the countdown on the Remote screen. The notification service extension applies
+/// the replies that arrive while LoopFollow is not on screen; both keep the reminders
+/// in `MealReminderStore`.
+@MainActor
+final class MealReminderCenter: ObservableObject {
+    static let shared = MealReminderCenter()
+
+    /// The reminder counting down, if any.
+    @Published private(set) var active: MealReminderRecord?
+    /// The newest reminder waiting for Trio to confirm its command, if any.
+    @Published private(set) var waiting: MealReminderRecord?
+
+    /// Replies still in Notification Center this recent are read again when the app opens.
+    private static let replyLookback: TimeInterval = 75 * 60
+
+    private var refreshTimer: Timer?
+    private var activeObserver: NSObjectProtocol?
+
+    private init() {
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in MealReminderCenter.shared.readDeliveredReplies() }
+        }
+        refresh()
+    }
+
+    /// Records the reminder a command was just sent with. When the reply already started
+    /// it (a watch command's reply can arrive first), it only takes the amounts.
+    func register(commandID: String, commandType: String, minutes: Int, carbs: Double, bolus: Double, sentAt: Date = Date()) {
+        let record = MealReminderRecord(commandID: commandID, commandType: commandType, minutes: minutes,
+                                        carbs: carbs, bolus: bolus, sentAt: sentAt)
+        Task {
+            await MealReminderAlarm.update { records in
+                if let index = records.firstIndex(where: { $0.commandID == record.commandID }) {
+                    records[index].carbs = record.carbs
+                    records[index].bolus = record.bolus
+                } else {
+                    records.append(record)
+                }
+            }
+            LogManager.shared.log(category: .apns, message: "Meal reminder: \(minutes) min, waiting for Trio to confirm the \(commandType)")
+            refresh()
+        }
+    }
+
+    /// Applies a reply from Trio that reached the app.
+    func handleReply(_ userInfo: [AnyHashable: Any], receivedAt: Date) {
+        guard let reply = MealReminderReplyInfo(userInfo: userInfo) else { return }
+        Task {
+            if let outcome = await MealReminderAlarm.handleReply(reply, receivedAt: receivedAt) {
+                LogManager.shared.log(category: .apns, message: "Meal reminder: \(outcome.log)")
+            }
+            refresh()
+        }
+    }
+
+    func cancel(_ record: MealReminderRecord) {
+        Task {
+            await MealReminderAlarm.cancel(commandID: record.commandID)
+            LogManager.shared.log(category: .apns, message: "Meal reminder for the \(record.commandType) cancelled")
+            refresh()
+        }
+    }
+
+    /// Applies the Trio replies still in Notification Center, for any the extension did not
+    /// handle, as with a Trio that does not mark its replies for it. Applying one again does nothing.
+    func readDeliveredReplies() {
+        refresh()
+        Task {
+            let since = Date().addingTimeInterval(-Self.replyLookback)
+            let replies = await UNUserNotificationCenter.current().deliveredNotifications()
+                .filter { $0.date > since }
+                .sorted { $0.date < $1.date }
+                .compactMap { notification -> (MealReminderReplyInfo, Date)? in
+                    MealReminderReplyInfo(userInfo: notification.request.content.userInfo).map { ($0, notification.date) }
+                }
+            guard !replies.isEmpty else { return }
+            for (reply, receivedAt) in replies {
+                if let outcome = await MealReminderAlarm.handleReply(reply, receivedAt: receivedAt) {
+                    LogManager.shared.log(category: .apns, message: "Meal reminder, from Notification Center: \(outcome.log)")
+                }
+            }
+            refresh()
+        }
+    }
+
+    /// Publishes the stored reminders, and refreshes again when one ends.
+    func refresh() {
+        let now = Date()
+        let records = MealReminderStore.load(now: now)
+        let counting = records
+            .filter { $0.isCountingDown(at: now) }
+            .max { ($0.confirmedAt ?? .distantPast) < ($1.confirmedAt ?? .distantPast) }
+        let newestWaiting = records.filter(\.isWaiting).max { $0.sentAt < $1.sentAt }
+        if active != counting { active = counting }
+        if waiting != newestWaiting { waiting = newestWaiting }
+
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        let ends = [counting?.fireDate, newestWaiting.map { $0.sentAt.addingTimeInterval(MealReminderStore.waitLimit) }]
+        if let next = ends.compactMap({ $0 }).min() {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: max(next.timeIntervalSinceNow, 0) + 1, repeats: false) { _ in
+                Task { @MainActor in MealReminderCenter.shared.refresh() }
+            }
+        }
+    }
+}

@@ -101,6 +101,7 @@ class PushNotificationManager {
         bolusAmount: HKQuantity,
         scheduledTime: Date?,
         origin: RemoteCommandOrigin,
+        commandID: String = UUID().uuidString,
         completion: @escaping (Bool, String?) -> Void
     ) {
         func convertToOptionalInt(_ quantity: HKQuantity) -> Int? {
@@ -127,7 +128,8 @@ class PushNotificationManager {
             fat: fatValue,
             scheduledTime: scheduledTimeInterval,
             knownThroughID: origin.knownThroughID,
-            returnNotification: ReturnNotificationInfo.loopFollow()
+            returnNotification: ReturnNotificationInfo.loopFollow(),
+            commandID: commandID
         )
         let bolusUnits = bolusAmountValue.map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0
         sendEncryptedCommand(payload: payload, completion: RemoteCommandRefresh.following(

@@ -8,5 +8,10 @@ import WidgetKit
 struct LoopFollowLABundle: WidgetBundle {
     var body: some Widget {
         LoopFollowLiveActivityWidget()
+        #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
+            if #available(iOS 26.0, *) {
+                MealReminderWidget()
+            }
+        #endif
     }
 }

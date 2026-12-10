@@ -62,6 +62,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         UNUserNotificationCenter.current().delegate = self
 
         PhoneSessionManager.shared.startSession()
+        // Reads Trio replies that came while LoopFollow was not running, and follows app activations.
+        Task { @MainActor in MealReminderCenter.shared.readDeliveredReplies() }
 
         // Only spin up Bluetooth if the user has chosen a BLE-based background
         // refresh. Initializing BLEManager creates a CBCentralManager, which
@@ -187,6 +189,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         RemoteCommandTracker.shared.handleNotification(userInfo: response.notification.request.content.userInfo)
+        let replyInfo = response.notification.request.content.userInfo
+        let replyDate = response.notification.date
+        Task { @MainActor in MealReminderCenter.shared.handleReply(replyInfo, receivedAt: replyDate) }
 
         if response.actionIdentifier == "OPEN_APP_ACTION" {
             // Dismiss any presented modal/sheet so the user actually sees Home
@@ -280,6 +285,9 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     {
         let content = notification.request.content
         RemoteCommandTracker.shared.handleNotification(userInfo: content.userInfo)
+        let replyInfo = content.userInfo
+        let replyDate = notification.date
+        Task { @MainActor in MealReminderCenter.shared.handleReply(replyInfo, receivedAt: replyDate) }
         let userInfoKeys = content.userInfo.keys.compactMap { $0 as? String }.sorted()
         LogManager.shared.log(
             category: .general,

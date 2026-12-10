@@ -8,7 +8,8 @@ import UserNotifications
 /// rings an AlarmKit alarm (iOS 26+, when allowed) and confirms the delivery to the
 /// hub, then delivers the notification, without its own sound when the system alarm
 /// rings. A hub alarm or Speak BG push reaching a phone that left the hub is delivered
-/// quietly. Other notifications are left as they are.
+/// quietly. Trio's reply to a remote meal or bolus starts or cancels its meal reminder,
+/// and says so in the reply's text. Other notifications are left as they are.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var contentHandler: ((UNNotificationContent) -> Void)?
@@ -39,6 +40,20 @@ final class NotificationService: UNNotificationServiceExtension {
 
         let userInfo = request.content.userInfo
         Self.log("received keys=\(userInfo.keys.compactMap { $0 as? String }.sorted())")
+
+        // Trio's reply to a remote meal or bolus starts or cancels the meal reminder sent with it.
+        if let reply = MealReminderReplyInfo(userInfo: userInfo) {
+            Task {
+                if let outcome = await MealReminderAlarm.handleReply(reply, receivedAt: Date()) {
+                    Self.log("meal reminder: \(outcome.log)")
+                    if let note = outcome.note {
+                        content.body = content.body.isEmpty ? note : "\(content.body)\n\(note)"
+                    }
+                }
+                self.deliver(content)
+            }
+            return
+        }
 
         // The hub stops a system alarm whose condition cleared or that Snooze All silenced.
         if let stop = userInfo["lfhubStopAlarmId"] as? String, let stopID = UUID(uuidString: stop) {
