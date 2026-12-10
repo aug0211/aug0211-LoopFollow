@@ -82,6 +82,8 @@ enum AnalyticsEngine {
             highLine: highLine
         )
         report.settings = AnalyticsSettingsEngine.analyze(context)
+        report.latestProfile = data.profiles.last { $0.start <= data.end } ?? data.profiles.first
+        report.timeZone = data.timeZone
         return report
     }
 

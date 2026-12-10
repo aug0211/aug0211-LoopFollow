@@ -18,39 +18,51 @@ final class AnalyticsStore: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var report: AnalyticsReport?
     @Published private(set) var progress: Double = 0
-    /// Weeks of history analyzed.
-    @Published var weeks: Int = 4
+    /// The period analyzed.
+    @Published private(set) var period: AnalyticsPeriod = .month
+    /// The dates last chosen for a custom period, to start the picker from.
+    @Published private(set) var customStart = Calendar.current.date(byAdding: .day, value: -14, to: Date()) ?? Date()
+    @Published private(set) var customEnd = Date()
 
     private var loadedAt: Date?
-    private var loadedWeeks: Int?
+    private var loadedPeriod: AnalyticsPeriod?
     private var task: Task<Void, Never>?
 
     private init() {}
 
+    /// Switches to a period and loads it.
+    func select(_ period: AnalyticsPeriod) {
+        if case let .custom(start, end) = period {
+            customStart = start
+            customEnd = end
+        }
+        self.period = period
+        refresh()
+    }
+
     /// Loads unless a report for the same period is under an hour old.
     func refreshIfStale() {
         if case .loading = state { return }
-        if let loadedAt, loadedWeeks == weeks, Date().timeIntervalSince(loadedAt) < 3600, report != nil { return }
+        if let loadedAt, loadedPeriod == period, Date().timeIntervalSince(loadedAt) < 3600, report != nil { return }
         refresh()
     }
 
     func refresh() {
         task?.cancel()
-        let weeks = self.weeks
+        let period = self.period
         task = Task { [weak self] in
-            await self?.load(weeks: weeks)
+            await self?.load(period)
         }
     }
 
-    private func load(weeks: Int) async {
+    private func load(_ period: AnalyticsPeriod) async {
         guard !Storage.shared.url.value.isEmpty else {
             state = .failed("Connect Nightscout to see analytics.")
             return
         }
         progress = 0.02
-        state = .loading("Reading \(weeks) weeks of glucose…")
-        let end = Date()
-        let start = end.addingTimeInterval(-Double(weeks) * 7 * 86400)
+        state = .loading("Reading \(period.readingText) of glucose…")
+        let (start, end) = period.range(now: Date(), calendar: .current)
         do {
             // A little extra history before the period, for lows and meals that started just before it.
             let fetchStart = start.addingTimeInterval(-6 * 3600)
@@ -83,7 +95,7 @@ final class AnalyticsStore: ObservableObject {
             try Task.checkCancellation()
             report = result
             loadedAt = Date()
-            loadedWeeks = weeks
+            loadedPeriod = period
             progress = 1
             state = .ready
         } catch is CancellationError {
@@ -91,6 +103,55 @@ final class AnalyticsStore: ObservableObject {
         } catch {
             LogManager.shared.log(category: .nightscout, message: "Analytics load failed: \(error.localizedDescription)")
             state = .failed("Couldn't read Nightscout. Check the connection and try again.")
+        }
+    }
+}
+
+/// How much history Analytics looks at.
+enum AnalyticsPeriod: Equatable {
+    case threeDays
+    case week
+    case month
+    /// From the start of `start`'s day to the end of `end`'s day (or now).
+    case custom(start: Date, end: Date)
+
+    /// Longest custom period, to keep loading reasonable.
+    static let maximumDays = 183
+
+    enum Choice: Hashable { case threeDays, week, month, custom }
+
+    var choice: Choice {
+        switch self {
+        case .threeDays: return .threeDays
+        case .week: return .week
+        case .month: return .month
+        case .custom: return .custom
+        }
+    }
+
+    func range(now: Date, calendar: Calendar) -> (start: Date, end: Date) {
+        switch self {
+        case .threeDays: return (now.addingTimeInterval(-3 * 86400), now)
+        case .week: return (now.addingTimeInterval(-7 * 86400), now)
+        case .month: return (calendar.date(byAdding: .month, value: -1, to: now) ?? now.addingTimeInterval(-30 * 86400), now)
+        case let .custom(start, end):
+            let to = min(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)) ?? end, now)
+            var from = calendar.startOfDay(for: min(start, end))
+            from = max(from, to.addingTimeInterval(-Double(Self.maximumDays) * 86400))
+            return (min(from, to.addingTimeInterval(-3600)), to)
+        }
+    }
+
+    /// "3 days", "a week", "a month", "12 days".
+    var readingText: String {
+        switch self {
+        case .threeDays: return "3 days"
+        case .week: return "a week"
+        case .month: return "a month"
+        case .custom:
+            let (start, end) = range(now: Date(), calendar: .current)
+            let days = max(1, Int((end.timeIntervalSince(start) / 86400).rounded()))
+            return days == 1 ? "a day" : "\(days) days"
         }
     }
 }

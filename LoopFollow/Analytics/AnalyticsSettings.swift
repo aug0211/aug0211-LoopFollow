@@ -17,7 +17,12 @@ struct AnalyticsSettingsHistory {
     let beforeAfter: BeforeAfter?
     let tracks: [Track]
     let steady: [SteadyGroup]
+    /// Time in range per day (short periods) or per week.
     let weekly: [Week]
+    /// Days in each `weekly` point: 1 or 7.
+    var trendDays = 7
+    /// When each editing sitting started.
+    var sittingStarts: [Date] = []
 
     /// Time in range in the 48 hours before and after each sitting, against the
     /// same at times spread evenly through the period.
@@ -150,6 +155,7 @@ enum AnalyticsSettingsEngine {
             return slots.isEmpty ? nil : AnalyticsSettingsHistory.Track(kind: kind, slots: slots)
         }
 
+        let trendDays = data.end.timeIntervalSince(data.start) <= 15 * 86400 ? 1 : 7
         return AnalyticsSettingsHistory(
             saves: inPeriod.count,
             sittings: sittings.count,
@@ -158,7 +164,9 @@ enum AnalyticsSettingsEngine {
             beforeAfter: beforeAfter(c, sittings: sittings),
             tracks: tracks,
             steady: steadyStretches(c, calendar: calendar),
-            weekly: weekly(c)
+            weekly: weekly(c, days: trendDays),
+            trendDays: trendDays,
+            sittingStarts: sittings.compactMap(\.first)
         )
     }
 
@@ -326,13 +334,14 @@ enum AnalyticsSettingsEngine {
         return groups
     }
 
-    private static func weekly(_ c: AnalyticsEngine.Context) -> [AnalyticsSettingsHistory.Week] {
+    /// Time in range for each `days`-long step of the period, when at least 30% of readings are there.
+    static func weekly(_ c: AnalyticsEngine.Context, days: Int) -> [AnalyticsSettingsHistory.Week] {
         var weeks: [AnalyticsSettingsHistory.Week] = []
         var start = c.data.start
         while start < c.data.end {
-            let end = min(start.addingTimeInterval(7 * 86400), c.data.end)
+            let end = min(start.addingTimeInterval(Double(days) * 86400), c.data.end)
             let readings = c.readings(from: start, to: end)
-            if readings.count > 500 {
+            if !readings.isEmpty, Double(readings.count) >= end.timeIntervalSince(start) / 300 * 0.3 {
                 let count = Double(readings.count)
                 weeks.append(.init(
                     start: start,

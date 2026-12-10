@@ -69,6 +69,8 @@ struct AnalyticsView: View {
 
     @ViewBuilder
     private func content(_ report: AnalyticsReport) -> some View {
+        AnalyticsIdeasButton(ideas: AnalyticsIdeas.ideas(for: report), report: report)
+
         if report.patterns.isEmpty {
             AnalyticsMessageCard(
                 symbol: "checkmark.seal.fill", tint: .green, title: "Nothing stood out",
@@ -141,6 +143,7 @@ struct AnalyticsView: View {
 
 private struct AnalyticsHero: View {
     @ObservedObject var store: AnalyticsStore
+    @State private var showingRange = false
 
     private var report: AnalyticsReport? { store.report }
 
@@ -173,21 +176,31 @@ private struct AnalyticsHero: View {
                         .foregroundColor(.white.opacity(0.9))
                 }
                 HStack(spacing: 8) {
-                    AnalyticsHeroPill(symbol: "target", text: "\(AnalyticsEngine.percent(report.timeInRange)) in range")
-                    AnalyticsHeroPill(symbol: "waveform.path.ecg", text: "\(AnalyticsEngine.percent(report.coverage)) CGM data")
-                    if report.cleanNights > 0 {
-                        AnalyticsHeroPill(symbol: "moon.fill", text: "\(report.cleanNights) clean nights")
-                    }
+                    AnalyticsHeroStat(symbol: "target", value: AnalyticsEngine.percent(report.timeInRange), label: "in range")
+                    AnalyticsHeroStat(symbol: "waveform.path.ecg", value: AnalyticsEngine.percent(report.coverage), label: "CGM data")
+                    AnalyticsHeroStat(symbol: "moon.fill", value: "\(report.cleanNights)", label: report.cleanNights == 1 ? "clean night" : "clean nights")
                 }
             }
 
-            Picker("Period", selection: $store.weeks) {
-                Text("2 weeks").tag(2)
-                Text("4 weeks").tag(4)
-                Text("8 weeks").tag(8)
+            Picker("Period", selection: choice) {
+                Text("3 days").tag(AnalyticsPeriod.Choice.threeDays)
+                Text("1 week").tag(AnalyticsPeriod.Choice.week)
+                Text("1 month").tag(AnalyticsPeriod.Choice.month)
+                Text("Dates").tag(AnalyticsPeriod.Choice.custom)
             }
             .pickerStyle(.segmented)
-            .onChange(of: store.weeks) { _ in store.refresh() }
+
+            if case .custom = store.period {
+                Button { showingRange = true } label: {
+                    Label(rangeText, systemImage: "calendar")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                }
+                .accessibilityHint("Change the dates")
+            }
         }
         .padding(20)
         .background(
@@ -207,13 +220,111 @@ private struct AnalyticsHero: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: Color.purple.opacity(0.35), radius: 16, y: 8)
         .padding(.horizontal)
+        .sheet(isPresented: $showingRange) {
+            AnalyticsRangeSheet(start: store.customStart, end: store.customEnd) { start, end in
+                store.select(.custom(start: start, end: end))
+            }
+        }
+    }
+
+    /// Picking "Dates" opens the date sheet; the period changes only once dates are chosen.
+    private var choice: Binding<AnalyticsPeriod.Choice> {
+        Binding(
+            get: { store.period.choice },
+            set: { choice in
+                switch choice {
+                case .threeDays: store.select(.threeDays)
+                case .week: store.select(.week)
+                case .month: store.select(.month)
+                case .custom: showingRange = true
+                }
+            }
+        )
+    }
+
+    private var rangeText: String {
+        let (start, end) = store.period.range(now: Date(), calendar: .current)
+        let last = end.addingTimeInterval(-1)
+        return "\(start.formatted(.dateTime.month(.abbreviated).day())) – \(last.formatted(.dateTime.month(.abbreviated).day()))"
     }
 
     private var periodText: String {
-        guard let report else { return "Patterns from the last \(store.weeks) weeks" }
+        guard let report else { return "Patterns from the last \(store.period.readingText)" }
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("MMM d")
         return "\(formatter.string(from: report.start)) – \(formatter.string(from: report.end)) · \(report.readingCount.formatted()) readings"
+    }
+}
+
+/// A figure with a small label under it, sized so it never truncates.
+private struct AnalyticsHeroStat: View {
+    let symbol: String
+    let value: String
+    let label: String
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.caption.weight(.bold))
+                Text(value)
+                    .font(.headline.weight(.bold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .opacity(0.85)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.18)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Picks a custom period: a first and last day, up to six months.
+private struct AnalyticsRangeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var start: Date
+    @State var end: Date
+    let onApply: (Date, Date) -> Void
+
+    private var days: Int {
+        let calendar = Calendar.current
+        return (calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0) + 1
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("From", selection: $start, in: ...end, displayedComponents: .date)
+                    DatePicker("To", selection: $end, in: start ... Date(), displayedComponents: .date)
+                } footer: {
+                    Text(days > AnalyticsPeriod.maximumDays
+                        ? "That's \(days) days. Analytics looks at up to \(AnalyticsPeriod.maximumDays) days, so it will use the last \(AnalyticsPeriod.maximumDays) of them."
+                        : "\(days) day\(days == 1 ? "" : "s"). Patterns need at least 5 times something happened, so short periods may show fewer of them.")
+                }
+            }
+            .navigationTitle("Choose Dates")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Show") {
+                        onApply(start, end)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 
@@ -552,7 +663,7 @@ private struct AnalyticsGroupCard: View {
     }
 }
 
-private struct AnalyticsGroupBars: View {
+struct AnalyticsGroupBars: View {
     let groups: [AnalyticsGroupBar]
     let tint: Color
     /// Values are mg/dL to show in the user's units; otherwise plain numbers (percent).

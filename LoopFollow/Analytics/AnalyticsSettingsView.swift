@@ -86,27 +86,45 @@ struct AnalyticsSettingsSection: View {
         } else {
             verdict = "Time in range was \(points(-difference)) worse after edits than at ordinary times."
         }
+        let floor = max(0, ((min(value.editBefore, value.baselineBefore, value.editAfter, value.baselineAfter) * 100 - 8) / 5).rounded(.down) * 5)
+        let groups = [("After edits", value.editBefore, value.editAfter), ("Other times", value.baselineBefore, value.baselineAfter)]
         return SettingsCard(title: "Before and after edits", subtitle: "Time in range in the 48 hours before and after each sitting, against the same at ordinary times") {
+            // Bars start at the bottom of the scale (not zero), so they stay inside the chart.
             Chart {
-                ForEach([("After an edit", value.editBefore, value.editAfter), ("Ordinary times", value.baselineBefore, value.baselineAfter)], id: \.0) { group in
-                    BarMark(x: .value("When", group.0), y: .value("TIR", group.1 * 100))
+                ForEach(groups, id: \.0) { group in
+                    BarMark(x: .value("When", group.0), yStart: .value("TIR", floor), yEnd: .value("TIR", group.1 * 100))
                         .foregroundStyle(by: .value("Window", "48h before"))
                         .position(by: .value("Window", "48h before"))
                         .cornerRadius(4)
-                    BarMark(x: .value("When", group.0), y: .value("TIR", group.2 * 100))
+                        .annotation(position: .top) {
+                            Text(AnalyticsEngine.percent(group.1))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    BarMark(x: .value("When", group.0), yStart: .value("TIR", floor), yEnd: .value("TIR", group.2 * 100))
                         .foregroundStyle(by: .value("Window", "48h after"))
                         .position(by: .value("Window", "48h after"))
                         .cornerRadius(4)
                         .annotation(position: .top) {
                             Text(AnalyticsEngine.percent(group.2))
                                 .font(.caption2.weight(.semibold))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.primary)
                         }
                 }
             }
             .chartForegroundStyleScale(["48h before": Color.gray.opacity(0.5), "48h after": Color.purple])
-            .chartYScale(domain: max(0, min(value.editBefore, value.baselineBefore, value.editAfter, value.baselineAfter) * 100 - 10) ... 100)
-            .frame(height: 150)
+            .chartYScale(domain: floor ... 100 + (100 - floor) * 0.18)
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { axis in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let number = axis.as(Double.self), number <= 100 { Text("\(Int(number))%") }
+                    }
+                }
+            }
+            .chartLegend(position: .bottom, alignment: .leading, spacing: 10)
+            .chartPlotStyle { $0.clipped() }
+            .frame(height: 170)
             Text("\(verdict) Followed by better time in range after \(value.improved) of \(value.total) sittings.")
                 .font(.footnote)
                 .foregroundColor(.secondary)
@@ -172,28 +190,12 @@ struct AnalyticsSettingsSection: View {
             }
 
             if history.weekly.count >= 2 {
-                Text("Weekly time in range")
+                Text(history.trendDays == 1 ? "Daily time in range" : "Weekly time in range")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.secondary)
                     .padding(.top, 4)
-                Chart(history.weekly) { week in
-                    AreaMark(x: .value("Week", week.start), y: .value("TIR", week.timeInRange * 100))
-                        .foregroundStyle(LinearGradient(colors: [Color.green.opacity(0.35), Color.green.opacity(0.05)], startPoint: .top, endPoint: .bottom))
-                        .interpolationMethod(.monotone)
-                    LineMark(x: .value("Week", week.start), y: .value("TIR", week.timeInRange * 100))
-                        .foregroundStyle(Color.green)
-                        .interpolationMethod(.monotone)
-                    PointMark(x: .value("Week", week.start), y: .value("TIR", week.timeInRange * 100))
-                        .foregroundStyle(Color.green)
-                        .annotation(position: .top) {
-                            Text(AnalyticsEngine.percent(week.timeInRange))
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                }
-                .chartYScale(domain: max(0, (history.weekly.map(\.timeInRange).min() ?? 0) * 100 - 10) ... 100)
-                .chartYAxis(.hidden)
-                .frame(height: 80)
+                AnalyticsTrendChart(weeks: history.weekly, sittings: [])
+                    .frame(height: 96)
             }
         }
     }
@@ -237,6 +239,56 @@ struct AnalyticsSettingsSection: View {
                 }
             }
         }
+    }
+}
+
+/// Time in range per day or week as a line with a filled area. The area starts
+/// at the bottom of the scale, so it never spills out of the chart. Optional
+/// dashed marks show when settings were edited.
+struct AnalyticsTrendChart: View {
+    let weeks: [AnalyticsSettingsHistory.Week]
+    let sittings: [Date]
+
+    private var bottom: Double {
+        max(0, (((weeks.map(\.timeInRange).min() ?? 0) * 100 - 8) / 5).rounded(.down) * 5)
+    }
+
+    var body: some View {
+        let floor = bottom
+        Chart {
+            ForEach(sittings, id: \.self) { date in
+                RuleMark(x: .value("Edit", date))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(Color.purple.opacity(0.6))
+            }
+            ForEach(weeks) { week in
+                AreaMark(x: .value("Week", week.start), yStart: .value("TIR", floor), yEnd: .value("TIR", week.timeInRange * 100))
+                    .foregroundStyle(LinearGradient(colors: [Color.green.opacity(0.35), Color.green.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Week", week.start), y: .value("TIR", week.timeInRange * 100))
+                    .foregroundStyle(Color.green)
+                    .interpolationMethod(.monotone)
+                PointMark(x: .value("Week", week.start), y: .value("TIR", week.timeInRange * 100))
+                    .foregroundStyle(Color.green)
+                    .symbolSize(30)
+                    .annotation(position: .top, spacing: 2) {
+                        if weeks.count <= 8 {
+                            Text(AnalyticsEngine.percent(week.timeInRange))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+            }
+        }
+        .chartYScale(domain: floor ... 100 + (100 - floor) * 0.25)
+        .chartYAxis(.hidden)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+            }
+        }
+        .chartPlotStyle { $0.clipped() }
     }
 }
 

@@ -106,6 +106,10 @@ struct AnalyticsReport {
     let highLine: Double
     /// How settings were changed over the period, and how BG went with them.
     var settings: AnalyticsSettingsHistory?
+    /// The settings in effect at the end of the period.
+    var latestProfile: AnalyticsProfile?
+    /// Time zone the day's hours are read in.
+    var timeZone: TimeZone = .current
 
     /// Findings that are patterns (60%+ of 5 or more), strongest first.
     var patterns: [AnalyticsFinding] { findings.filter { !$0.isWatching } }
