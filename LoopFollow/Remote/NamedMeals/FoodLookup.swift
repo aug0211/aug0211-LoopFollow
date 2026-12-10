@@ -220,6 +220,11 @@ enum FoodLookupHTTP {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 400 {
+            let reason = serverMessage(data)
+            LogManager.shared.log(category: .general, message: "\(service) rejected \(url.path): \(reason ?? "no reason given")")
+            throw FoodLookupError.server("\(service) rejected the request" + (reason.map { ": \($0)" } ?? "."))
+        }
         switch status {
         case 200 ..< 300: break
         case 401, 403: throw FoodLookupError.rejectedKey(service)
@@ -230,6 +235,20 @@ enum FoodLookupHTTP {
         }
         guard let object = try? JSONSerialization.jsonObject(with: data) else { throw FoodLookupError.unreadable }
         return object
+    }
+
+    /// The reason a service gave for an error, from its JSON or plain-text body.
+    static func serverMessage(_ data: Data) -> String? {
+        if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            for key in ["message", "error_description", "detail"] {
+                if let text = object[key] as? String, !text.isEmpty { return text }
+            }
+            if let error = object["error"] as? [String: Any], let text = error["message"] as? String { return text }
+            if let text = object["error"] as? String, !text.isEmpty { return text }
+            if let errors = object["errors"] { return String(describing: errors).prefix(200).description }
+        }
+        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : String(text.prefix(200))
     }
 }
 
