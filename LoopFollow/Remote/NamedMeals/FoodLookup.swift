@@ -99,7 +99,10 @@ enum FoodLookupError: LocalizedError {
         switch self {
         case .notFound: return "Nothing was found."
         case let .rejectedKey(service): return "\(service) rejected the API key. Check it in Food Lookup settings."
-        case let .rateLimited(service): return "\(service) is limiting requests right now. Try again in a while."
+        case let .rateLimited(service):
+            return "\(service) is limiting requests right now. Try again in a while"
+                + (service == USDAFoodData.name && FoodLookupKeys.usda == FoodLookupKeys.usdaDemoKey
+                    ? ", or add a free key of your own in Food Lookup settings." : ".")
         case let .server(message): return message
         case .unreadable: return "The answer could not be read."
         }
@@ -214,10 +217,16 @@ enum FoodLookupHTTP {
         return "LoopFollow/\(version) (iOS)"
     }()
 
-    static func json(_ url: URL, service: String, timeout: TimeInterval = 20) async throws -> Any {
+    /// A GET, or a POST of `body` as JSON.
+    static func json(_ url: URL, service: String, timeout: TimeInterval = 20, body: [String: Any]? = nil) async throws -> Any {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 400 {
@@ -267,16 +276,14 @@ enum USDAFoodData {
         let words = searchWords(query)
         guard !words.isEmpty else { return [] }
         var components = URLComponents(string: base + "/foods/search")!
-        components.queryItems = [
-            URLQueryItem(name: "api_key", value: FoodLookupKeys.usda),
-            URLQueryItem(name: "query", value: words),
-            URLQueryItem(name: "pageSize", value: "25"),
-            URLQueryItem(
-                name: "dataType",
-                value: brandedOnly ? "Branded" : "Survey (FNDDS),Foundation,SR Legacy,Branded"
-            ),
+        components.queryItems = [URLQueryItem(name: "api_key", value: FoodLookupKeys.usda)]
+        // Sent as JSON, which carries the data types as a list rather than one string in the address.
+        let body: [String: Any] = [
+            "query": words,
+            "pageSize": 25,
+            "dataType": brandedOnly ? ["Branded"] : ["Survey (FNDDS)", "Foundation", "SR Legacy", "Branded"],
         ]
-        let object = try await FoodLookupHTTP.json(components.url!, service: name)
+        let object = try await FoodLookupHTTP.json(components.url!, service: name, body: body)
         return parseSearch(object)
     }
 
