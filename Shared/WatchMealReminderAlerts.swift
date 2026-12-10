@@ -7,8 +7,8 @@
     import Foundation
     import UserNotifications
 
-    /// Rings the meal reminders the watch sends: Time Sensitive alerts when one is due and
-    /// a minute and two minutes later, until one is answered. The watch's notification service
+    /// Rings the meal reminders the watch sends: alerts when one is due and a minute and
+    /// two minutes later, until one is answered. The watch's notification service
     /// extension starts and cancels them from Trio's replies, which reach the watch without
     /// the iPhone; the app records them when sending and cancels them.
     enum WatchMealReminderAlerts {
@@ -123,6 +123,8 @@
                 content.title = "Time to eat"
                 content.body = record.summary.isEmpty ? "Meal reminder" : "Meal reminder: \(record.summary)"
                 content.sound = .default
+                // The watch's profiles offer no Time Sensitive entitlement, so a Focus that
+                // silences LoopFollow may silence this too.
                 content.interruptionLevel = .timeSensitive
                 content.categoryIdentifier = categoryID
                 content.threadIdentifier = record.notificationID
