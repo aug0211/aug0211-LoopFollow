@@ -122,7 +122,9 @@ struct AnalyticsIdeasTests {
         let long = AnalyticsPeriod.custom(start: base.addingTimeInterval(-400 * 86400), end: now).range(now: now, calendar: calendar)
         #expect(long.end.timeIntervalSince(long.start) <= Double(AnalyticsPeriod.maximumDays) * 86400)
 
-        let three = AnalyticsPeriod.threeDays.range(now: now, calendar: calendar)
-        #expect(three.end.timeIntervalSince(three.start) == 3 * 86400)
+        for count in AnalyticsPeriod.weekChoices {
+            let range = AnalyticsPeriod.weeks(count).range(now: now, calendar: calendar)
+            #expect(range.end.timeIntervalSince(range.start) == Double(count) * 7 * 86400)
+        }
     }
 }

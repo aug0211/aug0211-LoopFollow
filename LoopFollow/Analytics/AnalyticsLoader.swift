@@ -19,7 +19,7 @@ final class AnalyticsStore: ObservableObject {
     @Published private(set) var report: AnalyticsReport?
     @Published private(set) var progress: Double = 0
     /// The period analyzed.
-    @Published private(set) var period: AnalyticsPeriod = .month
+    @Published private(set) var period: AnalyticsPeriod = .weeks(4)
     /// The dates last chosen for a custom period, to start the picker from.
     @Published private(set) var customStart = Calendar.current.date(byAdding: .day, value: -14, to: Date()) ?? Date()
     @Published private(set) var customEnd = Date()
@@ -109,31 +109,31 @@ final class AnalyticsStore: ObservableObject {
 
 /// How much history Analytics looks at.
 enum AnalyticsPeriod: Equatable {
-    case threeDays
-    case week
-    case month
+    /// The last 1 to 4 weeks.
+    case weeks(Int)
     /// From the start of `start`'s day to the end of `end`'s day (or now).
     case custom(start: Date, end: Date)
 
     /// Longest custom period, to keep loading reasonable.
     static let maximumDays = 183
 
-    enum Choice: Hashable { case threeDays, week, month, custom }
+    static let weekChoices = [1, 2, 3, 4]
+
+    enum Choice: Hashable {
+        case weeks(Int)
+        case custom
+    }
 
     var choice: Choice {
         switch self {
-        case .threeDays: return .threeDays
-        case .week: return .week
-        case .month: return .month
+        case let .weeks(count): return .weeks(count)
         case .custom: return .custom
         }
     }
 
     func range(now: Date, calendar: Calendar) -> (start: Date, end: Date) {
         switch self {
-        case .threeDays: return (now.addingTimeInterval(-3 * 86400), now)
-        case .week: return (now.addingTimeInterval(-7 * 86400), now)
-        case .month: return (calendar.date(byAdding: .month, value: -1, to: now) ?? now.addingTimeInterval(-30 * 86400), now)
+        case let .weeks(count): return (now.addingTimeInterval(-Double(max(count, 1)) * 7 * 86400), now)
         case let .custom(start, end):
             let to = min(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)) ?? end, now)
             var from = calendar.startOfDay(for: min(start, end))
@@ -142,12 +142,10 @@ enum AnalyticsPeriod: Equatable {
         }
     }
 
-    /// "3 days", "a week", "a month", "12 days".
+    /// "a week", "3 weeks", "12 days".
     var readingText: String {
         switch self {
-        case .threeDays: return "3 days"
-        case .week: return "a week"
-        case .month: return "a month"
+        case let .weeks(count): return count == 1 ? "a week" : "\(count) weeks"
         case .custom:
             let (start, end) = range(now: Date(), calendar: .current)
             let days = max(1, Int((end.timeIntervalSince(start) / 86400).rounded()))

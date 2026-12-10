@@ -183,9 +183,11 @@ private struct AnalyticsHero: View {
             }
 
             Picker("Period", selection: choice) {
-                Text("3 days").tag(AnalyticsPeriod.Choice.threeDays)
-                Text("1 week").tag(AnalyticsPeriod.Choice.week)
-                Text("1 month").tag(AnalyticsPeriod.Choice.month)
+                ForEach(AnalyticsPeriod.weekChoices, id: \.self) { count in
+                    Text("\(count) wk")
+                        .accessibilityLabel(count == 1 ? "1 week" : "\(count) weeks")
+                        .tag(AnalyticsPeriod.Choice.weeks(count))
+                }
                 Text("Dates").tag(AnalyticsPeriod.Choice.custom)
             }
             .pickerStyle(.segmented)
@@ -233,9 +235,7 @@ private struct AnalyticsHero: View {
             get: { store.period.choice },
             set: { choice in
                 switch choice {
-                case .threeDays: store.select(.threeDays)
-                case .week: store.select(.week)
-                case .month: store.select(.month)
+                case let .weeks(count): store.select(.weeks(count))
                 case .custom: showingRange = true
                 }
             }
