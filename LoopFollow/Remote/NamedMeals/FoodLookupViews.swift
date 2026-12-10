@@ -4,7 +4,9 @@
 import PhotosUI
 import SwiftUI
 import Vision
-import VisionKit
+#if !targetEnvironment(macCatalyst)
+    import VisionKit
+#endif
 
 // MARK: - Finding a food
 
@@ -933,6 +935,16 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
+#if targetEnvironment(macCatalyst)
+    /// VisionKit's live scanner isn't available on the Mac, so barcode scanning is hidden there.
+    struct BarcodeScanner: View {
+        var onCode: (String) -> Void
+
+        @MainActor static var isAvailable: Bool { false }
+
+        var body: some View { EmptyView() }
+    }
+#else
 /// The camera, reporting the first product barcode it reads.
 struct BarcodeScanner: UIViewControllerRepresentable {
     var onCode: (String) -> Void
@@ -988,3 +1000,4 @@ struct BarcodeScanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif
