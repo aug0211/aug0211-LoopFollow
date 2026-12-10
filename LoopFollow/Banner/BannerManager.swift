@@ -47,6 +47,16 @@ final class BannerManager {
     private var dismissals: [BannerSource: (until: Date, text: String)] = [:]
     private var lastNightscoutDiagnostic: Date?
 
+    /// Dexcom failures since the last successful Dexcom fetch. Dexcom sometimes rejects a single
+    /// re-login between good readings, so a failure only shows once it repeats or lasts.
+    private var dexcomFailures = 0
+    private var dexcomFailingSince: Date?
+
+    /// Failures in a row before the Dexcom banner shows.
+    static let dexcomFailuresToShow = 2
+    /// How long Dexcom may keep failing before the banner shows anyway.
+    static let dexcomFailureGrace: TimeInterval = 10 * 60
+
     private init() {}
 
     func report(source: BannerSource, severity: BannerSeverity = .error, text: String) {
@@ -72,6 +82,10 @@ final class BannerManager {
 
     func clear(_ source: BannerSource) {
         DispatchQueue.main.async {
+            if source == .dexcom {
+                self.dexcomFailures = 0
+                self.dexcomFailingSince = nil
+            }
             guard self.messages[source] != nil || self.dismissals[source] != nil else { return }
             self.messages[source] = nil
             self.dismissals[source] = nil
@@ -150,7 +164,24 @@ final class BannerManager {
         if nightscoutFallback {
             text += " Using Nightscout as backup."
         }
-        report(source: .dexcom, severity: nightscoutFallback ? .warning : .error, text: text)
+        let severity: BannerSeverity = nightscoutFallback ? .warning : .error
+        DispatchQueue.main.async {
+            let now = Date()
+            self.dexcomFailures += 1
+            let since = self.dexcomFailingSince ?? now
+            self.dexcomFailingSince = since
+            guard Self.shouldShowDexcomFailure(count: self.dexcomFailures, failingFor: now.timeIntervalSince(since)) else {
+                LogManager.shared.log(category: .dexcom, message: "Dexcom failed once; the banner waits for a repeat")
+                return
+            }
+            self.report(source: .dexcom, severity: severity, text: text)
+        }
+    }
+
+    /// True once Dexcom has failed `dexcomFailuresToShow` times in a row, or kept failing for
+    /// `dexcomFailureGrace`.
+    static func shouldShowDexcomFailure(count: Int, failingFor: TimeInterval) -> Bool {
+        count >= dexcomFailuresToShow || failingFor >= dexcomFailureGrace
     }
 
     /// Pushes the highest-priority non-dismissed message to the UI.
