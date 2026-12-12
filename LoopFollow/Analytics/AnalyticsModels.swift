@@ -108,6 +108,8 @@ struct AnalyticsReport {
     var settings: AnalyticsSettingsHistory?
     /// The settings in effect at the end of the period.
     var latestProfile: AnalyticsProfile?
+    /// Clock hours with no food, manual bolus or override, for the basal check.
+    var basalSamples: [AnalyticsBasalSample] = []
     /// Time zone the day's hours are read in.
     var timeZone: TimeZone = .current
 

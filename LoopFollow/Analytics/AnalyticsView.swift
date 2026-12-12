@@ -126,6 +126,12 @@ struct AnalyticsView: View {
                 .padding(.horizontal)
         }
 
+        if !report.basalSamples.isEmpty {
+            AnalyticsSectionHeader(title: "Basal check", subtitle: "What Trio delivered vs scheduled basal, by hour, \(AnalyticsBasalCheck.defaultGap)+ hours after food")
+            AnalyticsBasalCheckCard(report: report)
+                .padding(.horizontal)
+        }
+
         if report.siteDays.count >= 2 {
             AnalyticsSectionHeader(title: "By day of site", subtitle: "Mean BG on each day after a site change")
             AnalyticsGroupCard(groups: report.siteDays, tint: .teal, convert: true)
