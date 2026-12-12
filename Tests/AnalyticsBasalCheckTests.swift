@@ -38,11 +38,12 @@ struct AnalyticsBasalCheckTests {
         let byHour = Dictionary(uniqueKeysWithValues: samples.map { ($0.hour, $0) })
         #expect(byHour[9] == nil) // carbs inside the hour
         #expect(byHour[11] == nil) // under 3 hours after
-        #expect(byHour[12]?.hoursSinceFood == 12 - 9.2)
+        #expect(byHour[12] == nil) // 2.8 hours after, under the shortest gap
+        #expect(abs((byHour[13]?.hoursSinceFood ?? 0) - 3.8) < 0.0001)
         #expect(byHour[18] == nil) // manual bolus inside the hour
         #expect(byHour[3]?.hoursSinceFood == AnalyticsBasalSample.cap)
-        #expect(AnalyticsBasalCheck.hours(samples, gap: 4, days: .all).contains { $0.hour == 12 } == false)
-        #expect(AnalyticsBasalCheck.hours(samples, gap: 3, days: .all).contains { $0.hour == 12 })
+        #expect(AnalyticsBasalCheck.hours(samples, gap: 4, days: .all).contains { $0.hour == 13 } == false)
+        #expect(AnalyticsBasalCheck.hours(samples, gap: 3, days: .all).contains { $0.hour == 13 })
     }
 
     @Test("Ratio counts temp basals and SMBs against scheduled")
