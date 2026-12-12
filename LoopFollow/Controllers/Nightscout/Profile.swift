@@ -141,9 +141,8 @@ extension MainViewController {
             }
         }
 
-        if Storage.shared.graphBasal.value {
-            updateBasalScheduledGraph()
-        }
+        // Also redraws the profile target, so it runs whether or not basal is graphed.
+        updateBasalScheduledGraph()
         updateLoopInsulinActivity()
     }
 }

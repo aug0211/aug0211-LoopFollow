@@ -85,6 +85,15 @@ final class BGChartModel: ObservableObject {
         var id: TimeInterval { date.timeIntervalSince1970 }
     }
 
+    /// A corner of the profile target's step line, in mg/dL.
+    struct TargetPoint: Identifiable {
+        let date: Date
+        let low: Double
+        let high: Double
+        let index: Int
+        var id: Int { index }
+    }
+
     struct BandRect: Identifiable {
         let start: Date
         let end: Date
@@ -164,6 +173,8 @@ final class BGChartModel: ObservableObject {
     @Published var maxBG: Double = 250
     @Published var maxBasal: Double = 5
     @Published var lowLine: Double = 70
+    /// The profile's BG target over the chart's span, as a step line; empty when hidden or not in the profile.
+    @Published var profileTarget: [TargetPoint] = []
     @Published var highLine: Double = 180
     @Published var domainStart: Date = .init(timeIntervalSince1970: 0)
     @Published var domainEnd: Date = .init(timeIntervalSince1970: 0)
@@ -632,6 +643,10 @@ final class BGChartModel: ObservableObject {
         let hoursForward = max(Storage.shared.predictionToLoad.value, 0.25) * 3600
         domainEnd = currentNow.addingTimeInterval(hoursForward)
 
+        profileTarget = Storage.shared.graphProfileTarget.value
+            ? Self.targetStepPoints(ProfileManager.shared.targetSegments(from: domainStart, to: domainEnd), end: domainEnd)
+            : []
+
         // 30/90 min lookback markers
         thirtyMinMark = currentNow.addingTimeInterval(-1800)
         ninetyMinMark = currentNow.addingTimeInterval(-5400)
@@ -678,6 +693,17 @@ final class BGChartModel: ObservableObject {
         rebuildHistory(from: currentNow.addingTimeInterval(-hoursBack - BGChartHistory.maxJoinGap))
 
         generation &+= 1
+    }
+
+    /// Two points per segment, at its start and where the next begins, so the line steps like the scheduled basal.
+    static func targetStepPoints(_ segments: [(start: Date, low: Double, high: Double)], end: Date) -> [TargetPoint] {
+        var points: [TargetPoint] = []
+        for (index, segment) in segments.enumerated() {
+            let segmentEnd = index + 1 < segments.count ? segments[index + 1].start : end
+            points.append(TargetPoint(date: segment.start, low: segment.low, high: segment.high, index: points.count))
+            points.append(TargetPoint(date: segmentEnd, low: segment.low, high: segment.high, index: points.count))
+        }
+        return points
     }
 
     private func rebuildHistory(from start: Date) {

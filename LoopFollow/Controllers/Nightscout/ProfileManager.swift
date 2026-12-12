@@ -216,6 +216,41 @@ final class ProfileManager {
         return segments
     }
 
+    /// The profile's BG target from `start` to `end` in mg/dL, one segment per change: low and high are equal for
+    /// a single target (Trio) and differ for a range (Loop). Empty without a target schedule.
+    func targetSegments(from start: Date, to end: Date) -> [(start: Date, low: Double, high: Double)] {
+        func target(at date: Date) -> (low: Double, high: Double)? {
+            guard let low = targetLow(at: date)?.doubleValue(for: .milligramsPerDeciliter) else { return nil }
+            let high = targetHigh(at: date)?.doubleValue(for: .milligramsPerDeciliter) ?? low
+            return (low, max(low, high))
+        }
+        guard start < end, let first = target(at: start) else { return [] }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = effectiveTimeZone
+        let seconds = Set((targetLowSchedule + targetHighSchedule).map(\.timeAsSeconds))
+
+        var boundaries: [Date] = []
+        var day = calendar.startOfDay(for: start)
+        while day < end {
+            for second in seconds {
+                guard let boundary = calendar.date(bySettingHour: second / 3600, minute: second % 3600 / 60, second: second % 60, of: day)
+                else { continue }
+                if boundary > start, boundary < end { boundaries.append(boundary) }
+            }
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = nextDay
+        }
+
+        var segments = [(start: start, low: first.low, high: first.high)]
+        for boundary in boundaries.sorted() {
+            if let value = target(at: boundary), value.low != segments.last?.low || value.high != segments.last?.high {
+                segments.append((start: boundary, low: value.low, high: value.high))
+            }
+        }
+        return segments
+    }
+
     func carbRatio(at date: Date) -> Double? {
         value(from: carbRatioSchedule, at: date)
     }

@@ -1916,6 +1916,8 @@ private struct BGChartCanvas: View, Equatable {
             .lineStyle(StrokeStyle(lineWidth: 2))
             .foregroundStyle(Color.yellow.opacity(0.5))
 
+        profileTargetMarks
+
         if model.now >= windowStart, model.now <= windowEnd {
             RuleMark(x: .value("now", model.now))
                 .lineStyle(StrokeStyle(lineWidth: 1))
@@ -1941,6 +1943,33 @@ private struct BGChartCanvas: View, Equatable {
         }
         if model.showMidnight {
             midnightRuleMarks
+        }
+    }
+
+    /// The profile's BG target in muted green, stepping where the schedule changes. A target range (Loop) draws
+    /// its top as a second line.
+    @ChartContentBuilder
+    private var profileTargetMarks: some ChartContent {
+        let points = windowedLine(model.profileTarget) { $0.date }
+        ForEach(points) { pt in
+            LineMark(
+                x: .value("time", pt.date),
+                y: .value("target", pt.low),
+                series: .value("series", "profileTargetLow")
+            )
+            .lineStyle(StrokeStyle(lineWidth: 2))
+            .foregroundStyle(Color.green.opacity(0.5))
+        }
+        if points.contains(where: { $0.high > $0.low }) {
+            ForEach(points) { pt in
+                LineMark(
+                    x: .value("time", pt.date),
+                    y: .value("target", pt.high),
+                    series: .value("series", "profileTargetHigh")
+                )
+                .lineStyle(StrokeStyle(lineWidth: 2))
+                .foregroundStyle(Color.green.opacity(0.5))
+            }
         }
     }
 

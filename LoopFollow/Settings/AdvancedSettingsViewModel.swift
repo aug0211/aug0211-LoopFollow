@@ -17,6 +17,13 @@ class AdvancedSettingsViewModel: ObservableObject {
         }
     }
 
+    @Published var graphProfileTarget: Bool {
+        didSet {
+            Storage.shared.graphProfileTarget.value = graphProfileTarget
+            Observable.shared.chartSettingsChanged.value = true
+        }
+    }
+
     @Published var graphBolus: Bool {
         didSet {
             Storage.shared.graphBolus.value = graphBolus
@@ -53,6 +60,7 @@ class AdvancedSettingsViewModel: ObservableObject {
     init() {
         downloadTreatments = Storage.shared.downloadTreatments.value
         graphBasal = Storage.shared.graphBasal.value
+        graphProfileTarget = Storage.shared.graphProfileTarget.value
         graphBolus = Storage.shared.graphBolus.value
         graphCarbs = Storage.shared.graphCarbs.value
         graphOtherTreatments = Storage.shared.graphOtherTreatments.value
