@@ -216,10 +216,13 @@ struct BolusView: View {
                 switch alertType {
                 case .confirmBolus:
                     let confirmedUnits = confirmedBolusAmount
+                    let note = origin.newTreatmentsNote
+                    let shownThrough = Observable.shared.treatmentsKnownThroughID.value
                     return Alert(
-                        title: Text("Confirm Bolus"),
-                        message: Text("Are you sure you want to send \(InsulinFormatter.shared.string(confirmedUnits)) U?"),
-                        primaryButton: .default(Text("Confirm"), action: {
+                        title: Text(note == nil ? "Confirm Bolus" : "New Treatments"),
+                        message: Text((note ?? "") + "Are you sure you want to send \(InsulinFormatter.shared.string(confirmedUnits)) U?"),
+                        primaryButton: .default(Text(note == nil ? "Confirm" : "Send Anyway"), action: {
+                            if note != nil { origin = origin.caughtUp(to: shownThrough) }
                             AuthService.authenticate(reason: "Confirm your identity to send bolus.") { result in
                                 DispatchQueue.main.async {
                                     switch result {

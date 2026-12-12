@@ -350,7 +350,9 @@ struct MealView: View {
                     let carbRatio = calculator.bolusCalc?.cr ?? ProfileManager.shared.currentCarbRatio()
                     let lowDose = Storage.shared.bolusCalculatorSettings.value.lowMealDose(bolus: bolusAmount, carbs: carbsAmount, carbRatio: carbRatio)
 
-                    var message = ""
+                    let note = origin.newTreatmentsNote
+                    let shownThrough = Observable.shared.treatmentsKnownThroughID.value
+                    var message = note ?? ""
                     if let lowDose, let carbRatio {
                         message += BolusCalculatorSettings.lowMealDoseText(
                             bolus: bolusAmount, carbs: carbsAmount, carbRatio: carbRatio, needed: lowDose.needed, share: lowDose.share
@@ -393,9 +395,10 @@ struct MealView: View {
                     }
 
                     return Alert(
-                        title: Text(lowDose == nil ? "Confirm Meal" : "Low Bolus for This Meal"),
+                        title: Text(lowDose != nil ? "Low Bolus for This Meal" : note != nil ? "New Treatments" : "Confirm Meal"),
                         message: Text(message),
-                        primaryButton: .default(Text(lowDose == nil ? "Confirm" : "Send Anyway"), action: {
+                        primaryButton: .default(Text(lowDose == nil && note == nil ? "Confirm" : "Send Anyway"), action: {
+                            if note != nil { origin = origin.caughtUp(to: shownThrough) }
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                 if bolusAmount > 0 {
                                     AuthService.authenticate(reason: "Confirm your identity to send bolus.") { result in

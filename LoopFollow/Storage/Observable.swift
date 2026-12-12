@@ -61,6 +61,8 @@ class Observable {
 
     /// Greatest Nightscout `_id` in the latest treatments download; nil until one has loaded.
     var treatmentsKnownThroughID = ObservableValue<String?>(default: nil)
+    /// Boluses and carbs from the last 6 hours of that download, with their `_id`s.
+    var recentTreatments = ObservableValue<[RecentTreatment]>(default: [])
 
     var loopFollowDeviceToken = ObservableValue<String>(default: "")
 

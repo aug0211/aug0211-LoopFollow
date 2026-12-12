@@ -482,10 +482,13 @@ struct LoopAPNSCarbsView: View {
                     let timeFormatter = DateFormatter()
                     timeFormatter.timeStyle = .short
                     timeFormatter.dateStyle = .short
+                    let note = origin.newTreatmentsNote
+                    let shownThrough = Observable.shared.treatmentsKnownThroughID.value
                     return Alert(
-                        title: Text("Confirm Carbs"),
-                        message: Text("Send \(Int(carbsAmount.doubleValue(for: .gram())))g of carbs with \(absorptionConfirmationText)h absorption time at \(timeFormatter.string(from: consumedDate))?"),
-                        primaryButton: .default(Text("Send")) {
+                        title: Text(note == nil ? "Confirm Carbs" : "New Treatments"),
+                        message: Text((note ?? "") + "Send \(Int(carbsAmount.doubleValue(for: .gram())))g of carbs with \(absorptionConfirmationText)h absorption time at \(timeFormatter.string(from: consumedDate))?"),
+                        primaryButton: .default(Text(note == nil ? "Send" : "Send Anyway")) {
+                            if note != nil { origin = origin.caughtUp(to: shownThrough) }
                             sendCarbsConfirmed()
                         },
                         secondaryButton: .cancel()

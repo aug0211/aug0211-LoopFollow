@@ -286,10 +286,13 @@ struct LoopAPNSBolusView: View {
                         dismissButton: .default(Text("OK"))
                     )
                 case .confirmation:
+                    let note = origin.newTreatmentsNote
+                    let shownThrough = Observable.shared.treatmentsKnownThroughID.value
                     return Alert(
-                        title: Text("Confirm Insulin"),
-                        message: Text("Send \(String(format: "%.2f", insulinAmount.doubleValue(for: .internationalUnit()))) units of insulin?"),
-                        primaryButton: .default(Text("Send")) {
+                        title: Text(note == nil ? "Confirm Insulin" : "New Treatments"),
+                        message: Text((note ?? "") + "Send \(String(format: "%.2f", insulinAmount.doubleValue(for: .internationalUnit()))) units of insulin?"),
+                        primaryButton: .default(Text(note == nil ? "Send" : "Send Anyway")) {
+                            if note != nil { origin = origin.caughtUp(to: shownThrough) }
                             authenticateAndSendInsulin()
                         },
                         secondaryButton: .cancel()

@@ -81,6 +81,7 @@ extension MainViewController {
             return
         }
         Observable.shared.treatmentsKnownThroughID.value = knownThroughID(entries, now: now)
+        Observable.shared.recentTreatments.value = RecentTreatments.parse(entries, now: now)
     }
 
     // NS Treatments Web Call

@@ -378,7 +378,10 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
             Storage.shared.downloadTreatments.$value.removeDuplicates().dropFirst().filter { !$0 }.map { _ in () }.eraseToAnyPublisher()
         )
         .receive(on: DispatchQueue.main)
-        .sink { Observable.shared.treatmentsKnownThroughID.value = nil }
+        .sink {
+            Observable.shared.treatmentsKnownThroughID.value = nil
+            Observable.shared.recentTreatments.value = []
+        }
         .store(in: &cancellables)
 
         // ShareClient captures the credentials at init, so it's rebuilt on any change.
