@@ -1,8 +1,9 @@
 // LoopFollow
 // CriticalAlertRow.swift
 
-// Fork-only: the Critical Alert switch in each alarm's Alert Sound section.
-// AlarmAudioSection.swift only places it, so upstream changes there merge cleanly.
+// Fork-only: the Critical Alert switch in each alarm's Alert Sound section, and the
+// rows it hides. AlarmAudioSection.swift only places them, so upstream changes there
+// merge cleanly.
 
 import SwiftUI
 import UserNotifications
@@ -24,7 +25,7 @@ struct CriticalAlertRow: View {
                 get: { isOn },
                 set: { newValue in
                     isOn = newValue
-                    CriticalAlarms.setCritical(newValue, for: alarmID)
+                    CriticalAlarmSettings.shared.setCritical(newValue, for: alarmID)
                     if newValue {
                         Task { await askPermission() }
                     }
@@ -42,7 +43,7 @@ struct CriticalAlertRow: View {
     private var note: String? {
         switch permission {
         case .enabled:
-            "Comes through Do Not Disturb, Focus and the silent switch. Plays the iOS critical alert sound instead of the alarm's tone, every \(Int(CriticalAlarmRinger.repeatInterval)) s plus the repeat delay while it repeats."
+            "Comes through Do Not Disturb, Focus and the silent switch with the iOS critical alert sound, so the alarm has no tone of its own. While it repeats, it alerts every \(Int(CriticalAlarmRinger.repeatInterval)) s, or in LF Hub mode each time the hub sends it again."
         case .disabled:
             "Critical alerts are off for LoopFollow. Turn on Critical Alerts in Settings > Notifications > LoopFollow."
         case .notSupported:
@@ -62,5 +63,40 @@ struct CriticalAlertRow: View {
     private func readPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         await MainActor.run { permission = settings.criticalAlertSetting }
+    }
+}
+
+/// Which alarms are critical, observable so the alarm editor updates as the switch moves.
+final class CriticalAlarmSettings: ObservableObject {
+    static let shared = CriticalAlarmSettings()
+
+    func isCritical(_ alarmID: UUID) -> Bool {
+        CriticalAlarms.isCritical(alarmID)
+    }
+
+    func setCritical(_ critical: Bool, for alarmID: UUID) {
+        objectWillChange.send()
+        CriticalAlarms.setCritical(critical, for: alarmID)
+    }
+}
+
+/// Hides a row that does nothing while the alarm sounds as a critical alert.
+private struct HiddenWhenCritical: ViewModifier {
+    let alarmID: UUID
+    @ObservedObject var settings = CriticalAlarmSettings.shared
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !settings.isCritical(alarmID) {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Hides this row while the alarm sounds as a critical alert: its tone and
+    /// its delay between sounds have no effect then.
+    func hiddenWhenCritical(_ alarmID: UUID) -> some View {
+        modifier(HiddenWhenCritical(alarmID: alarmID))
     }
 }

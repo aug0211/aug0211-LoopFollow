@@ -29,6 +29,7 @@ struct AlarmAudioSection: View {
             .sheet(isPresented: $showingTonePicker) {
                 ToneLibrarySheet(selected: $alarm.soundFile)
             }
+            .hiddenWhenCritical(alarm.id)
 
             CriticalAlertRow(alarmID: alarm.id)
 
@@ -63,11 +64,13 @@ struct AlarmAudioSection: View {
                     }
                 }
             }
+            .hiddenWhenCritical(alarm.id)
         } header: {
             Text("Alert Sound")
         } footer: {
             if backgroundRefreshType.value == .hub {
                 Text("In LF Hub mode, the alarm repeats its sound without a delay between sounds.")
+                    .hiddenWhenCritical(alarm.id)
             }
         }
         .onChange(of: alarm.activeOption) { newActive in

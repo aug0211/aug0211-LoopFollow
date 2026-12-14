@@ -273,7 +273,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         if playSound, CriticalAlarms.isCritical(id) {
             CriticalAlarmRinger.ring(alarmID: id, title: titleOverride ?? type.rawValue, body: notificationBody,
                                      actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze",
-                                     repeating: shouldRepeat, delay: soundDelay)
+                                     repeating: shouldRepeat)
             return
         }
 

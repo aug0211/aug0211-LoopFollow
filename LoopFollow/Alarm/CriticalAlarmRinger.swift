@@ -11,23 +11,22 @@ import UserNotifications
 
 @MainActor
 enum CriticalAlarmRinger {
-    /// Seconds between alerts of a repeating alarm, before the alarm's own delay.
+    /// Seconds between alerts of a repeating alarm.
     nonisolated static let repeatInterval: TimeInterval = 10
 
     private static var ringing: Task<Void, Never>?
     private static var deliveredID: String?
 
     nonisolated static func ring(alarmID: UUID, title: String, body: String?, actionTitle: String,
-                                 repeating: Bool, delay: Int)
+                                 repeating: Bool)
     {
         Task { @MainActor in
-            start(alarmID: alarmID, title: title, body: body, actionTitle: actionTitle,
-                  repeating: repeating, delay: delay)
+            start(alarmID: alarmID, title: title, body: body, actionTitle: actionTitle, repeating: repeating)
         }
     }
 
     private static func start(alarmID: UUID, title: String, body: String?, actionTitle: String,
-                              repeating: Bool, delay: Int)
+                              repeating: Bool)
     {
         ringing?.cancel()
         // The tone of an alarm this one replaced stops; only the critical sound plays.
@@ -38,10 +37,9 @@ enum CriticalAlarmRinger {
         post(title: title, body: body)
         guard repeating else { return }
 
-        let interval = repeatInterval + TimeInterval(max(delay, 0))
         ringing = Task { @MainActor in
             while true {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(repeatInterval * 1_000_000_000))
                 guard !Task.isCancelled, Observable.shared.currentAlarm.value == alarmID else { return }
                 post(title: title, body: body)
             }
