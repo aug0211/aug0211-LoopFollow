@@ -1141,6 +1141,7 @@ final class LiveActivityManager {
     private func writeThresholds() {
         let thresholds = UnitSettingsStore.shared.effectiveThresholds()
         LAAppGroupSettings.setThresholds(lowMgdl: thresholds.low, highMgdl: thresholds.high)
+        LAAppGroupSettings.setDynamicBGColor(Storage.shared.dynamicBGColor.value)
     }
 
     private func performRefresh(reason: String) {

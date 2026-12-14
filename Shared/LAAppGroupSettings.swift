@@ -217,6 +217,24 @@ enum SlimSlotOption: Hashable {
     }
 }
 
+// MARK: - Slim graph style
+
+/// How the Slim graphs are drawn.
+enum SlimGraphStyle: String, CaseIterable, Codable {
+    /// The Apple Watch complication's sparkline: BG-colored segments over a fading
+    /// gradient fill, last 3 hours, dotted guides.
+    case loopFollow
+    /// Sweet Dreams' chart: a blue line over the last 25 minutes with time labels.
+    case sweetDreams
+
+    var displayName: String {
+        switch self {
+        case .loopFollow: "LoopFollow"
+        case .sweetDreams: "Sweet Dreams"
+        }
+    }
+}
+
 // MARK: - Default Slim slot assignments
 
 enum SlimSlotDefaults {
@@ -244,6 +262,11 @@ enum LAAppGroupSettings {
         static let slimLockScreenSlots = "la.slim.lockScreenSlots"
         static let slimDynamicIslandSlots = "la.slim.dynamicIslandSlots"
         static let slimClock24h = "la.slim.clock24h"
+        static let slimCardColor = "la.slim.cardColor"
+        static let slimLockScreenGraph = "la.slim.lockScreenGraph"
+        static let slimIslandGraphStyle = "la.slim.islandGraphStyle"
+        static let slimIslandLabel = "la.slim.islandLabel"
+        static let dynamicBGColor = "la.dynamicBGColor"
     }
 
     private static var defaults: UserDefaults? {
@@ -375,5 +398,113 @@ enum LAAppGroupSettings {
     /// True shows "Time of last reading" as 14:49, false as 2:49 PM.
     static func slimClock24h() -> Bool {
         defaults?.bool(forKey: Keys.slimClock24h) ?? false
+    }
+
+    // MARK: - Slim card color
+
+    static func setSlimCardColor(_ value: Bool) {
+        defaults?.set(value, forKey: Keys.slimCardColor)
+    }
+
+    /// False (default) keeps the dark see-through card; true tints it by BG
+    /// using LoopFollow's static or dynamic BG colors.
+    static func slimCardColor() -> Bool {
+        defaults?.bool(forKey: Keys.slimCardColor) ?? false
+    }
+
+    // MARK: - Slim graphs
+
+    static func setSlimLockScreenGraph(_ value: Bool) {
+        defaults?.set(value, forKey: Keys.slimLockScreenGraph)
+    }
+
+    /// True draws the LoopFollow sparkline between the left values and the right column.
+    static func slimLockScreenGraph() -> Bool {
+        defaults?.bool(forKey: Keys.slimLockScreenGraph) ?? false
+    }
+
+    static func setSlimIslandGraphStyle(_ style: SlimGraphStyle) {
+        defaults?.set(style.rawValue, forKey: Keys.slimIslandGraphStyle)
+    }
+
+    static func slimIslandGraphStyle() -> SlimGraphStyle {
+        guard let raw = defaults?.string(forKey: Keys.slimIslandGraphStyle) else { return .loopFollow }
+        return SlimGraphStyle(rawValue: raw) ?? .loopFollow
+    }
+
+    static let defaultSlimIslandLabel = "On board"
+
+    static func setSlimIslandLabel(_ value: String) {
+        defaults?.set(value, forKey: Keys.slimIslandLabel)
+    }
+
+    /// Text on the left of the expanded island's bottom bar; empty hides it.
+    static func slimIslandLabel() -> String {
+        defaults?.string(forKey: Keys.slimIslandLabel) ?? defaultSlimIslandLabel
+    }
+
+    // MARK: - BG color scheme
+
+    /// Mirrors the app's "Dynamic BG Color" so the extension colors BG the same way.
+    static func setDynamicBGColor(_ value: Bool) {
+        defaults?.set(value, forKey: Keys.dynamicBGColor)
+    }
+
+    static func dynamicBGColor() -> Bool {
+        defaults?.bool(forKey: Keys.dynamicBGColor) ?? false
+    }
+}
+
+// MARK: - Recent readings
+
+/// The last few hours of readings for the Slim graphs. The app saves what it
+/// fetched, and the extension adds every reading it renders, so the graphs
+/// fill in even while LF Hub sends the updates and the app is asleep.
+enum LARecentReadings {
+    struct Reading: Codable, Equatable {
+        /// Seconds since 1970.
+        let date: TimeInterval
+        let mgdl: Double
+    }
+
+    /// The LoopFollow sparkline spans 3 hours; keep a little more.
+    static let keep: TimeInterval = 3 * 3600 + 10 * 60
+    /// Readings closer together than this are the same reading from two sources.
+    static let sameReading: TimeInterval = 60
+
+    private static let key = "la.recentReadings"
+
+    private static var defaults: UserDefaults? {
+        UserDefaults(suiteName: AppGroupID.current())
+    }
+
+    /// Oldest first.
+    static func load() -> [Reading] {
+        guard let data = defaults?.data(forKey: key),
+              let readings = try? JSONDecoder().decode([Reading].self, from: data)
+        else { return [] }
+        return readings
+    }
+
+    /// Adds readings, replacing any saved within a minute of one, and drops
+    /// anything older than `keep` before the newest.
+    static func merge(_ new: [Reading]) {
+        let saved = load()
+        let merged = combine(saved, new)
+        if merged != saved, let data = try? JSONEncoder().encode(merged) {
+            defaults?.set(data, forKey: key)
+        }
+    }
+
+    /// Saved readings plus `extra`, without saving.
+    static func combine(_ saved: [Reading], _ extra: [Reading]) -> [Reading] {
+        var result = saved
+        for reading in extra where reading.mgdl > 0 {
+            result.removeAll { abs($0.date - reading.date) < sameReading }
+            result.append(reading)
+        }
+        result.sort { $0.date < $1.date }
+        guard let newest = result.last?.date else { return [] }
+        return result.filter { $0.date >= newest - keep }
     }
 }

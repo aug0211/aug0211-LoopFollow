@@ -2,56 +2,85 @@
 // LoopFollowLiveActivity.swift
 
 import ActivityKit
+import Charts
 import SwiftUI
 import WidgetKit
 
 /// Builds the shared Dynamic Island content used by the Live Activity widget.
 private func makeDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttributes>) -> DynamicIsland {
     let slim = LAAppGroupSettings.style() == .slim
-    return DynamicIsland {
+    let snapshot = context.state.snapshot
+    let island = DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
             Link(destination: URL(string: "\(AppGroupID.urlScheme)://la-tap")!) {
-                DynamicIslandLeadingView(snapshot: context.state.snapshot)
-                    .overlay(RenewalOverlayView(show: context.state.snapshot.showRenewalOverlay))
+                Group {
+                    if slim, !snapshot.isNotLooping {
+                        SlimExpandedLeadingView(snapshot: snapshot)
+                    } else {
+                        DynamicIslandLeadingView(snapshot: snapshot)
+                    }
+                }
+                .overlay(RenewalOverlayView(show: snapshot.showRenewalOverlay))
             }
             .id(context.state.seq)
         }
         DynamicIslandExpandedRegion(.trailing) {
             Link(destination: URL(string: "\(AppGroupID.urlScheme)://la-tap")!) {
-                DynamicIslandTrailingView(snapshot: context.state.snapshot)
-                    .overlay(RenewalOverlayView(show: context.state.snapshot.showRenewalOverlay))
+                Group {
+                    if slim, !snapshot.isNotLooping {
+                        SlimExpandedTrailingView(snapshot: snapshot)
+                    } else {
+                        DynamicIslandTrailingView(snapshot: snapshot)
+                    }
+                }
+                .overlay(RenewalOverlayView(show: snapshot.showRenewalOverlay))
             }
             .id(context.state.seq)
         }
         DynamicIslandExpandedRegion(.bottom) {
             Link(destination: URL(string: "\(AppGroupID.urlScheme)://la-tap")!) {
-                DynamicIslandBottomView(snapshot: context.state.snapshot)
-                    .overlay(RenewalOverlayView(show: context.state.snapshot.showRenewalOverlay, showText: true))
+                Group {
+                    if slim, !snapshot.isNotLooping {
+                        SlimExpandedBottomView(snapshot: snapshot)
+                    } else {
+                        DynamicIslandBottomView(snapshot: snapshot)
+                    }
+                }
+                .overlay(RenewalOverlayView(show: snapshot.showRenewalOverlay, showText: true))
             }
             .id(context.state.seq)
         }
     } compactLeading: {
         if slim {
-            SlimCompactLeadingView(snapshot: context.state.snapshot)
+            SlimCompactLeadingView(snapshot: snapshot)
                 .id(context.state.seq)
         } else {
-            DynamicIslandCompactLeadingView(snapshot: context.state.snapshot)
+            DynamicIslandCompactLeadingView(snapshot: snapshot)
                 .id(context.state.seq)
         }
     } compactTrailing: {
         if slim {
-            SlimCompactTrailingView(snapshot: context.state.snapshot)
+            SlimCompactTrailingView(snapshot: snapshot)
                 .id(context.state.seq)
         } else {
-            DynamicIslandCompactTrailingView(snapshot: context.state.snapshot)
+            DynamicIslandCompactTrailingView(snapshot: snapshot)
                 .id(context.state.seq)
         }
     } minimal: {
-        DynamicIslandMinimalView(snapshot: context.state.snapshot)
-            .id(context.state.seq)
+        if slim {
+            SlimMinimalView(snapshot: snapshot)
+                .id(context.state.seq)
+        } else {
+            DynamicIslandMinimalView(snapshot: snapshot)
+                .id(context.state.seq)
+        }
     }
     // Slim keeps the system's neutral keyline, as Sweet Dreams does.
-    .keylineTint(slim ? nil : LAColors.keyline(for: context.state.snapshot).opacity(0.75))
+    .keylineTint(slim ? nil : LAColors.keyline(for: snapshot).opacity(0.75))
+
+    // Slim sets its own side margins so the measured Sweet Dreams insets
+    // (SlimMetrics.expanded*) land in the same place on every iPhone.
+    return slim ? island.contentMargins(.horizontal, SlimMetrics.expandedMargin, for: .expanded) : island
 }
 
 // MARK: - Live Activity widget
@@ -95,6 +124,9 @@ private struct LockScreenFamilyAdaptiveView: View {
     @Environment(\.activityFamily) private var activityFamily
 
     var body: some View {
+        // Keep the Slim graphs' history filling in while LF Hub sends the updates.
+        let _ = LARecentReadings.merge([LARecentReadings.Reading(snapshot: state.snapshot)])
+
         if activityFamily == .small {
             SmallFamilyView(snapshot: state.snapshot)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
@@ -102,7 +134,9 @@ private struct LockScreenFamilyAdaptiveView: View {
         } else if LAAppGroupSettings.style() == .slim {
             SlimLockScreenView(state: state)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: false).padding(.bottom, 2) } }
-                .activityBackgroundTint(SlimMetrics.backgroundTint)
+                .activityBackgroundTint(LAAppGroupSettings.slimCardColor()
+                    ? LAColors.slimTint(for: state.snapshot)
+                    : SlimMetrics.backgroundTint)
         } else {
             LockScreenLiveActivityView(state: state)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: false).padding(.bottom, 4) } }
@@ -356,11 +390,42 @@ private enum SlimMetrics {
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
 
-    /// Compact Dynamic Island text.
+    /// Compact and minimal Dynamic Island text.
     static let islandFont = Font.system(size: 14.5, weight: .medium)
 
     /// Dark, see-through card.
     static let backgroundTint = Color.black.opacity(0.2)
+
+    /// Optional sparkline in the card's middle: as tall as the BG line.
+    static let lockScreenGraphHeight: CGFloat = 40
+    static let lockScreenGraphGap: CGFloat = 8
+
+    // Expanded Dynamic Island, measured from the island's edges (374 pt wide).
+
+    /// Side margin of every expanded region; the graph's plot starts here.
+    static let expandedMargin: CGFloat = 18
+    /// Extra inset of the top row, the bottom bar and the graph's right edge.
+    static let expandedTopLeadingInset: CGFloat = 8
+    static let expandedTopTrailingInset: CGFloat = 10
+    static let expandedBottomInset: CGFloat = 10
+
+    static let expandedFont = Font.system(size: 17, weight: .semibold)
+    static let expandedSpacing: CGFloat = 5.5
+    static let expandedIconSpacing: CGFloat = 8
+    static let expandedAccent = Color.blue
+
+    static let expandedGraphHeight: CGFloat = 48
+    static let expandedGraphToBar: CGFloat = 7
+
+    static let barFont = Font.system(size: 13, weight: .semibold)
+    static let barFill = Color.white.opacity(0.14)
+    static let barHorizontalPadding: CGFloat = 16
+    static let barVerticalPadding: CGFloat = 7
+
+    /// Sweet Dreams chart: last 25 minutes, labels and lines in gray.
+    static let chartWindow: TimeInterval = 25 * 60
+    static let chartLabelColor = Color.white.opacity(0.8)
+    static let chartGridColor = Color.white.opacity(0.18)
 }
 
 /// One-row card: BG, arrow and a small value on the left; a time and a
@@ -393,7 +458,14 @@ private struct SlimLockScreenView: View {
             .lineLimit(1)
             .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            if LAAppGroupSettings.slimLockScreenGraph() {
+                LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: SlimMetrics.lockScreenGraphHeight)
+                    .padding(.horizontal, SlimMetrics.lockScreenGraphGap)
+            } else {
+                Spacer(minLength: 8)
+            }
 
             VStack(alignment: .trailing, spacing: 0) {
                 if !slots[1].isEmpty {
@@ -475,6 +547,377 @@ private func slimCompactLeadingText(_ s: GlucoseSnapshot) -> Text {
     return glucose + Text(" (")
         + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h())
         + Text(")")
+}
+
+/// The small circle (or the attached end of the island) when two activities run.
+private struct SlimMinimalView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        if snapshot.isNotLooping {
+            Text("⚠️")
+                .font(.system(size: 12))
+        } else {
+            Text(LAFormat.glucose(snapshot))
+                .font(SlimMetrics.islandFont)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+}
+
+// MARK: - Slim Dynamic Island (expanded)
+
+// The expanded island reuses the lock screen's slots: the top row shows the
+// value next to the arrow and the top-right time; the bottom bar shows the
+// two bottom-right values.
+
+/// "72 → (-5)", arrow in blue.
+private struct SlimExpandedLeadingView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        let slot = LAAppGroupSettings.slimLockScreenSlots()[0]
+
+        HStack(alignment: .center, spacing: SlimMetrics.expandedSpacing) {
+            Text(LAFormat.glucose(snapshot))
+            Text(LAFormat.trendArrow(snapshot))
+                .foregroundStyle(SlimMetrics.expandedAccent)
+            if !slot.isEmpty {
+                Text("(") + slimText(slot, snapshot, unitSpacing: " ", clock24h: LAAppGroupSettings.slimClock24h()) + Text(")")
+            }
+        }
+        .font(SlimMetrics.expandedFont)
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.leading, SlimMetrics.expandedTopLeadingInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "0:33" and a blue timer symbol when the slot is a reading time.
+private struct SlimExpandedTrailingView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        let slot = LAAppGroupSettings.slimLockScreenSlots()[1]
+
+        HStack(alignment: .center, spacing: SlimMetrics.expandedIconSpacing) {
+            if !slot.isEmpty {
+                slimText(slot, snapshot, unitSpacing: " ", clock24h: LAAppGroupSettings.slimClock24h())
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.trailing)
+            }
+            if slot == .timeSinceReading || slot == .timeUntilNextReading {
+                Image(systemName: "timer")
+                    .foregroundStyle(SlimMetrics.expandedAccent)
+            }
+        }
+        .font(SlimMetrics.expandedFont)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.trailing, SlimMetrics.expandedTopTrailingInset)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Graph above a rounded bar: "On board ... 2.4 U · 80 g".
+private struct SlimExpandedBottomView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        let slots = LAAppGroupSettings.slimLockScreenSlots()
+        let label = LAAppGroupSettings.slimIslandLabel()
+        let readings = slimGraphReadings(snapshot)
+
+        VStack(spacing: SlimMetrics.expandedGraphToBar) {
+            Group {
+                switch LAAppGroupSettings.slimIslandGraphStyle() {
+                case .loopFollow:
+                    LoopFollowSparkline(readings: readings, unit: snapshot.unit)
+                case .sweetDreams:
+                    SweetDreamsChart(readings: readings, unit: snapshot.unit)
+                }
+            }
+            .frame(height: SlimMetrics.expandedGraphHeight)
+            .padding(.trailing, SlimMetrics.expandedBottomInset)
+
+            let values = slimJoined([slots[2], slots[3]], snapshot,
+                                    separator: SlimMetrics.detailSeparator,
+                                    unitSpacing: " ", clock24h: LAAppGroupSettings.slimClock24h())
+            if !label.isEmpty || values != nil {
+                HStack(spacing: 8) {
+                    if !label.isEmpty {
+                        Text(label)
+                    }
+                    Spacer(minLength: 0)
+                    if let values {
+                        values
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                .font(SlimMetrics.barFont)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, SlimMetrics.barHorizontalPadding)
+                .padding(.vertical, SlimMetrics.barVerticalPadding)
+                .background(Capsule().fill(SlimMetrics.barFill))
+                .padding(.horizontal, SlimMetrics.expandedBottomInset)
+            }
+        }
+    }
+}
+
+// MARK: - Slim graphs
+
+private extension LARecentReadings.Reading {
+    init(snapshot: GlucoseSnapshot) {
+        self.init(date: snapshot.updatedAt.timeIntervalSince1970, mgdl: snapshot.glucose)
+    }
+}
+
+/// Saved readings plus the one on screen, oldest first.
+private func slimGraphReadings(_ s: GlucoseSnapshot) -> [LARecentReadings.Reading] {
+    LARecentReadings.combine(LARecentReadings.load(), [LARecentReadings.Reading(snapshot: s)])
+}
+
+/// BG in the user's unit, for graph positions and labels.
+private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double {
+    unit == .mmol ? GlucoseConversion.toMmol(mgdl) : mgdl
+}
+
+/// The Apple Watch rectangular complication's sparkline: last 3 hours,
+/// Catmull-Rom segments colored by BG over a fading gradient fill, the line
+/// thickening and brightening toward now, older data fading out on the left,
+/// dotted guides with labels on the right.
+private struct LoopFollowSparkline: View {
+    let readings: [LARecentReadings.Reading]
+    let unit: GlucoseSnapshot.Unit
+
+    private static let window: TimeInterval = 3 * 3600
+    /// Labels sit in a 28 pt trailing-aligned frame centered 16 pt from the
+    /// right; the line stops 22 pt from the right to clear them.
+    private static let rightInset: CGFloat = 22
+    private static let topInset: CGFloat = 6
+    private static let bottomInset: CGFloat = 4
+
+    private var points: [LARecentReadings.Reading] {
+        guard let newest = readings.last?.date else { return [] }
+        return readings.filter { $0.date >= newest - Self.window }
+    }
+
+    /// Y range from the last 2 hours (older data is faded out), padded by 2 mg/dL.
+    private var range: (min: Double, max: Double) {
+        guard let newest = points.last?.date else { return (graphValue(40, unit), graphValue(300, unit)) }
+        let values = points.filter { $0.date >= newest - 2 * 3600 }.map(\.mgdl)
+        let pad = 2.0
+        return (graphValue((values.min() ?? 40) - pad, unit), graphValue((values.max() ?? 300) + pad, unit))
+    }
+
+    /// Up to 4 round values inside the range.
+    private var ticks: [Double] {
+        let r = range
+        let span = r.max - r.min
+        guard span > 0 else { return [] }
+        let step: Double
+        if unit == .mmol {
+            step = span <= 1.5 ? 0.5 : span <= 3 ? 1 : span <= 6 ? 2 : 4
+        } else {
+            step = span <= 20 ? 5 : span <= 50 ? 10 : span <= 100 ? 20 : 40
+        }
+        var result: [Double] = []
+        var v = (r.min / step).rounded(.up) * step
+        while v <= r.max, result.count < 4 {
+            result.append(v)
+            v += step
+        }
+        return result
+    }
+
+    private func tickLabel(_ v: Double) -> String {
+        unit == .mmol && v.rounded() != v ? String(format: "%.1f", v) : String(format: "%.0f", v)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let chartH = h - Self.topInset - Self.bottomInset
+            let sparkW = w - Self.rightInset
+            let pts = points
+            let r = range
+            let end = pts.last?.date ?? 0
+            let start = end - Self.window
+
+            let screen: [CGPoint] = pts.map { p in
+                CGPoint(x: Self.x(p.date, start: start, end: end, width: sparkW),
+                        y: Self.topInset + Self.y(graphValue(p.mgdl, unit), min: r.min, max: r.max, height: chartH))
+            }
+
+            ZStack {
+                ForEach(ticks, id: \.self) { value in
+                    let y = Self.topInset + Self.y(value, min: r.min, max: r.max, height: chartH)
+
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: w, y: y))
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: 0.3, dash: [1, 3]))
+                    .foregroundColor(.secondary.opacity(0.15))
+
+                    Text(tickLabel(value))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.secondary.opacity(0.6))
+                        .frame(width: 28, alignment: .trailing)
+                        .position(x: w - 16, y: y)
+                }
+
+                if screen.count >= 2 {
+                    ForEach(0 ..< (screen.count - 1), id: \.self) { i in
+                        let t = Double(i) / Double(max(screen.count - 2, 1))
+                        let lineWidth = 0.3 + t * 1.7
+                        let opacity = min(t * 1.4, 1.0)
+                        let color = LAColors.loopFollowColor((pts[i].mgdl + pts[i + 1].mgdl) / 2, unit: unit)
+
+                        Self.segmentFill(screen, i, bottom: Self.topInset + chartH)
+                            .fill(LinearGradient(colors: [color.opacity(0.60), color.opacity(0.05)],
+                                                 startPoint: .top, endPoint: .bottom))
+
+                        Self.segment(screen, i)
+                            .stroke(color.opacity(opacity),
+                                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round))
+                    }
+                }
+            }
+        }
+        // The complication's aggressive left fade.
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.39),
+                    .init(color: .white, location: 0.80),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        )
+    }
+
+    // MARK: Geometry
+
+    private static func x(_ date: TimeInterval, start: TimeInterval, end: TimeInterval, width: CGFloat) -> CGFloat {
+        let total = end - start
+        guard total > 0 else { return 0 }
+        return max(0, min(width, CGFloat((date - start) / total) * width))
+    }
+
+    private static func y(_ value: Double, min lo: Double, max hi: Double, height: CGFloat) -> CGFloat {
+        guard hi > lo else { return height / 2 }
+        let clamped = Swift.min(Swift.max(value, lo), hi)
+        return height * (1 - CGFloat((clamped - lo) / (hi - lo)))
+    }
+
+    /// Catmull-Rom control points for the curve from points[i] to points[i + 1].
+    private static func controls(_ p: [CGPoint], _ i: Int) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
+        let p0 = p[max(i - 1, 0)]
+        let p1 = p[i]
+        let p2 = p[min(i + 1, p.count - 1)]
+        let p3 = p[min(i + 2, p.count - 1)]
+        let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+        let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+        return (p1, p2, c1, c2)
+    }
+
+    private static func segment(_ p: [CGPoint], _ i: Int) -> Path {
+        Path { path in
+            let (p1, p2, c1, c2) = controls(p, i)
+            path.move(to: p1)
+            path.addCurve(to: p2, control1: c1, control2: c2)
+        }
+    }
+
+    private static func segmentFill(_ p: [CGPoint], _ i: Int, bottom: CGFloat) -> Path {
+        Path { path in
+            let (p1, p2, c1, c2) = controls(p, i)
+            path.move(to: p1)
+            path.addCurve(to: p2, control1: c1, control2: c2)
+            path.addLine(to: CGPoint(x: p2.x, y: bottom))
+            path.addLine(to: CGPoint(x: p1.x, y: bottom))
+            path.closeSubpath()
+        }
+    }
+}
+
+/// Sweet Dreams' chart: blue line over the last 25 minutes, dashed time marks
+/// every 5 minutes from the first reading's minute, BG labels on the right.
+private struct SweetDreamsChart: View {
+    let readings: [LARecentReadings.Reading]
+    let unit: GlucoseSnapshot.Unit
+
+    private struct Point: Identifiable {
+        let date: Date
+        let value: Double
+        var id: Date { date }
+    }
+
+    private var points: [Point] {
+        guard let newest = readings.last?.date else { return [] }
+        return readings.filter { $0.date >= newest - SlimMetrics.chartWindow - 10 }
+            .map { Point(date: Date(timeIntervalSince1970: $0.date), value: graphValue($0.mgdl, unit)) }
+    }
+
+    /// Whole minutes, 5 apart, after the first reading's minute.
+    private func marks(from start: Date, to end: Date) -> [Date] {
+        let first = (start.timeIntervalSince1970 / 60).rounded(.down) * 60 + 5 * 60
+        return stride(from: first, through: end.timeIntervalSince1970, by: 5 * 60).map { Date(timeIntervalSince1970: $0) }
+    }
+
+    private static let dash = StrokeStyle(lineWidth: 0.5, dash: [2, 2])
+
+    var body: some View {
+        let pts = points
+        if let start = pts.first?.date, let end = pts.last?.date, end > start {
+            let span = end.timeIntervalSince(start)
+            Chart(pts) { p in
+                LineMark(x: .value("Time", p.date), y: .value("BG", p.value))
+                    .foregroundStyle(SlimMetrics.expandedAccent)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            .chartXScale(domain: start ... end)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis {
+                AxisMarks(values: marks(from: start, to: end)) { value in
+                    AxisGridLine(stroke: Self.dash)
+                        .foregroundStyle(SlimMetrics.chartGridColor)
+                    AxisTick(length: .label, stroke: Self.dash)
+                        .foregroundStyle(SlimMetrics.chartGridColor)
+                    AxisValueLabel {
+                        // A label too close to the right end would run into the BG labels.
+                        if let date = value.as(Date.self), date.timeIntervalSince(start) / span <= 0.87 {
+                            Text(date, format: .dateTime.hour().minute())
+                                .font(.caption2)
+                                .foregroundStyle(SlimMetrics.chartLabelColor)
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                        .foregroundStyle(SlimMetrics.chartGridColor)
+                    AxisValueLabel()
+                        .font(.caption2)
+                        .foregroundStyle(SlimMetrics.chartLabelColor)
+                }
+            }
+        } else {
+            Color.clear
+        }
+    }
 }
 
 // MARK: - Slim formatting
@@ -1089,6 +1532,18 @@ private enum LAColors {
     }
 
     static func backgroundTint(for snapshot: GlucoseSnapshot) -> Color {
+        let t = LAAppGroupSettings.thresholdsMgdl()
+
+        let color: UIColor = switch band(for: snapshot, low: t.low, high: t.high) {
+        case .low: UIColor.systemRed
+        case .high: UIColor.systemOrange
+        case .inRange: UIColor.systemGreen
+        }
+        return Color(uiColor: color).opacity(tintOpacity(for: snapshot))
+    }
+
+    /// Stronger the further BG is outside the range.
+    private static func tintOpacity(for snapshot: GlucoseSnapshot) -> Double {
         let mgdl = snapshot.glucose
         let t = LAAppGroupSettings.thresholdsMgdl()
         let low = t.low
@@ -1097,15 +1552,33 @@ private enum LAColors {
         switch band(for: snapshot, low: low, high: high) {
         case .low:
             let raw = 0.48 + (0.85 - 0.48) * ((low - mgdl) / max(low - GlucoseThresholds.veryLow, 1))
-            let opacity = min(max(raw, 0.48), 0.85)
-            return Color(uiColor: UIColor.systemRed).opacity(opacity)
+            return min(max(raw, 0.48), 0.85)
         case .high:
             let raw = 0.44 + (0.85 - 0.44) * ((mgdl - high) / max(324.0 - high, 1))
-            let opacity = min(max(raw, 0.44), 0.85)
-            return Color(uiColor: UIColor.systemOrange).opacity(opacity)
+            return min(max(raw, 0.44), 0.85)
         case .inRange:
-            return Color(uiColor: UIColor.systemGreen).opacity(0.36)
+            return 0.36
         }
+    }
+
+    /// LoopFollow's BG color, as on the main screen and the watch: the hue
+    /// scale when "Dynamic BG Color" is on, otherwise green in range, yellow
+    /// high, red low.
+    static func loopFollowColor(_ mgdl: Double, unit: GlucoseSnapshot.Unit) -> Color {
+        if LAAppGroupSettings.dynamicBGColor() {
+            return laDynamicColor(mgdl)
+        }
+        let t = LAAppGroupSettings.thresholdsMgdl()
+        switch GlucoseBand.of(mgdl, low: t.low, high: t.high, mmol: unit == .mmol) {
+        case .high: return .yellow
+        case .low: return .red
+        case .inRange: return .green
+        }
+    }
+
+    /// Slim card tinted by BG in LoopFollow's colors, with the Standard card's opacity.
+    static func slimTint(for snapshot: GlucoseSnapshot) -> Color {
+        loopFollowColor(snapshot.glucose, unit: snapshot.unit).opacity(tintOpacity(for: snapshot))
     }
 
     static func keyline(for snapshot: GlucoseSnapshot) -> Color {
@@ -1120,4 +1593,29 @@ private enum LAColors {
             return Color(uiColor: UIColor.systemGreen)
         }
     }
+}
+
+/// Same hue scale as the app's and the watch's `bgDynamicColor`:
+/// low (55 or below) red, target (100) green, high (220 or above) purple.
+private func laDynamicColor(_ bg: Double) -> Color {
+    let low = 55.0
+    let target = 100.0
+    let high = 220.0
+
+    let redHue = 0.0 / 360.0
+    let greenHue = 120.0 / 360.0
+    let purpleHue = 270.0 / 360.0
+
+    let hue: Double
+    if bg <= low {
+        hue = redHue
+    } else if bg >= high {
+        hue = purpleHue
+    } else if bg <= target {
+        hue = redHue + (bg - low) / (target - low) * (greenHue - redHue)
+    } else {
+        hue = greenHue + (bg - target) / (high - target) * (purpleHue - greenHue)
+    }
+
+    return Color(hue: hue, saturation: 0.6, brightness: 0.9)
 }

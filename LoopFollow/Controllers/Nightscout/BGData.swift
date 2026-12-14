@@ -325,6 +325,10 @@ extension MainViewController {
 
             // Live Activity update
             #if !targetEnvironment(macCatalyst)
+                // Recent readings for the Slim Live Activity graphs.
+                let graphStart = lastBGTime - LARecentReadings.keep
+                LARecentReadings.merge(entries.filter { $0.date >= graphStart && $0.sgv > 0 }
+                    .map { LARecentReadings.Reading(date: $0.date, mgdl: Double($0.sgv)) })
                 LiveActivityManager.shared.refreshFromCurrentState(reason: "bg")
             #endif
 
