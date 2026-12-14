@@ -248,9 +248,8 @@ private struct AnalyticsBasalChart: View {
         let delivered: Double = hour.ratio * 100
         let fill: AnyGradient = hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient
         let opacity: Double = hour.isThin ? 0.35 : 1
-        // Both ends of the bar: with a single y, a bar on a number axis is
-        // drawn as a short block at that value.
-        BarMark(
+        // A rectangle from zero to the value, with both x ends and both y ends given.
+        RectangleMark(
             xStart: .value("Hour", start),
             xEnd: .value("Hour", end),
             yStart: .value("Base", base),
