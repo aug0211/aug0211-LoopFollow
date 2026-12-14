@@ -210,17 +210,7 @@ private struct AnalyticsBasalChart: View {
     var body: some View {
         Chart {
             ForEach(hours) { hour in
-                BarMark(
-                    xStart: .value("Hour", Double(hour.hour) - AnalyticsHourAxis.barHalfWidth),
-                    xEnd: .value("Hour", Double(hour.hour) + AnalyticsHourAxis.barHalfWidth),
-                    // Both ends of the bar: with a single y, a bar on a number axis is
-                    // drawn as a short block at that value.
-                    yStart: .value("Base", 0.0),
-                    yEnd: .value("Delivered", hour.ratio * 100)
-                )
-                .foregroundStyle(hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient)
-                .opacity(hour.isThin ? 0.35 : 1)
-                .cornerRadius(3)
+                bar(hour)
             }
             RuleMark(y: .value("Scheduled", 100))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
@@ -247,6 +237,29 @@ private struct AnalyticsBasalChart: View {
             }
         }
     }
+
+    /// One hour's bar, its values typed up front so the compiler checks it quickly.
+    @ChartContentBuilder
+    private func bar(_ hour: AnalyticsBasalHour) -> some ChartContent {
+        let center = Double(hour.hour)
+        let start: Double = center - AnalyticsHourAxis.barHalfWidth
+        let end: Double = center + AnalyticsHourAxis.barHalfWidth
+        let base: Double = 0
+        let delivered: Double = hour.ratio * 100
+        let fill: AnyGradient = hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient
+        let opacity: Double = hour.isThin ? 0.35 : 1
+        // Both ends of the bar: with a single y, a bar on a number axis is
+        // drawn as a short block at that value.
+        BarMark(
+            xStart: .value("Hour", start),
+            xEnd: .value("Hour", end),
+            yStart: .value("Base", base),
+            yEnd: .value("Delivered", delivered)
+        )
+        .foregroundStyle(fill)
+        .opacity(opacity)
+        .cornerRadius(3)
+    }
 }
 
 /// Median BG per clock hour, with the hour's drift as a short tick.
@@ -255,27 +268,13 @@ private struct AnalyticsBasalBGChart: View {
 
     var body: some View {
         let isMmol = UnitSettingsStore.shared.glucoseUnit != .mgdL
-        let scale = isMmol ? 1 / 18.0182 : 1
+        let scale: Double = isMmol ? 1 / 18.0182 : 1
         let values = hours.flatMap { [$0.medianBG, $0.medianBG + $0.medianDrift] }
         let low = ((values.min() ?? 80) - 15) * scale
         let high = ((values.max() ?? 180) + 15) * scale
         Chart {
             ForEach(hours) { hour in
-                RuleMark(
-                    x: .value("Hour", Double(hour.hour)),
-                    yStart: .value("Start", hour.medianBG * scale),
-                    yEnd: .value("End", (hour.medianBG + hour.medianDrift) * scale)
-                )
-                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                .foregroundStyle(hour.medianDrift > 0 ? Color.orange : Color.teal)
-                .opacity(hour.isThin ? 0.35 : 1)
-                PointMark(
-                    x: .value("Hour", Double(hour.hour)),
-                    y: .value("BG", hour.medianBG * scale)
-                )
-                .symbolSize(30)
-                .foregroundStyle(Color.green)
-                .opacity(hour.isThin ? 0.35 : 1)
+                marks(hour, scale: scale)
             }
         }
         .chartXScale(domain: AnalyticsHourAxis.domain)
@@ -285,5 +284,30 @@ private struct AnalyticsBasalBGChart: View {
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 4))
         }
+    }
+
+    /// One hour's median BG and drift, its values typed up front so the compiler checks it quickly.
+    @ChartContentBuilder
+    private func marks(_ hour: AnalyticsBasalHour, scale: Double) -> some ChartContent {
+        let x = Double(hour.hour)
+        let bg: Double = hour.medianBG * scale
+        let drifted: Double = (hour.medianBG + hour.medianDrift) * scale
+        let driftColor: Color = hour.medianDrift > 0 ? .orange : .teal
+        let opacity: Double = hour.isThin ? 0.35 : 1
+        RuleMark(
+            x: .value("Hour", x),
+            yStart: .value("Start", bg),
+            yEnd: .value("End", drifted)
+        )
+        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+        .foregroundStyle(driftColor)
+        .opacity(opacity)
+        PointMark(
+            x: .value("Hour", x),
+            y: .value("BG", bg)
+        )
+        .symbolSize(30)
+        .foregroundStyle(Color.green)
+        .opacity(opacity)
     }
 }
