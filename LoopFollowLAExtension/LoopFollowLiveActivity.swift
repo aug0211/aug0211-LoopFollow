@@ -244,6 +244,7 @@ private struct LockScreenLiveActivityView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
+            StandardGraphRow(snapshot: s)
             ActiveAdjustmentsView(snapshot: s)
 
             if let sensorState = s.cgmSensorState {

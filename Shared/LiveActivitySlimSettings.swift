@@ -119,7 +119,8 @@
             static let slimDynamicIslandSlots = "la.slim.dynamicIslandSlots"
             static let slimClock24h = "la.slim.clock24h"
             static let cardColor = "la.cardColor"
-            static let slimLockScreenGraph = "la.slim.lockScreenGraph"
+            /// Named before Standard had a graph; kept so the setting carries over.
+            static let lockScreenGraph = "la.slim.lockScreenGraph"
             static let slimIslandGraphStyle = "la.slim.islandGraphStyle"
             static let slimIslandLabel = "la.slim.islandLabel"
             static let dynamicBGColor = "la.dynamicBGColor"
@@ -199,13 +200,14 @@
 
         // MARK: - Slim graphs
 
-        static func setSlimLockScreenGraph(_ value: Bool) {
-            slimStore?.set(value, forKey: SlimKeys.slimLockScreenGraph)
+        static func setLockScreenGraph(_ value: Bool) {
+            slimStore?.set(value, forKey: SlimKeys.lockScreenGraph)
         }
 
-        /// True draws the LoopFollow sparkline between the left values and the right column.
-        static func slimLockScreenGraph() -> Bool {
-            slimStore?.bool(forKey: SlimKeys.slimLockScreenGraph) ?? false
+        /// True draws the LoopFollow sparkline on the lock screen card: a row under
+        /// the top row in Standard, between the left values and the right column in Slim.
+        static func lockScreenGraph() -> Bool {
+            slimStore?.bool(forKey: SlimKeys.lockScreenGraph) ?? false
         }
 
         static func setSlimIslandGraphStyle(_ style: SlimGraphStyle) {

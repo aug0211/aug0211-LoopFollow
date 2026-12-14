@@ -18,7 +18,7 @@
         @State private var slimLockScreenSlots: [SlimSlotOption] = LAAppGroupSettings.slimLockScreenSlots()
         @State private var slimDynamicIslandSlots: [SlimSlotOption] = LAAppGroupSettings.slimDynamicIslandSlots()
         @State private var slimClock24h: Bool = LAAppGroupSettings.slimClock24h()
-        @State private var slimLockScreenGraph: Bool = LAAppGroupSettings.slimLockScreenGraph()
+        @State private var lockScreenGraph: Bool = LAAppGroupSettings.lockScreenGraph()
         @State private var slimIslandGraphStyle: SlimGraphStyle = LAAppGroupSettings.slimIslandGraphStyle()
         @State private var slimIslandLabel: String = LAAppGroupSettings.slimIslandLabel()
 
@@ -45,15 +45,13 @@
 
             Section(
                 header: Text("Lock Screen"),
-                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark.")
+                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark. Graph is the watch complication's, over the last 3 hours.")
             ) {
                 Picker("Card color", selection: setting($cardColor, LAAppGroupSettings.setCardColor, "card color changed")) {
                     Text("Off").tag(false)
                     Text("BG color").tag(true)
                 }
-                if style == .slim {
-                    Toggle("Graph", isOn: setting($slimLockScreenGraph, LAAppGroupSettings.setSlimLockScreenGraph, "slim graph changed"))
-                }
+                Toggle("Graph", isOn: setting($lockScreenGraph, LAAppGroupSettings.setLockScreenGraph, "graph changed"))
             }
 
             if style == .slim {

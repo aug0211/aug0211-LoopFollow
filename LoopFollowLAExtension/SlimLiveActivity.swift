@@ -207,7 +207,7 @@ struct SlimLockScreenView: View {
             .lineLimit(1)
             .layoutPriority(1)
 
-            if LAAppGroupSettings.slimLockScreenGraph() {
+            if LAAppGroupSettings.lockScreenGraph() {
                 LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
                     .frame(maxWidth: .infinity)
                     .frame(height: SlimMetrics.lockScreenGraphHeight)
@@ -426,6 +426,24 @@ private struct SlimExpandedBottomView: View {
     }
 }
 
+// MARK: - Standard graph
+
+/// Full-width sparkline under the Standard card's top row, when Graph is on.
+struct StandardGraphRow: View {
+    let snapshot: GlucoseSnapshot
+
+    /// Short enough to keep the card under the system's 160 pt height limit.
+    private static let height: CGFloat = 32
+
+    var body: some View {
+        if LAAppGroupSettings.lockScreenGraph() {
+            LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.height)
+        }
+    }
+}
+
 // MARK: - Slim graphs
 
 private extension LARecentReadings.Reading {
@@ -447,10 +465,11 @@ private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double 
     unit == .mmol ? GlucoseConversion.toMmol(mgdl) : mgdl
 }
 
-/// The Apple Watch rectangular complication's sparkline: last 3 hours,
+/// The Apple Watch rectangular complication's sparkline: up to 3 hours,
 /// Catmull-Rom segments colored by BG over a fading gradient fill, the line
-/// thickening and brightening toward now, older data fading out on the left,
-/// dotted guides with labels on the right.
+/// thickening and brightening toward now, dotted guides with labels on the
+/// right. The phone has room the watch lacks, so the line spans the full
+/// width and only its first few points fade in.
 private struct LoopFollowSparkline: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
@@ -467,10 +486,9 @@ private struct LoopFollowSparkline: View {
         return readings.filter { $0.date >= newest - Self.window }
     }
 
-    /// Y range from the last 2 hours (older data is faded out), padded by 2 mg/dL.
+    /// Y range from every point drawn, padded by 2 mg/dL.
     private var range: (min: Double, max: Double) {
-        guard let newest = points.last?.date else { return (graphValue(40, unit), graphValue(300, unit)) }
-        let values = points.filter { $0.date >= newest - 2 * 3600 }.map(\.mgdl)
+        let values = points.map(\.mgdl)
         let pad = 2.0
         return (graphValue((values.min() ?? 40) - pad, unit), graphValue((values.max() ?? 300) + pad, unit))
     }
@@ -508,7 +526,8 @@ private struct LoopFollowSparkline: View {
             let pts = points
             let r = range
             let end = pts.last?.date ?? 0
-            let start = end - Self.window
+            // Under 3 hours of history still fills the width.
+            let start = pts.first?.date ?? end - Self.window
 
             let screen: [CGPoint] = pts.map { p in
                 CGPoint(x: Self.x(p.date, start: start, end: end, width: sparkW),
@@ -536,8 +555,8 @@ private struct LoopFollowSparkline: View {
                 if screen.count >= 2 {
                     ForEach(0 ..< (screen.count - 1), id: \.self) { i in
                         let t = Double(i) / Double(max(screen.count - 2, 1))
-                        let lineWidth = 0.3 + t * 1.7
-                        let opacity = min(t * 1.4, 1.0)
+                        let lineWidth = 0.8 + t * 1.2
+                        let opacity = 0.35 + 0.65 * min(t * 1.4, 1.0)
                         let color = LACardColor.loopFollowColor((pts[i].mgdl + pts[i + 1].mgdl) / 2, unit: unit)
 
                         Self.segmentFill(screen, i, bottom: Self.topInset + chartH)
@@ -551,13 +570,12 @@ private struct LoopFollowSparkline: View {
                 }
             }
         }
-        // The complication's aggressive left fade.
+        // A short version of the complication's left fade.
         .mask(
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: .clear, location: 0.39),
-                    .init(color: .white, location: 0.80),
+                    .init(color: .white, location: 0.12),
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
