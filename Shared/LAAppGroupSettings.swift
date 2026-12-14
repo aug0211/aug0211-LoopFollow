@@ -143,6 +143,89 @@ enum LiveActivitySlotDefaults {
     }
 }
 
+// MARK: - Style
+
+/// Layout of the lock screen card and the compact Dynamic Island.
+/// The layout is chosen on the phone when the activity renders, so it applies
+/// whether LoopFollow or LF Hub sends the updates.
+enum LiveActivityStyle: String, CaseIterable, Codable {
+    /// Large BG with a 2×2 grid of metrics.
+    case standard
+    /// One row: BG, arrow and a small value on the left; a time and a detail line on the right.
+    case slim
+
+    var displayName: String {
+        switch self {
+        case .standard: "Standard"
+        case .slim: "Slim"
+        }
+    }
+}
+
+// MARK: - Slim slot option
+
+/// One choice for a slot in the Slim layout: any grid metric, or one of the
+/// reading-time displays (which tick on their own between updates).
+enum SlimSlotOption: Hashable {
+    case metric(LiveActivitySlotOption)
+    /// Minutes and seconds since the last reading, counting up.
+    case timeSinceReading
+    /// Minutes and seconds until the next reading is due, counting down.
+    case timeUntilNextReading
+    /// Clock time of the last reading, 12-hour or 24-hour per `slimClock24h()`.
+    case readingTime
+
+    static let empty = SlimSlotOption.metric(.none)
+
+    var isEmpty: Bool {
+        self == .empty
+    }
+
+    var rawValue: String {
+        switch self {
+        case let .metric(option): option.rawValue
+        case .timeSinceReading: "time.since"
+        case .timeUntilNextReading: "time.until"
+        case .readingTime: "time.clock"
+        }
+    }
+
+    init?(rawValue: String) {
+        switch rawValue {
+        case "time.since": self = .timeSinceReading
+        case "time.until": self = .timeUntilNextReading
+        case "time.clock": self = .readingTime
+        default:
+            guard let option = LiveActivitySlotOption(rawValue: rawValue) else { return nil }
+            self = .metric(option)
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case let .metric(option): option.displayName
+        case .timeSinceReading: "Time since reading"
+        case .timeUntilNextReading: "Time until next reading"
+        case .readingTime: "Time of last reading"
+        }
+    }
+
+    /// Picker order: empty, the three reading-time displays, then every metric.
+    static var allOptions: [SlimSlotOption] {
+        [.empty, .timeSinceReading, .timeUntilNextReading, .readingTime]
+            + LiveActivitySlotOption.allCases.filter { $0 != .none }.map { .metric($0) }
+    }
+}
+
+// MARK: - Default Slim slot assignments
+
+enum SlimSlotDefaults {
+    /// Lock screen: next to the arrow, top right, bottom right first, bottom right second.
+    static let lockScreen: [SlimSlotOption] = [.metric(.delta), .timeSinceReading, .metric(.iob), .metric(.cob)]
+    /// Compact Dynamic Island: after the BG on the left, then the two values on the right.
+    static let dynamicIsland: [SlimSlotOption] = [.metric(.delta), .metric(.cob), .metric(.iob)]
+}
+
 // MARK: - App Group settings
 
 /// Minimal App Group settings needed by the Live Activity UI.
@@ -157,6 +240,10 @@ enum LAAppGroupSettings {
         static let smallWidgetSlot = "la.smallWidgetSlot"
         static let displayName = "la.displayName"
         static let showDisplayName = "la.showDisplayName"
+        static let style = "la.style"
+        static let slimLockScreenSlots = "la.slim.lockScreenSlots"
+        static let slimDynamicIslandSlots = "la.slim.dynamicIslandSlots"
+        static let slimClock24h = "la.slim.clock24h"
     }
 
     private static var defaults: UserDefaults? {
@@ -231,5 +318,62 @@ enum LAAppGroupSettings {
 
     static func showDisplayName() -> Bool {
         defaults?.bool(forKey: Keys.showDisplayName) ?? false
+    }
+
+    // MARK: - Style
+
+    static func setStyle(_ style: LiveActivityStyle) {
+        defaults?.set(style.rawValue, forKey: Keys.style)
+    }
+
+    static func style() -> LiveActivityStyle {
+        guard let raw = defaults?.string(forKey: Keys.style) else { return .standard }
+        return LiveActivityStyle(rawValue: raw) ?? .standard
+    }
+
+    // MARK: - Slim slots
+
+    static func setSlimLockScreenSlots(_ slots: [SlimSlotOption]) {
+        setSlimSlots(slots, count: SlimSlotDefaults.lockScreen.count, key: Keys.slimLockScreenSlots)
+    }
+
+    /// Next to the arrow, top right, bottom right first, bottom right second.
+    static func slimLockScreenSlots() -> [SlimSlotOption] {
+        slimSlots(key: Keys.slimLockScreenSlots, fallback: SlimSlotDefaults.lockScreen)
+    }
+
+    static func setSlimDynamicIslandSlots(_ slots: [SlimSlotOption]) {
+        setSlimSlots(slots, count: SlimSlotDefaults.dynamicIsland.count, key: Keys.slimDynamicIslandSlots)
+    }
+
+    /// After the BG on the left, right first, right second.
+    static func slimDynamicIslandSlots() -> [SlimSlotOption] {
+        slimSlots(key: Keys.slimDynamicIslandSlots, fallback: SlimSlotDefaults.dynamicIsland)
+    }
+
+    private static func setSlimSlots(_ slots: [SlimSlotOption], count: Int, key: String) {
+        var raw = slots.prefix(count).map(\.rawValue)
+        while raw.count < count {
+            raw.append(SlimSlotOption.empty.rawValue)
+        }
+        defaults?.set(raw, forKey: key)
+    }
+
+    private static func slimSlots(key: String, fallback: [SlimSlotOption]) -> [SlimSlotOption] {
+        guard let raw = defaults?.stringArray(forKey: key), raw.count == fallback.count else {
+            return fallback
+        }
+        return raw.map { SlimSlotOption(rawValue: $0) ?? .empty }
+    }
+
+    // MARK: - Slim clock format
+
+    static func setSlimClock24h(_ value: Bool) {
+        defaults?.set(value, forKey: Keys.slimClock24h)
+    }
+
+    /// True shows "Time of last reading" as 14:49, false as 2:49 PM.
+    static func slimClock24h() -> Bool {
+        defaults?.bool(forKey: Keys.slimClock24h) ?? false
     }
 }

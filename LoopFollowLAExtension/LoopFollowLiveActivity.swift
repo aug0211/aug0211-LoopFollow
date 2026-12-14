@@ -7,7 +7,8 @@ import WidgetKit
 
 /// Builds the shared Dynamic Island content used by the Live Activity widget.
 private func makeDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttributes>) -> DynamicIsland {
-    DynamicIsland {
+    let slim = LAAppGroupSettings.style() == .slim
+    return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
             Link(destination: URL(string: "\(AppGroupID.urlScheme)://la-tap")!) {
                 DynamicIslandLeadingView(snapshot: context.state.snapshot)
@@ -30,16 +31,27 @@ private func makeDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityA
             .id(context.state.seq)
         }
     } compactLeading: {
-        DynamicIslandCompactLeadingView(snapshot: context.state.snapshot)
-            .id(context.state.seq)
+        if slim {
+            SlimCompactLeadingView(snapshot: context.state.snapshot)
+                .id(context.state.seq)
+        } else {
+            DynamicIslandCompactLeadingView(snapshot: context.state.snapshot)
+                .id(context.state.seq)
+        }
     } compactTrailing: {
-        DynamicIslandCompactTrailingView(snapshot: context.state.snapshot)
-            .id(context.state.seq)
+        if slim {
+            SlimCompactTrailingView(snapshot: context.state.snapshot)
+                .id(context.state.seq)
+        } else {
+            DynamicIslandCompactTrailingView(snapshot: context.state.snapshot)
+                .id(context.state.seq)
+        }
     } minimal: {
         DynamicIslandMinimalView(snapshot: context.state.snapshot)
             .id(context.state.seq)
     }
-    .keylineTint(LAColors.keyline(for: context.state.snapshot).opacity(0.75))
+    // Slim keeps the system's neutral keyline, as Sweet Dreams does.
+    .keylineTint(slim ? nil : LAColors.keyline(for: context.state.snapshot).opacity(0.75))
 }
 
 // MARK: - Live Activity widget
@@ -87,6 +99,10 @@ private struct LockScreenFamilyAdaptiveView: View {
             SmallFamilyView(snapshot: state.snapshot)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
                 .activityBackgroundTint(Color.black.opacity(0.25))
+        } else if LAAppGroupSettings.style() == .slim {
+            SlimLockScreenView(state: state)
+                .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: false).padding(.bottom, 2) } }
+                .activityBackgroundTint(SlimMetrics.backgroundTint)
         } else {
             LockScreenLiveActivityView(state: state)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: false).padding(.bottom, 4) } }
@@ -268,44 +284,283 @@ private struct LockScreenLiveActivityView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.white.opacity(0.20), lineWidth: 1)
         )
-        .overlay(
-            Group {
-                if state.snapshot.isNotLooping {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color(uiColor: UIColor.systemRed).opacity(0.85))
+        .overlay(NotLoopingCardOverlay(snapshot: state.snapshot))
+        .overlay(RenewalCardOverlay(show: state.snapshot.showRenewalOverlay))
+    }
+}
 
-                        VStack(spacing: 4) {
-                            Text("Not Looping")
-                                .font(.system(size: 20, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                                .tracking(1.5)
+/// Red card-sized overlay while Loop has not reported in 15+ minutes.
+/// Shared by the Standard and Slim lock screen cards.
+private struct NotLoopingCardOverlay: View {
+    let snapshot: GlucoseSnapshot
 
-                            if let sensorState = state.snapshot.cgmSensorState {
-                                Text("CGM: \(sensorState)")
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.8)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                    }
-                }
-            }
-        )
-        .overlay(
+    var body: some View {
+        if snapshot.isNotLooping {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.gray.opacity(0.9))
+                    .fill(Color(uiColor: UIColor.systemRed).opacity(0.85))
 
-                Text("Tap to update")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
+                VStack(spacing: 4) {
+                    Text("Not Looping")
+                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .tracking(1.5)
+
+                    if let sensorState = snapshot.cgmSensorState {
+                        Text("CGM: \(sensorState)")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 12)
             }
-            .opacity(state.snapshot.showRenewalOverlay ? 1 : 0)
-        )
+        }
+    }
+}
+
+/// Gray card-sized "Tap to update" overlay shown before the renewal deadline.
+/// Shared by the Standard and Slim lock screen cards.
+private struct RenewalCardOverlay: View {
+    let show: Bool
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.gray.opacity(0.9))
+
+            Text("Tap to update")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .opacity(show ? 1 : 0)
+    }
+}
+
+// MARK: - Slim lock screen view
+
+/// Measurements of the Sweet Dreams card this layout reproduces, taken from
+/// iPhone screenshots at 3 px per point.
+private enum SlimMetrics {
+    static let horizontalPadding: CGFloat = 16
+    static let verticalPadding: CGFloat = 12
+    /// Gap between BG, arrow and the small value.
+    static let leftSpacing: CGFloat = 8
+
+    static let glucoseFont = Font.system(size: 34, weight: .bold)
+    static let smallValueFont = Font.system(size: 20, weight: .semibold)
+    static let topRightFont = Font.system(size: 17, weight: .regular)
+    static let detailFont = Font.system(size: 13, weight: .semibold)
+    static let detailOpacity: Double = 0.85
+    static let detailSeparator = " · "
+
+    /// Compact Dynamic Island text.
+    static let islandFont = Font.system(size: 14.5, weight: .medium)
+
+    /// Dark, see-through card.
+    static let backgroundTint = Color.black.opacity(0.2)
+}
+
+/// One-row card: BG, arrow and a small value on the left; a time and a
+/// detail line on the right. Which data fills each slot is set in Settings.
+private struct SlimLockScreenView: View {
+    let state: GlucoseLiveActivityAttributes.ContentState
+
+    var body: some View {
+        let s = state.snapshot
+        let slots = LAAppGroupSettings.slimLockScreenSlots()
+        let clock24h = LAAppGroupSettings.slimClock24h()
+
+        HStack(alignment: .center, spacing: 0) {
+            HStack(alignment: .center, spacing: SlimMetrics.leftSpacing) {
+                Text(LAFormat.glucose(s))
+                    .font(SlimMetrics.glucoseFont)
+                    .layoutPriority(2)
+
+                Text(LAFormat.trendArrow(s))
+                    .font(SlimMetrics.glucoseFont)
+                    .layoutPriority(2)
+
+                if !slots[0].isEmpty {
+                    (Text("(") + slimText(slots[0], s, unitSpacing: " ", clock24h: clock24h) + Text(")"))
+                        .font(SlimMetrics.smallValueFont)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .layoutPriority(1)
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 0) {
+                if !slots[1].isEmpty {
+                    slimText(slots[1], s, unitSpacing: " ", clock24h: clock24h)
+                        .font(SlimMetrics.topRightFont)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.trailing)
+                }
+                if let detail = slimJoined([slots[2], slots[3]], s,
+                                           separator: SlimMetrics.detailSeparator,
+                                           unitSpacing: " ", clock24h: clock24h)
+                {
+                    detail
+                        .font(SlimMetrics.detailFont)
+                        .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, SlimMetrics.horizontalPadding)
+        .padding(.vertical, SlimMetrics.verticalPadding)
+        .overlay(NotLoopingCardOverlay(snapshot: s))
+        .overlay(RenewalCardOverlay(show: s.showRenewalOverlay))
+    }
+}
+
+// MARK: - Slim Dynamic Island (compact)
+
+/// "87 (-4)": BG and the chosen value in parentheses.
+private struct SlimCompactLeadingView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        if snapshot.isNotLooping {
+            Text("⚠️")
+                .font(.system(size: 14))
+        } else {
+            slimCompactLeadingText(snapshot)
+                .font(SlimMetrics.islandFont)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// "72g 2.4U": the two chosen values, units attached.
+private struct SlimCompactTrailingView: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        if snapshot.isNotLooping {
+            Text("Not Looping")
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        } else {
+            let slots = LAAppGroupSettings.slimDynamicIslandSlots()
+            if let text = slimJoined([slots[1], slots[2]], snapshot, separator: " ", unitSpacing: "",
+                                     clock24h: LAAppGroupSettings.slimClock24h())
+            {
+                text
+                    .font(SlimMetrics.islandFont)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+private func slimCompactLeadingText(_ s: GlucoseSnapshot) -> Text {
+    let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
+    let glucose = Text(LAFormat.glucose(s))
+    guard !slot.isEmpty else { return glucose }
+    return glucose + Text(" (")
+        + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h())
+        + Text(")")
+}
+
+// MARK: - Slim formatting
+
+/// Text for one Slim slot. Reading-time slots tick on their own between updates.
+/// - Parameter unitSpacing: " " on the lock screen ("2.7 U"), "" in the Dynamic Island ("2.4U").
+private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool) -> Text {
+    switch slot {
+    case let .metric(option):
+        Text(SlimFormat.metric(option, s, unitSpacing: unitSpacing))
+    case .timeSinceReading:
+        Text(s.updatedAt, style: .timer)
+    case .timeUntilNextReading:
+        Text(timerInterval: s.updatedAt ... s.updatedAt.addingTimeInterval(SlimFormat.readingInterval),
+             countsDown: true)
+    case .readingTime:
+        Text(SlimFormat.clock(s.updatedAt, clock24h: clock24h))
+    }
+}
+
+/// Non-empty slots joined by the separator, or nil when every slot is empty.
+private func slimJoined(_ slots: [SlimSlotOption], _ s: GlucoseSnapshot, separator: String,
+                        unitSpacing: String, clock24h: Bool) -> Text?
+{
+    let parts = slots.filter { !$0.isEmpty }.map { slimText($0, s, unitSpacing: unitSpacing, clock24h: clock24h) }
+    guard let first = parts.first else { return nil }
+    return parts.dropFirst().reduce(first) { $0 + Text(separator) + $1 }
+}
+
+private enum SlimFormat {
+    /// CGM readings arrive every 5 minutes; "Time until next reading" counts down
+    /// from the last reading plus this and holds at 0:00 if the next one is late.
+    static let readingInterval: TimeInterval = 300
+
+    /// A metric with its unit. Values without a unit, and missing values, use the
+    /// same text as the Standard grid.
+    static func metric(_ option: LiveActivitySlotOption, _ s: GlucoseSnapshot, unitSpacing: String) -> String {
+        func unit(_ value: String, _ unit: String) -> String {
+            value + unitSpacing + unit
+        }
+        switch option {
+        case .iob:
+            guard s.iob != nil else { return LAFormat.iob(s) }
+            return unit(LAFormat.iob(s), "U")
+        case .cob:
+            guard s.cob != nil else { return LAFormat.cob(s) }
+            return unit(LAFormat.cob(s), "g")
+        case .recBolus:
+            guard let v = s.recBolus else { return LAFormat.recBolus(s) }
+            return unit(String(format: "%.2f", v), "U")
+        case .tdd:
+            guard let v = s.tdd else { return LAFormat.tdd(s) }
+            return unit(String(format: "%.1f", v), "U")
+        case .pump:
+            guard let v = s.pumpReservoirU else { return unit("50+", "U") }
+            return unit("\(Int(round(v)))", "U")
+        case .carbRatio:
+            guard let v = s.carbRatio, v > 0 else { return LAFormat.carbRatio(s) }
+            return unit(String(format: "%.0f", v), "g")
+        case .carbsToday:
+            guard let v = s.carbsToday else { return LAFormat.carbsToday(s) }
+            return unit("\(Int(round(v)))", "g")
+        default:
+            return slotFormattedValue(option: option, snapshot: s)
+        }
+    }
+
+    private static let clock12Formatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = .current
+        df.timeZone = .current
+        df.dateFormat = "h:mm a"
+        return df
+    }()
+
+    private static let clock24Formatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = .current
+        df.timeZone = .current
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    /// "2:49 PM" or "14:49".
+    static func clock(_ date: Date, clock24h: Bool) -> String {
+        (clock24h ? clock24Formatter : clock12Formatter).string(from: date)
     }
 }
 
