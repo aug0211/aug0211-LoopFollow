@@ -230,7 +230,7 @@ class AlarmManager {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 
-    func sendNotification(title: String, body: String? = nil, actionTitle: String? = nil, critical: Bool = false) {
+    func sendNotification(title: String, body: String? = nil, actionTitle: String? = nil) {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
 
         let content = UNMutableNotificationContent()
@@ -243,7 +243,6 @@ class AlarmManager {
         }
         content.categoryIdentifier = "category"
         content.sound = .default
-        if critical { CriticalAlarms.makeCritical(content) }
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)

@@ -42,7 +42,7 @@ struct CriticalAlertRow: View {
     private var note: String? {
         switch permission {
         case .enabled:
-            "Comes through Do Not Disturb, Focus and the silent switch, with the iOS critical alert sound. The alarm's tone plays as before."
+            "Comes through Do Not Disturb, Focus and the silent switch. Plays the iOS critical alert sound instead of the alarm's tone, every \(Int(CriticalAlarmRinger.repeatInterval)) s plus the repeat delay while it repeats."
         case .disabled:
             "Critical alerts are off for LoopFollow. Turn on Critical Alerts in Settings > Notifications > LoopFollow."
         case .notSupported:

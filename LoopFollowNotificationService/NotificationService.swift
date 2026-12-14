@@ -94,9 +94,11 @@ final class NotificationService: UNNotificationServiceExtension {
         let symbol = userInfo["lfhubIcon"] as? String ?? "moon.zzz"
         let ringOnce = (userInfo["lfhubRingOnce"] as? Int) == 1
         let started = Date()
+        // An alarm set to Critical Alert sounds only as a critical alert, without a system alarm.
+        let critical = CriticalAlarms.isCritical(alarmID)
         Task {
             async let receiptSent: Void = Self.sendReceipt(receipt, alarmID: alarmID)
-            if ringsSystemAlarm {
+            if ringsSystemAlarm, !critical {
                 let (ringing, firesAt) = await Self.ring(alarmID: alarmID, title: content.title, sound: sound,
                                                          symbol: symbol, acknowledge: acknowledge)
                 if ringing {
@@ -108,8 +110,7 @@ final class NotificationService: UNNotificationServiceExtension {
                     await Self.stopAfterOnePlay(alarmID: alarmID, firesAt: firesAt, sound: sound, started: started)
                 }
             }
-            // An alarm set to Critical Alert also arrives as one, system alarm or not.
-            if CriticalAlarms.isCritical(alarmID) { CriticalAlarms.makeCritical(content) }
+            if critical { CriticalAlarms.makeCritical(content) }
             await receiptSent
             self.deliver(content)
         }

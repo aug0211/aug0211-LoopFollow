@@ -269,7 +269,15 @@ struct Alarm: Identifiable, Codable, Equatable {
             }
         }()
 
-        AlarmManager.shared.sendNotification(title: titleOverride ?? type.rawValue, body: notificationBody, actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze", critical: CriticalAlarms.isCritical(id))
+        // Fork: an alarm set to Critical Alert sounds only as iOS critical alerts.
+        if playSound, CriticalAlarms.isCritical(id) {
+            CriticalAlarmRinger.ring(alarmID: id, title: titleOverride ?? type.rawValue, body: notificationBody,
+                                     actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze",
+                                     repeating: shouldRepeat, delay: soundDelay)
+            return
+        }
+
+        AlarmManager.shared.sendNotification(title: titleOverride ?? type.rawValue, body: notificationBody, actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze")
 
         if playSound {
             AlarmSound.setSoundFile(soundFile)
