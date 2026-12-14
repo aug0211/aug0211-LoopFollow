@@ -19,9 +19,8 @@
         @State private var slimDynamicIslandSlots: [SlimSlotOption] = LAAppGroupSettings.slimDynamicIslandSlots()
         @State private var slimClock24h: Bool = LAAppGroupSettings.slimClock24h()
         @State private var lockScreenGraph: Bool = LAAppGroupSettings.lockScreenGraph()
-        @State private var islandGraphStyle: IslandGraphStyle = LAAppGroupSettings.islandGraphStyle()
+        @State private var islandGraph: Bool = LAAppGroupSettings.islandGraph()
         @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
-        @State private var slimIslandLabel: String = LAAppGroupSettings.slimIslandLabel()
 
         private let slimLockScreenLabels = ["Next to arrow", "Top right", "Bottom right, first", "Bottom right, second"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
@@ -75,23 +74,10 @@
 
             Section(
                 header: Text("Expanded Dynamic Island"),
-                footer: Text("Long-press the island to see it. LoopFollow draws the watch complication's graph over the last 3 hours. Sweet Dreams draws a blue line over the last 25 minutes."
-                    + (style == .slim ? " Clear the bar label to hide it." : ""))
+                footer: Text("Long-press the island to see it. Graph is the watch complication's, over the last 3 hours."
+                    + (style == .slim ? " The bottom bar shows the profile name, or the override in purple while one is on." : ""))
             ) {
-                Picker("Graph", selection: setting($islandGraphStyle, LAAppGroupSettings.setIslandGraphStyle, "island graph changed")) {
-                    ForEach(IslandGraphStyle.allCases, id: \.self) { option in
-                        Text(option.displayName).tag(option)
-                    }
-                }
-                if style == .slim {
-                    HStack {
-                        Text("Bar label")
-                        Spacer()
-                        TextField(LAAppGroupSettings.defaultSlimIslandLabel,
-                                  text: setting($slimIslandLabel, LAAppGroupSettings.setSlimIslandLabel, "slim label changed"))
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
+                Toggle("Graph", isOn: setting($islandGraph, LAAppGroupSettings.setIslandGraph, "island graph changed"))
             }
 
             if style == .slim {

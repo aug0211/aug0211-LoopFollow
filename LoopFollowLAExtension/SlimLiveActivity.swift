@@ -6,7 +6,6 @@
 // upstream changes there merge cleanly.
 
 import ActivityKit
-import Charts
 import SwiftUI
 import WidgetKit
 
@@ -140,8 +139,14 @@ private enum SlimMetrics {
     static let detailFont = Font.system(size: 13, weight: .semibold)
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
-    /// Gap above the override and temp target row.
-    static let adjustmentsSpacing: CGFloat = 4
+    /// Gap above the override and temp target strip.
+    static let adjustmentsSpacing: CGFloat = 6
+    /// The strip: purple while an override is on, as the main screen's
+    /// override band, otherwise the island bar's gray.
+    static let overrideFill = Color.purple.opacity(0.6)
+    static let stripCornerRadius: CGFloat = 4
+    static let stripHorizontalPadding: CGFloat = 8
+    static let stripVerticalPadding: CGFloat = 3
 
     /// Compact and minimal Dynamic Island text.
     static let islandFont = Font.system(size: 14.5, weight: .medium)
@@ -173,20 +178,14 @@ private enum SlimMetrics {
     static let barHorizontalPadding: CGFloat = 16
     static let barVerticalPadding: CGFloat = 6
 
-    /// Sweet Dreams chart: last 25 minutes, labels and lines in gray.
-    static let chartWindow: TimeInterval = 25 * 60
-    static let chartLineColor = Color.blue
-    /// Axis labels on every graph, lock screen and island alike.
-    static let graphLabelFont = Font.system(size: 11, weight: .medium)
-    static let graphLabelColor = Color.white.opacity(0.7)
-    /// Least room between two y labels, so they never overlap.
-    static let graphLabelSpacing: CGFloat = 14
-    static let chartGridColor = Color.white.opacity(0.18)
+    /// Least room between two of the graph's dotted guides.
+    static let graphGuideSpacing: CGFloat = 14
 }
 
 /// One-row card: BG, arrow and a small value on the left; a time and a
 /// detail line on the right. Which data fills each slot is set in Settings.
-/// An active override or temp target adds a row underneath, as on the Standard card.
+/// An active override or temp target adds a left-aligned strip underneath,
+/// purple while an override is on.
 struct SlimLockScreenView: View {
     let state: GlucoseLiveActivityAttributes.ContentState
 
@@ -205,7 +204,7 @@ struct SlimLockScreenView: View {
                         .font(SlimMetrics.glucoseFont)
                         .layoutPriority(2)
 
-                    slimSlotsView([slots[0]], s, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
+                    SlimSlots([slots[0]], s, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
                         .font(SlimMetrics.smallValueFont)
                 }
                 .foregroundStyle(.white)
@@ -222,11 +221,11 @@ struct SlimLockScreenView: View {
                 }
 
                 VStack(alignment: .trailing, spacing: 0) {
-                    slimSlotsView([slots[1]], s, unitSpacing: " ", alignment: .trailing)
+                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
                         .font(SlimMetrics.topRightFont)
                         .foregroundStyle(.white)
-                    slimSlotsView([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator,
-                                  unitSpacing: " ", alignment: .trailing)
+                    SlimSlots([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator,
+                              unitSpacing: " ", alignment: .trailing)
                         .font(SlimMetrics.detailFont)
                         .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                 }
@@ -234,11 +233,18 @@ struct SlimLockScreenView: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
 
-            if SlimAdjustments(snapshot: s).isActive {
+            let adjustments = SlimAdjustments(snapshot: s)
+            if adjustments.isActive {
                 SlimAdjustmentsView(snapshot: s)
                     .font(SlimMetrics.detailFont)
-                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, SlimMetrics.stripHorizontalPadding)
+                    .padding(.vertical, SlimMetrics.stripVerticalPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
+                            .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
+                    )
             }
         }
         .frame(maxWidth: .infinity)
@@ -251,8 +257,7 @@ struct SlimLockScreenView: View {
 
 // MARK: - Override and temp target
 
-/// Active override and temp target, the way the Standard card shows them:
-/// "⏱ Exercise 0:45 · TT 110 0:30".
+/// Active override and temp target: "Exercise 0:45 · TT 110 0:30".
 private struct SlimAdjustments {
     let snapshot: GlucoseSnapshot
 
@@ -287,23 +292,28 @@ private struct SlimAdjustments {
     }
 }
 
-/// One line; the override name truncates first. Nothing when neither is active.
+/// One line; the name truncates first. Nothing when there is nothing to show.
 private struct SlimAdjustmentsView: View {
     let snapshot: GlucoseSnapshot
+    /// Shown in the override's place while none is on, such as the profile name.
+    var fallbackName: String?
+
+    @Environment(\.isLuminanceReduced) private var reduced
 
     var body: some View {
         let a = SlimAdjustments(snapshot: snapshot)
-        if a.isActive {
+        let name = a.overrideName ?? fallbackName
+        if name != nil || a.tempTargetText != nil {
             HStack(spacing: 5) {
-                Text("⏱")
-                    .fixedSize()
-                if let name = a.overrideName {
+                if let name {
                     Text(name)
-                    if let end = a.overrideEnd, end.timeIntervalSinceNow <= SlimAdjustments.countdownMaxRemaining {
+                    if a.overrideName != nil, let end = a.overrideEnd,
+                       end.timeIntervalSinceNow <= SlimAdjustments.countdownMaxRemaining
+                    {
                         countdown(to: end)
                     }
                 }
-                if a.overrideName != nil, a.tempTargetText != nil {
+                if name != nil, a.tempTargetText != nil {
                     Text("·")
                         .foregroundStyle(.white.opacity(0.5))
                         .fixedSize()
@@ -321,10 +331,14 @@ private struct SlimAdjustmentsView: View {
     }
 
     private func countdown(to end: Date) -> some View {
-        SizedByTemplate(text: Text(timerInterval: Date() ... end, countsDown: true),
-                        template: Text(end.timeIntervalSinceNow >= 3600 ? "0:00:00" : "00:00"),
-                        alignment: .leading)
-            .fixedSize()
+        let hours = end.timeIntervalSinceNow >= 3600
+        return SizedByTemplate(
+            text: reduced ? SlimFormat.minutes(.dateRange(endingAt: end))
+                : Text(timerInterval: Date() ... end, countsDown: true),
+            template: Text(SlimFormat.template(hours: hours, reduced: reduced)),
+            alignment: .leading
+        )
+        .fixedSize()
     }
 }
 
@@ -333,6 +347,8 @@ private struct SlimAdjustmentsView: View {
 /// "87 (-4)": BG and the chosen value in parentheses.
 private struct SlimCompactLeadingView: View {
     let snapshot: GlucoseSnapshot
+
+    @Environment(\.isLuminanceReduced) private var reduced
 
     var body: some View {
         if snapshot.isNotLooping {
@@ -351,11 +367,12 @@ private struct SlimCompactLeadingView: View {
 
     @ViewBuilder
     private func text(arrow: Bool) -> some View {
-        let text = slimCompactLeadingText(snapshot, arrow: arrow)
+        let text = slimCompactLeadingText(snapshot, arrow: arrow, reduced: reduced)
         Group {
             if LAAppGroupSettings.slimDynamicIslandSlots()[0].ticks {
                 // Sized by a stand-in so ViewThatFits measures the real width.
-                SizedByTemplate(text: text, template: slimCompactLeadingText(snapshot, arrow: arrow, template: true),
+                SizedByTemplate(text: text,
+                                template: slimCompactLeadingText(snapshot, arrow: arrow, reduced: reduced, template: true),
                                 alignment: .leading)
             } else {
                 text
@@ -379,7 +396,7 @@ private struct SlimCompactTrailingView: View {
                 .lineLimit(1)
         } else {
             let slots = LAAppGroupSettings.slimDynamicIslandSlots()
-            slimSlotsView([slots[1], slots[2]], snapshot, unitSpacing: "", alignment: .trailing)
+            SlimSlots([slots[1], slots[2]], snapshot, unitSpacing: "", alignment: .trailing)
                 .font(SlimMetrics.islandFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -387,7 +404,7 @@ private struct SlimCompactTrailingView: View {
     }
 }
 
-private func slimCompactLeadingText(_ s: GlucoseSnapshot, arrow: Bool, template: Bool = false) -> Text {
+private func slimCompactLeadingText(_ s: GlucoseSnapshot, arrow: Bool, reduced: Bool, template: Bool = false) -> Text {
     let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
     var glucose = Text(LAFormat.glucose(s))
     if arrow {
@@ -395,7 +412,8 @@ private func slimCompactLeadingText(_ s: GlucoseSnapshot, arrow: Bool, template:
     }
     guard !slot.isEmpty else { return glucose }
     return glucose + Text(" (")
-        + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h(), template: template)
+        + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h(), reduced: reduced,
+                   template: template)
         + Text(")")
 }
 
@@ -437,7 +455,7 @@ private struct SlimExpandedLeadingView: View {
                 Text(LAFormat.trendArrow(snapshot))
             }
             if !snapshot.isNotLooping {
-                slimSlotsView([slot], snapshot, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
+                SlimSlots([slot], snapshot, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
             }
         }
         .font(SlimMetrics.expandedFont)
@@ -456,7 +474,7 @@ private struct SlimExpandedTrailingView: View {
         let slot = snapshot.isNotLooping ? SlimSlotOption.empty : LAAppGroupSettings.slimLockScreenSlots()[1]
 
         HStack(alignment: .center, spacing: SlimMetrics.expandedIconSpacing) {
-            slimSlotsView([slot], snapshot, unitSpacing: " ", alignment: .trailing)
+            SlimSlots([slot], snapshot, unitSpacing: " ", alignment: .trailing)
                 .foregroundStyle(.white)
             if slot.ticks {
                 Image(systemName: "timer")
@@ -470,36 +488,38 @@ private struct SlimExpandedTrailingView: View {
     }
 }
 
-/// Graph above a rounded bar: "On board ... 2.4 U · 80 g". An active override
-/// or temp target takes the label's place: "⏱ Exercise 0:45 ... 2.4 U · 80 g".
+/// Graph above a rounded bar: "Default ... 2.4 U · 80 g", the profile name on
+/// the left. An active override takes its place and turns the bar purple:
+/// "Exercise 0:45 ... 2.4 U · 80 g". A temp target follows either.
 private struct SlimExpandedBottomView: View {
     let snapshot: GlucoseSnapshot
 
     var body: some View {
         let lockSlots = LAAppGroupSettings.slimLockScreenSlots()
-        let slots: [SlimSlotOption] = snapshot.isNotLooping ? [] : [lockSlots[2], lockSlots[3]]
-        let label = LAAppGroupSettings.slimIslandLabel()
-        let adjustments = !snapshot.isNotLooping && SlimAdjustments(snapshot: snapshot).isActive
-        let hasValues = snapshot.isNotLooping || slots.contains { !$0.isEmpty }
+        let looping = !snapshot.isNotLooping
+        let slots: [SlimSlotOption] = looping ? [lockSlots[2], lockSlots[3]] : []
+        let adjustments = SlimAdjustments(snapshot: snapshot)
+        let profile = snapshot.profileName.flatMap { $0.isEmpty ? nil : $0 }
+        let hasLeft = looping && (adjustments.isActive || profile != nil)
+        let hasValues = !looping || slots.contains { !$0.isEmpty }
+        let overrideOn = looping && adjustments.overrideName != nil
 
         VStack(spacing: SlimMetrics.expandedGraphToBar) {
             ExpandedIslandGraph(snapshot: snapshot, height: SlimMetrics.expandedGraphHeight,
                                 trailingInset: SlimMetrics.expandedBottomInset)
 
-            if adjustments || !label.isEmpty || hasValues {
+            if hasLeft || hasValues {
                 HStack(spacing: 8) {
-                    if adjustments {
-                        SlimAdjustmentsView(snapshot: snapshot)
-                    } else if !label.isEmpty, !snapshot.isNotLooping {
-                        Text(label)
+                    if hasLeft {
+                        SlimAdjustmentsView(snapshot: snapshot, fallbackName: profile)
                     }
                     Spacer(minLength: 0)
-                    if snapshot.isNotLooping {
-                        Text("Loop has not reported in 15+ minutes")
-                    } else {
-                        slimSlotsView(slots, snapshot, separator: SlimMetrics.detailSeparator,
-                                      unitSpacing: " ", alignment: .trailing)
+                    if looping {
+                        SlimSlots(slots, snapshot, separator: SlimMetrics.detailSeparator,
+                                  unitSpacing: " ", alignment: .trailing)
                             .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text("Loop has not reported in 15+ minutes")
                     }
                 }
                 .font(SlimMetrics.barFont)
@@ -507,7 +527,7 @@ private struct SlimExpandedBottomView: View {
                 .lineLimit(1)
                 .padding(.horizontal, SlimMetrics.barHorizontalPadding)
                 .padding(.vertical, SlimMetrics.barVerticalPadding)
-                .background(Capsule().fill(SlimMetrics.barFill))
+                .background(Capsule().fill(overrideOn ? SlimMetrics.overrideFill : SlimMetrics.barFill))
                 .padding(.horizontal, SlimMetrics.expandedBottomInset)
             }
         }
@@ -534,22 +554,15 @@ struct StandardGraphRow: View {
 
 // MARK: - Expanded island graph
 
-/// The expanded island's graph in the style picked in Settings; nothing when Off.
+/// The expanded island's sparkline; nothing when its Graph setting is off.
 private struct ExpandedIslandGraph: View {
     let snapshot: GlucoseSnapshot
     let height: CGFloat
     var trailingInset: CGFloat = 0
 
     var body: some View {
-        switch LAAppGroupSettings.islandGraphStyle() {
-        case .off:
-            EmptyView()
-        case .loopFollow:
+        if LAAppGroupSettings.islandGraph() {
             LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
-                .frame(height: height)
-                .padding(.trailing, trailingInset)
-        case .sweetDreams:
-            SweetDreamsChart(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
                 .frame(height: height)
                 .padding(.trailing, trailingInset)
         }
@@ -564,7 +577,7 @@ struct StandardIslandGraphRow: View {
     private static let height: CGFloat = 36
 
     var body: some View {
-        if LAAppGroupSettings.islandGraphStyle() != .off {
+        if LAAppGroupSettings.islandGraph() {
             ExpandedIslandGraph(snapshot: snapshot, height: Self.height)
                 .padding(.bottom, 4)
         }
@@ -594,16 +607,13 @@ private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double 
 
 /// The Apple Watch rectangular complication's sparkline: up to 3 hours,
 /// Catmull-Rom segments colored by BG over a fading gradient fill, the line
-/// thickening and brightening toward now, dotted guides with labels on the
-/// right. The phone has room the watch lacks, so the line spans the full
-/// width and only its first few points fade in.
+/// thickening and brightening toward now, over dotted guides. No labels:
+/// the line spans the full width and only its first few points fade in.
 private struct LoopFollowSparkline: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
 
     private static let window: TimeInterval = 3 * 3600
-    /// Labels sit right-aligned in the last 28 pt; the line stops there.
-    private static let rightInset: CGFloat = 28
     private static let topInset: CGFloat = 6
     private static let bottomInset: CGFloat = 4
 
@@ -619,26 +629,22 @@ private struct LoopFollowSparkline: View {
         return (graphValue((values.min() ?? 40) - pad, unit), graphValue((values.max() ?? 300) + pad, unit))
     }
 
-    /// Round values inside the range, spaced so their labels never overlap:
-    /// the smallest step that leaves at least `graphLabelSpacing` between them.
-    private func ticks(height: CGFloat) -> [Double] {
+    /// Round values inside the range for the dotted guides: the smallest step
+    /// that leaves at least `graphGuideSpacing` between them.
+    private func guides(height: CGFloat) -> [Double] {
         let r = range
         guard r.max > r.min, height > 0 else { return [] }
-        let maxCount = max(1, Int(height / SlimMetrics.graphLabelSpacing) + 1)
+        let maxCount = max(1, Int(height / SlimMetrics.graphGuideSpacing) + 1)
         let steps: [Double] = unit == .mmol ? [0.5, 1, 2, 5, 10] : [5, 10, 20, 25, 50, 100]
         for step in steps {
             let first = (r.min / step).rounded(.up) * step
             let values = Array(stride(from: first, through: r.max, by: step))
             let spacing = height * CGFloat(step / (r.max - r.min))
-            if values.count <= maxCount, spacing >= SlimMetrics.graphLabelSpacing {
+            if values.count <= maxCount, spacing >= SlimMetrics.graphGuideSpacing {
                 return values
-        }
+            }
         }
         return [((r.min + r.max) / 2).rounded()]
-    }
-
-    private func tickLabel(_ v: Double) -> String {
-        unit == .mmol && v.rounded() != v ? String(format: "%.1f", v) : String(format: "%.0f", v)
     }
 
     var body: some View {
@@ -646,7 +652,6 @@ private struct LoopFollowSparkline: View {
             let w = geo.size.width
             let h = geo.size.height
             let chartH = h - Self.topInset - Self.bottomInset
-            let sparkW = w - Self.rightInset
             let pts = points
             let r = range
             let end = pts.last?.date ?? 0
@@ -654,12 +659,12 @@ private struct LoopFollowSparkline: View {
             let start = pts.first?.date ?? end - Self.window
 
             let screen: [CGPoint] = pts.map { p in
-                CGPoint(x: Self.x(p.date, start: start, end: end, width: sparkW),
+                CGPoint(x: Self.x(p.date, start: start, end: end, width: w),
                         y: Self.topInset + Self.y(graphValue(p.mgdl, unit), min: r.min, max: r.max, height: chartH))
             }
 
             ZStack {
-                ForEach(ticks(height: chartH), id: \.self) { value in
+                ForEach(guides(height: chartH), id: \.self) { value in
                     let y = Self.topInset + Self.y(value, min: r.min, max: r.max, height: chartH)
 
                     Path { path in
@@ -668,13 +673,6 @@ private struct LoopFollowSparkline: View {
                     }
                     .stroke(style: StrokeStyle(lineWidth: 0.3, dash: [1, 3]))
                     .foregroundColor(.secondary.opacity(0.15))
-
-                    Text(tickLabel(value))
-                        .font(SlimMetrics.graphLabelFont)
-                        .foregroundColor(SlimMetrics.graphLabelColor)
-                        .lineLimit(1)
-                        .frame(width: Self.rightInset, alignment: .trailing)
-                        .position(x: w - Self.rightInset / 2, y: y)
                 }
 
                 if screen.count >= 2 {
@@ -753,104 +751,42 @@ private struct LoopFollowSparkline: View {
     }
 }
 
-/// Sweet Dreams' chart: blue line over the last 25 minutes, dashed time marks
-/// every 5 minutes from the first reading's minute, BG labels on the right.
-private struct SweetDreamsChart: View {
-    let readings: [LARecentReadings.Reading]
-    let unit: GlucoseSnapshot.Unit
-
-    private struct Point: Identifiable {
-        let date: Date
-        let value: Double
-        var id: Date { date }
-    }
-
-    private var points: [Point] {
-        guard let newest = readings.last?.date else { return [] }
-        return readings.filter { $0.date >= newest - SlimMetrics.chartWindow - 10 }
-            .map { Point(date: Date(timeIntervalSince1970: $0.date), value: graphValue($0.mgdl, unit)) }
-    }
-
-    /// Whole minutes, 5 apart, after the first reading's minute.
-    private func marks(from start: Date, to end: Date) -> [Date] {
-        let first = (start.timeIntervalSince1970 / 60).rounded(.down) * 60 + 5 * 60
-        return stride(from: first, through: end.timeIntervalSince1970, by: 5 * 60).map { Date(timeIntervalSince1970: $0) }
-    }
-
-    private static let dash = StrokeStyle(lineWidth: 0.5, dash: [2, 2])
-
-    var body: some View {
-        let pts = points
-        if let start = pts.first?.date, let end = pts.last?.date, end > start {
-            let span = end.timeIntervalSince(start)
-            Chart(pts) { p in
-                LineMark(x: .value("Time", p.date), y: .value("BG", p.value))
-                    .foregroundStyle(SlimMetrics.chartLineColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            }
-            .chartXScale(domain: start ... end)
-            .chartYScale(domain: .automatic(includesZero: false))
-            .chartXAxis {
-                AxisMarks(values: marks(from: start, to: end)) { value in
-                    AxisGridLine(stroke: Self.dash)
-                        .foregroundStyle(SlimMetrics.chartGridColor)
-                    AxisTick(length: .label, stroke: Self.dash)
-                        .foregroundStyle(SlimMetrics.chartGridColor)
-                    AxisValueLabel {
-                        // A label too close to the right end would run into the BG labels.
-                        if let date = value.as(Date.self), date.timeIntervalSince(start) / span <= 0.87 {
-                            Text(date, format: .dateTime.hour().minute())
-                                .font(SlimMetrics.graphLabelFont)
-                                .foregroundStyle(SlimMetrics.graphLabelColor)
-                        }
-                    }
-                }
-            }
-            .chartYAxis {
-                // Three at most, so the labels have room in a short graph.
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(SlimMetrics.chartGridColor)
-                    AxisValueLabel()
-                        .font(SlimMetrics.graphLabelFont)
-                        .foregroundStyle(SlimMetrics.graphLabelColor)
-                }
-            }
-        } else {
-            Color.clear
-        }
-    }
-}
-
 // MARK: - Slim formatting
 
 /// Text for one Slim slot. Reading-time slots tick on their own between updates.
 /// - Parameter unitSpacing: " " on the lock screen ("2.7 U"), "" in the Dynamic Island ("2.4U").
+/// - Parameter reduced: the dimmed Always-On screen, where timers read "5m" instead of "4:59".
 /// - Parameter template: true gives ticking slots a fixed stand-in ("00:00") to size them by.
 private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool,
-                      template: Bool = false) -> Text
+                      reduced: Bool, template: Bool = false) -> Text
 {
     switch slot {
     case let .metric(option):
-        Text(SlimFormat.metric(option, s, unitSpacing: unitSpacing))
+        return Text(SlimFormat.metric(option, s, unitSpacing: unitSpacing))
     case .timeSinceReading:
-        template ? Text(SlimFormat.timerTemplate(since: s.updatedAt)) : Text(s.updatedAt, style: .timer)
+        if template {
+            let hours = Date().timeIntervalSince(s.updatedAt) >= 50 * 60
+            return Text(SlimFormat.template(hours: hours, reduced: reduced))
+        }
+        return reduced ? SlimFormat.minutes(.dateRange(startingAt: s.updatedAt)) : Text(s.updatedAt, style: .timer)
     case .timeUntilNextReading:
-        template
-            ? Text("0:00")
-            : Text(timerInterval: s.updatedAt ... s.updatedAt.addingTimeInterval(SlimFormat.readingInterval),
-                   countsDown: true)
+        if template {
+            return Text(reduced ? "0m" : "0:00")
+        }
+        let next = s.updatedAt.addingTimeInterval(SlimFormat.readingInterval)
+        return reduced ? SlimFormat.minutes(.dateRange(endingAt: next))
+            : Text(timerInterval: s.updatedAt ... next, countsDown: true)
     case .readingTime:
-        Text(SlimFormat.clock(s.updatedAt, clock24h: clock24h))
+        return Text(SlimFormat.clock(s.updatedAt, clock24h: clock24h))
     }
 }
 
 /// Non-empty slots joined by the separator, or nil when every slot is empty.
 private func slimJoined(_ slots: [SlimSlotOption], _ s: GlucoseSnapshot, separator: String,
-                        unitSpacing: String, clock24h: Bool, template: Bool = false) -> Text?
+                        unitSpacing: String, clock24h: Bool, reduced: Bool, template: Bool = false) -> Text?
 {
     let parts = slots.filter { !$0.isEmpty }
-        .map { slimText($0, s, unitSpacing: unitSpacing, clock24h: clock24h, template: template) }
+        .map { slimText($0, s, unitSpacing: unitSpacing, clock24h: clock24h, reduced: reduced, template: template) }
     guard let first = parts.first else { return nil }
     return parts.dropFirst().reduce(first) { $0 + Text(separator) + $1 }
 }
@@ -878,20 +814,42 @@ private struct SizedByTemplate: View {
 
 /// Slots joined into one line, with optional text around them, sized safely
 /// when one of them ticks. Nothing when every slot is empty.
-@ViewBuilder
-private func slimSlotsView(_ slots: [SlimSlotOption], _ s: GlucoseSnapshot, separator: String = " ",
-                           unitSpacing: String, prefix: String = "", suffix: String = "",
-                           alignment: Alignment) -> some View
-{
-    let clock24h = LAAppGroupSettings.slimClock24h()
-    if let text = slimJoined(slots, s, separator: separator, unitSpacing: unitSpacing, clock24h: clock24h) {
-        let full = Text(prefix) + text + Text(suffix)
-        if slots.contains(where: \.ticks) {
-            let template = slimJoined(slots, s, separator: separator, unitSpacing: unitSpacing,
-                                      clock24h: clock24h, template: true) ?? Text("")
-            SizedByTemplate(text: full, template: Text(prefix) + template + Text(suffix), alignment: alignment)
-        } else {
-            full
+private struct SlimSlots: View {
+    let slots: [SlimSlotOption]
+    let snapshot: GlucoseSnapshot
+    let separator: String
+    let unitSpacing: String
+    let prefix: String
+    let suffix: String
+    let alignment: Alignment
+
+    @Environment(\.isLuminanceReduced) private var reduced
+
+    init(_ slots: [SlimSlotOption], _ snapshot: GlucoseSnapshot, separator: String = " ",
+         unitSpacing: String, prefix: String = "", suffix: String = "", alignment: Alignment)
+    {
+        self.slots = slots
+        self.snapshot = snapshot
+        self.separator = separator
+        self.unitSpacing = unitSpacing
+        self.prefix = prefix
+        self.suffix = suffix
+        self.alignment = alignment
+    }
+
+    var body: some View {
+        let clock24h = LAAppGroupSettings.slimClock24h()
+        if let text = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
+                                 clock24h: clock24h, reduced: reduced)
+        {
+            let full = Text(prefix) + text + Text(suffix)
+            if slots.contains(where: \.ticks) {
+                let template = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
+                                          clock24h: clock24h, reduced: reduced, template: true) ?? Text("")
+                SizedByTemplate(text: full, template: Text(prefix) + template + Text(suffix), alignment: alignment)
+            } else {
+                full
+            }
         }
     }
 }
@@ -950,9 +908,23 @@ private enum SlimFormat {
         return df
     }()
 
-    /// Stand-in as wide as a "time since reading" timer will get before the next update.
-    static func timerTemplate(since date: Date) -> String {
-        Date().timeIntervalSince(date) >= 50 * 60 ? "0:00:00" : "00:00"
+    /// Stand-in as wide as a timer gets before the next update: "00:00", or
+    /// "0:00:00" when it can pass an hour. On the dimmed Always-On screen
+    /// "00m" or "0h 00m", to fit `minutes(_:)`.
+    static func template(hours: Bool, reduced: Bool) -> String {
+        switch (hours, reduced) {
+        case (false, false): "00:00"
+        case (true, false): "0:00:00"
+        case (false, true): "00m"
+        case (true, true): "0h 00m"
+        }
+    }
+
+    /// "5m" or "1h 5m", kept current by the system. Timers show this on the
+    /// dimmed Always-On screen, where iOS would cut them to "5 min" and the
+    /// "00:00" width would clip it.
+    static func minutes(_ range: TimeDataSource<Range<Date>>) -> Text {
+        Text(range, format: .components(style: .narrow, fields: [.hour, .minute]))
     }
 
     /// "2:49 PM" or "14:49".

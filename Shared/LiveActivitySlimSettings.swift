@@ -83,26 +83,6 @@
         }
     }
 
-    // MARK: - Expanded island graph style
-
-    /// The graph in the expanded Dynamic Island, both styles.
-    enum IslandGraphStyle: String, CaseIterable, Codable {
-        case off
-        /// The Apple Watch complication's sparkline: BG-colored segments over a fading
-        /// gradient fill, last 3 hours, dotted guides.
-        case loopFollow
-        /// Sweet Dreams' chart: a blue line over the last 25 minutes with time labels.
-        case sweetDreams
-
-        var displayName: String {
-            switch self {
-            case .off: "Off"
-            case .loopFollow: "LoopFollow"
-            case .sweetDreams: "Sweet Dreams"
-            }
-        }
-    }
-
     // MARK: - Default Slim slot assignments
 
     enum SlimSlotDefaults {
@@ -123,10 +103,10 @@
             static let cardColor = "la.cardColor"
             /// Named before Standard had a graph; kept so the setting carries over.
             static let lockScreenGraph = "la.slim.lockScreenGraph"
-            /// Named before Standard had an island graph; kept so the setting carries over.
-            static let islandGraphStyle = "la.slim.islandGraphStyle"
+            /// Holds "off" or a graph name from when there were two graph styles;
+            /// kept so an Off choice carries over.
+            static let islandGraph = "la.slim.islandGraphStyle"
             static let slimCompactArrow = "la.slim.compactArrow"
-            static let slimIslandLabel = "la.slim.islandLabel"
             static let dynamicBGColor = "la.dynamicBGColor"
         }
 
@@ -225,24 +205,13 @@
             slimStore?.bool(forKey: SlimKeys.lockScreenGraph) ?? false
         }
 
-        static func setIslandGraphStyle(_ style: IslandGraphStyle) {
-            slimStore?.set(style.rawValue, forKey: SlimKeys.islandGraphStyle)
+        static func setIslandGraph(_ value: Bool) {
+            slimStore?.set(value ? "loopFollow" : "off", forKey: SlimKeys.islandGraph)
         }
 
-        static func islandGraphStyle() -> IslandGraphStyle {
-            guard let raw = slimStore?.string(forKey: SlimKeys.islandGraphStyle) else { return .loopFollow }
-            return IslandGraphStyle(rawValue: raw) ?? .loopFollow
-        }
-
-        static let defaultSlimIslandLabel = "On board"
-
-        static func setSlimIslandLabel(_ value: String) {
-            slimStore?.set(value, forKey: SlimKeys.slimIslandLabel)
-        }
-
-        /// Text on the left of the expanded island's bottom bar; empty hides it.
-        static func slimIslandLabel() -> String {
-            slimStore?.string(forKey: SlimKeys.slimIslandLabel) ?? defaultSlimIslandLabel
+        /// True (default) draws the LoopFollow sparkline in the expanded Dynamic Island, both styles.
+        static func islandGraph() -> Bool {
+            slimStore?.string(forKey: SlimKeys.islandGraph) != "off"
         }
 
         // MARK: - BG color scheme
