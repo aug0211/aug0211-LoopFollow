@@ -83,7 +83,11 @@ private struct LockScreenFamilyAdaptiveView: View {
     @Environment(\.activityFamily) private var activityFamily
 
     var body: some View {
-        if activityFamily == .small {
+        if activityFamily == .small, LAAppGroupSettings.style() == .slim {
+            SlimSmallView(snapshot: state.snapshot)
+                .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
+                .activityBackgroundTint(LACardColor.tint(for: state.snapshot))
+        } else if activityFamily == .small {
             SmallFamilyView(snapshot: state.snapshot)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
                 .activityBackgroundTint(Color.black.opacity(0.25))

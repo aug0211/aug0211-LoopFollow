@@ -933,6 +933,55 @@ private enum SlimFormat {
     }
 }
 
+// MARK: - CarPlay and watch Smart Stack
+
+/// CarPlay Dashboard and the watch Smart Stack while the style is Slim, laid out as
+/// the Apple Watch rectangular complication: BG, then arrow, delta and minutes since
+/// the reading, then the Slim graph when the lock screen shows it. With Card color on,
+/// the card carries the BG color and the text is white; with it off, BG is colored.
+struct SlimSmallView: View {
+    let snapshot: GlucoseSnapshot
+
+    private static let glucoseFont = Font.system(size: 38, weight: .medium, design: .rounded)
+    private static let detailFont = Font.system(size: 14, weight: .semibold, design: .rounded)
+
+    var body: some View {
+        let s = snapshot
+        let bgColor: Color = LAAppGroupSettings.cardColor()
+            ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
+
+        HStack(alignment: .center, spacing: 6) {
+            Text(LAFormat.glucose(s))
+                .font(Self.glucoseFont)
+                .monospacedDigit()
+                .foregroundStyle(bgColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .layoutPriority(2)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(LAFormat.trendArrow(s))
+                Text(LAFormat.delta(s))
+                SlimFormat.minutes(.dateRange(startingAt: s.updatedAt))
+            }
+            .font(Self.detailFont)
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .layoutPriority(1)
+
+            if LAAppGroupSettings.lockScreenGraph() {
+                LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+}
+
 // MARK: - Card color
 
 /// Lock screen card background for both styles: LoopFollow's BG colors, or
