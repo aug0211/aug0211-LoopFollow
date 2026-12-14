@@ -594,8 +594,6 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
            let snoozerIndex = orderedItems.firstIndex(of: .snoozer)
         {
             Observable.shared.selectedTabIndex.value = snoozerIndex
-        } else {
-            Observable.shared.selectedTabIndex.value = 0
         }
     }
 
@@ -663,9 +661,6 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
 
         // Allow screen to turn off
         UIApplication.shared.isIdleTimerDisabled = false
-
-        // We want to always come back to the home screen
-        Observable.shared.selectedTabIndex.value = 0
 
         startBackgroundKeepAlive()
 
