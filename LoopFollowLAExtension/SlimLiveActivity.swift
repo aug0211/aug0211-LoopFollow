@@ -254,14 +254,22 @@ private struct SlimCompactLeadingView: View {
         if snapshot.isNotLooping {
             Text("⚠️")
                 .font(.system(size: 14))
+        } else if LAAppGroupSettings.slimCompactArrow() {
+            // Full size always: the arrow drops out when BG, arrow and value don't fit.
+            ViewThatFits(in: .horizontal) {
+                text(arrow: true)
+                text(arrow: false)
+            }
         } else {
-            slimCompactLeadingText(snapshot)
-                .font(SlimMetrics.islandFont)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                // Shrinks rather than cuts off when BG, arrow and value run wide.
-                .minimumScaleFactor(0.75)
+            text(arrow: false)
         }
+    }
+
+    private func text(arrow: Bool) -> some View {
+        slimCompactLeadingText(snapshot, arrow: arrow)
+            .font(SlimMetrics.islandFont)
+            .foregroundStyle(.white)
+            .lineLimit(1)
     }
 }
 
@@ -291,10 +299,10 @@ private struct SlimCompactTrailingView: View {
     }
 }
 
-private func slimCompactLeadingText(_ s: GlucoseSnapshot) -> Text {
+private func slimCompactLeadingText(_ s: GlucoseSnapshot, arrow: Bool) -> Text {
     let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
     var glucose = Text(LAFormat.glucose(s))
-    if LAAppGroupSettings.slimCompactArrow() {
+    if arrow {
         glucose = glucose + Text(" ") + Text(LAFormat.trendArrow(s))
     }
     guard !slot.isEmpty else { return glucose }

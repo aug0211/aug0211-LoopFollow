@@ -97,7 +97,7 @@
             if style == .slim {
                 Section(
                     header: Text("Slim Slots - Dynamic Island"),
-                    footer: Text("Shown when LoopFollow is the only Live Activity running. The left side shrinks to fit when BG, arrow and value run wide.")
+                    footer: Text("Shown when LoopFollow is the only Live Activity running. The arrow is hidden when BG, arrow and value don't fit.")
                 ) {
                     Toggle("Arrow after BG", isOn: setting($slimCompactArrow, LAAppGroupSettings.setSlimCompactArrow, "slim arrow changed"))
                     ForEach(0 ..< slimDynamicIslandSlots.count, id: \.self) { index in
