@@ -108,6 +108,8 @@ final class NotificationService: UNNotificationServiceExtension {
                     await Self.stopAfterOnePlay(alarmID: alarmID, firesAt: firesAt, sound: sound, started: started)
                 }
             }
+            // An alarm set to Critical Alert also arrives as one, system alarm or not.
+            if CriticalAlarms.isCritical(alarmID) { CriticalAlarms.makeCritical(content) }
             await receiptSent
             self.deliver(content)
         }

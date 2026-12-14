@@ -30,6 +30,8 @@ struct AlarmAudioSection: View {
                 ToneLibrarySheet(selected: $alarm.soundFile)
             }
 
+            CriticalAlertRow(alarmID: alarm.id)
+
             AlarmEnumMenuPicker(
                 title: "Play",
                 selection: $alarm.playSoundOption,
