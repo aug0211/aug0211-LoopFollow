@@ -83,10 +83,11 @@
         }
     }
 
-    // MARK: - Slim graph style
+    // MARK: - Expanded island graph style
 
-    /// How the Slim graphs are drawn.
-    enum SlimGraphStyle: String, CaseIterable, Codable {
+    /// The graph in the expanded Dynamic Island, both styles.
+    enum IslandGraphStyle: String, CaseIterable, Codable {
+        case off
         /// The Apple Watch complication's sparkline: BG-colored segments over a fading
         /// gradient fill, last 3 hours, dotted guides.
         case loopFollow
@@ -95,6 +96,7 @@
 
         var displayName: String {
             switch self {
+            case .off: "Off"
             case .loopFollow: "LoopFollow"
             case .sweetDreams: "Sweet Dreams"
             }
@@ -121,7 +123,9 @@
             static let cardColor = "la.cardColor"
             /// Named before Standard had a graph; kept so the setting carries over.
             static let lockScreenGraph = "la.slim.lockScreenGraph"
-            static let slimIslandGraphStyle = "la.slim.islandGraphStyle"
+            /// Named before Standard had an island graph; kept so the setting carries over.
+            static let islandGraphStyle = "la.slim.islandGraphStyle"
+            static let slimCompactArrow = "la.slim.compactArrow"
             static let slimIslandLabel = "la.slim.islandLabel"
             static let dynamicBGColor = "la.dynamicBGColor"
         }
@@ -186,6 +190,17 @@
             slimStore?.bool(forKey: SlimKeys.slimClock24h) ?? false
         }
 
+        // MARK: - Slim compact arrow
+
+        static func setSlimCompactArrow(_ value: Bool) {
+            slimStore?.set(value, forKey: SlimKeys.slimCompactArrow)
+        }
+
+        /// True shows the trend arrow after the BG on the compact island's left: "87 → (-4)".
+        static func slimCompactArrow() -> Bool {
+            slimStore?.bool(forKey: SlimKeys.slimCompactArrow) ?? false
+        }
+
         // MARK: - Card color
 
         static func setCardColor(_ value: Bool) {
@@ -210,13 +225,13 @@
             slimStore?.bool(forKey: SlimKeys.lockScreenGraph) ?? false
         }
 
-        static func setSlimIslandGraphStyle(_ style: SlimGraphStyle) {
-            slimStore?.set(style.rawValue, forKey: SlimKeys.slimIslandGraphStyle)
+        static func setIslandGraphStyle(_ style: IslandGraphStyle) {
+            slimStore?.set(style.rawValue, forKey: SlimKeys.islandGraphStyle)
         }
 
-        static func slimIslandGraphStyle() -> SlimGraphStyle {
-            guard let raw = slimStore?.string(forKey: SlimKeys.slimIslandGraphStyle) else { return .loopFollow }
-            return SlimGraphStyle(rawValue: raw) ?? .loopFollow
+        static func islandGraphStyle() -> IslandGraphStyle {
+            guard let raw = slimStore?.string(forKey: SlimKeys.islandGraphStyle) else { return .loopFollow }
+            return IslandGraphStyle(rawValue: raw) ?? .loopFollow
         }
 
         static let defaultSlimIslandLabel = "On board"

@@ -19,7 +19,8 @@
         @State private var slimDynamicIslandSlots: [SlimSlotOption] = LAAppGroupSettings.slimDynamicIslandSlots()
         @State private var slimClock24h: Bool = LAAppGroupSettings.slimClock24h()
         @State private var lockScreenGraph: Bool = LAAppGroupSettings.lockScreenGraph()
-        @State private var slimIslandGraphStyle: SlimGraphStyle = LAAppGroupSettings.slimIslandGraphStyle()
+        @State private var islandGraphStyle: IslandGraphStyle = LAAppGroupSettings.islandGraphStyle()
+        @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
         @State private var slimIslandLabel: String = LAAppGroupSettings.slimIslandLabel()
 
         private let slimLockScreenLabels = ["Next to arrow", "Top right", "Bottom right, first", "Bottom right, second"]
@@ -70,16 +71,19 @@
                         ))
                     }
                 }
+            }
 
-                Section(
-                    header: Text("Slim Expanded Dynamic Island"),
-                    footer: Text("LoopFollow draws the watch complication's graph over 3 hours. Sweet Dreams draws a blue line over 25 minutes. Clear the label to hide it.")
-                ) {
-                    Picker("Graph", selection: setting($slimIslandGraphStyle, LAAppGroupSettings.setSlimIslandGraphStyle, "slim graph style changed")) {
-                        ForEach(SlimGraphStyle.allCases, id: \.self) { option in
-                            Text(option.displayName).tag(option)
-                        }
+            Section(
+                header: Text("Expanded Dynamic Island"),
+                footer: Text("Long-press the island to see it. LoopFollow draws the watch complication's graph over the last 3 hours. Sweet Dreams draws a blue line over the last 25 minutes."
+                    + (style == .slim ? " Clear the bar label to hide it." : ""))
+            ) {
+                Picker("Graph", selection: setting($islandGraphStyle, LAAppGroupSettings.setIslandGraphStyle, "island graph changed")) {
+                    ForEach(IslandGraphStyle.allCases, id: \.self) { option in
+                        Text(option.displayName).tag(option)
                     }
+                }
+                if style == .slim {
                     HStack {
                         Text("Bar label")
                         Spacer()
@@ -88,11 +92,14 @@
                             .multilineTextAlignment(.trailing)
                     }
                 }
+            }
 
+            if style == .slim {
                 Section(
                     header: Text("Slim Slots - Dynamic Island"),
-                    footer: Text("Shown when LoopFollow is the only Live Activity running.")
+                    footer: Text("Shown when LoopFollow is the only Live Activity running. The left side shrinks to fit when BG, arrow and value run wide.")
                 ) {
+                    Toggle("Arrow after BG", isOn: setting($slimCompactArrow, LAAppGroupSettings.setSlimCompactArrow, "slim arrow changed"))
                     ForEach(0 ..< slimDynamicIslandSlots.count, id: \.self) { index in
                         slimPicker(slimDynamicIslandLabels[index], selection: Binding(
                             get: { slimDynamicIslandSlots[index] },

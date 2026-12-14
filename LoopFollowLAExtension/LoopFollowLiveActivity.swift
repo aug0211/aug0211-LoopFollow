@@ -576,6 +576,7 @@ private struct DynamicIslandBottomView: View {
             }
         } else {
             VStack(spacing: 2) {
+                StandardIslandGraphRow(snapshot: snapshot)
                 ActiveAdjustmentsView(snapshot: snapshot)
                 sensorStateText
                 Text("Updated at: \(LAFormat.updated(snapshot))")

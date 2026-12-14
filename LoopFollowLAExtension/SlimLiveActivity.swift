@@ -161,7 +161,6 @@ private enum SlimMetrics {
     static let expandedFont = Font.system(size: 17, weight: .semibold)
     static let expandedSpacing: CGFloat = 5.5
     static let expandedIconSpacing: CGFloat = 8
-    static let expandedAccent = Color.blue
 
     static let expandedGraphHeight: CGFloat = 48
     static let expandedGraphToBar: CGFloat = 7
@@ -173,6 +172,7 @@ private enum SlimMetrics {
 
     /// Sweet Dreams chart: last 25 minutes, labels and lines in gray.
     static let chartWindow: TimeInterval = 25 * 60
+    static let chartLineColor = Color.blue
     static let chartLabelColor = Color.white.opacity(0.8)
     static let chartGridColor = Color.white.opacity(0.18)
 }
@@ -259,6 +259,8 @@ private struct SlimCompactLeadingView: View {
                 .font(SlimMetrics.islandFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                // Shrinks rather than cuts off when BG, arrow and value run wide.
+                .minimumScaleFactor(0.75)
         }
     }
 }
@@ -291,7 +293,10 @@ private struct SlimCompactTrailingView: View {
 
 private func slimCompactLeadingText(_ s: GlucoseSnapshot) -> Text {
     let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
-    let glucose = Text(LAFormat.glucose(s))
+    var glucose = Text(LAFormat.glucose(s))
+    if LAAppGroupSettings.slimCompactArrow() {
+        glucose = glucose + Text(" ") + Text(LAFormat.trendArrow(s))
+    }
     guard !slot.isEmpty else { return glucose }
     return glucose + Text(" (")
         + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h())
@@ -322,7 +327,7 @@ private struct SlimMinimalView: View {
 // value next to the arrow and the top-right time; the bottom bar shows the
 // two bottom-right values.
 
-/// "72 → (-5)", arrow in blue.
+/// "72 → (-5)".
 private struct SlimExpandedLeadingView: View {
     let snapshot: GlucoseSnapshot
 
@@ -335,7 +340,6 @@ private struct SlimExpandedLeadingView: View {
             } else {
                 Text(LAFormat.glucose(snapshot))
                 Text(LAFormat.trendArrow(snapshot))
-                    .foregroundStyle(SlimMetrics.expandedAccent)
             }
             if !snapshot.isNotLooping, !slot.isEmpty {
                 Text("(") + slimText(slot, snapshot, unitSpacing: " ", clock24h: LAAppGroupSettings.slimClock24h()) + Text(")")
@@ -350,7 +354,7 @@ private struct SlimExpandedLeadingView: View {
     }
 }
 
-/// "0:33" and a blue timer symbol when the slot is a reading time.
+/// "0:33" and a timer symbol when the slot is a reading time.
 private struct SlimExpandedTrailingView: View {
     let snapshot: GlucoseSnapshot
 
@@ -365,7 +369,7 @@ private struct SlimExpandedTrailingView: View {
             }
             if slot == .timeSinceReading || slot == .timeUntilNextReading {
                 Image(systemName: "timer")
-                    .foregroundStyle(SlimMetrics.expandedAccent)
+                    .foregroundStyle(.white)
             }
         }
         .font(SlimMetrics.expandedFont)
@@ -383,19 +387,10 @@ private struct SlimExpandedBottomView: View {
     var body: some View {
         let slots = LAAppGroupSettings.slimLockScreenSlots()
         let label = LAAppGroupSettings.slimIslandLabel()
-        let readings = slimGraphReadings(snapshot)
 
         VStack(spacing: SlimMetrics.expandedGraphToBar) {
-            Group {
-                switch LAAppGroupSettings.slimIslandGraphStyle() {
-                case .loopFollow:
-                    LoopFollowSparkline(readings: readings, unit: snapshot.unit)
-                case .sweetDreams:
-                    SweetDreamsChart(readings: readings, unit: snapshot.unit)
-                }
-            }
-            .frame(height: SlimMetrics.expandedGraphHeight)
-            .padding(.trailing, SlimMetrics.expandedBottomInset)
+            ExpandedIslandGraph(snapshot: snapshot, height: SlimMetrics.expandedGraphHeight,
+                                trailingInset: SlimMetrics.expandedBottomInset)
 
             let values: Text? = snapshot.isNotLooping
                 ? Text("Loop has not reported in 15+ minutes")
@@ -440,6 +435,45 @@ struct StandardGraphRow: View {
             LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
                 .frame(maxWidth: .infinity)
                 .frame(height: Self.height)
+        }
+    }
+}
+
+// MARK: - Expanded island graph
+
+/// The expanded island's graph in the style picked in Settings; nothing when Off.
+private struct ExpandedIslandGraph: View {
+    let snapshot: GlucoseSnapshot
+    let height: CGFloat
+    var trailingInset: CGFloat = 0
+
+    var body: some View {
+        switch LAAppGroupSettings.islandGraphStyle() {
+        case .off:
+            EmptyView()
+        case .loopFollow:
+            LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
+                .frame(height: height)
+                .padding(.trailing, trailingInset)
+        case .sweetDreams:
+            SweetDreamsChart(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
+                .frame(height: height)
+                .padding(.trailing, trailingInset)
+        }
+    }
+}
+
+/// Graph at the top of the Standard expanded island's bottom region.
+struct StandardIslandGraphRow: View {
+    let snapshot: GlucoseSnapshot
+
+    /// Short enough to keep the expanded island under the system's 160 pt height limit.
+    private static let height: CGFloat = 36
+
+    var body: some View {
+        if LAAppGroupSettings.islandGraphStyle() != .off {
+            ExpandedIslandGraph(snapshot: snapshot, height: Self.height)
+                .padding(.bottom, 4)
         }
     }
 }
@@ -660,7 +694,7 @@ private struct SweetDreamsChart: View {
             let span = end.timeIntervalSince(start)
             Chart(pts) { p in
                 LineMark(x: .value("Time", p.date), y: .value("BG", p.value))
-                    .foregroundStyle(SlimMetrics.expandedAccent)
+                    .foregroundStyle(SlimMetrics.chartLineColor)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             .chartXScale(domain: start ... end)
