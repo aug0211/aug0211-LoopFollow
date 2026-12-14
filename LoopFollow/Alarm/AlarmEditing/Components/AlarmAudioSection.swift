@@ -27,7 +27,7 @@ struct AlarmAudioSection: View {
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $showingTonePicker) {
-                TonePickerSheet(selected: $alarm.soundFile)
+                ToneLibrarySheet(selected: $alarm.soundFile)
             }
 
             AlarmEnumMenuPicker(

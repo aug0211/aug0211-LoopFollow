@@ -81,6 +81,8 @@ class AlarmSound {
             return Bundle.main.url(forResource: name, withExtension: "caf")
         case let .custom(uuid):
             return CustomSoundStore.shared.url(for: uuid)
+        case let .system(path):
+            return SystemSoundLibrary.url(for: path)
         }
     }
 

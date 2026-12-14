@@ -18,6 +18,7 @@ enum HubAlarmSounds {
         switch sound {
         case let .builtin(name): return "lfhub-\(name).caf"
         case let .custom(uuid): return "lfhub-\(uuid.uuidString).caf"
+        case let .system(path): return "lfhub-ios-\(SystemSoundLibrary.fileSafeName(for: path)).caf"
         }
     }
 
@@ -65,6 +66,7 @@ enum HubAlarmSounds {
         switch sound {
         case let .builtin(name): return Bundle.main.url(forResource: name, withExtension: "caf")
         case let .custom(uuid): return CustomSoundStore.shared.url(for: uuid)
+        case let .system(path): return SystemSoundLibrary.url(for: path)
         }
     }
 

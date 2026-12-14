@@ -15,11 +15,14 @@ import Foundation
 enum SoundFile: Hashable, Identifiable {
     case builtin(String)
     case custom(UUID)
+    /// A sound file iOS ships, by its path on the phone (SystemSoundLibrary).
+    case system(String)
 
     var id: String {
         switch self {
         case let .builtin(name): return "builtin:\(name)"
         case let .custom(uuid): return "custom:\(uuid.uuidString)"
+        case let .system(path): return "system:\(path)"
         }
     }
 
@@ -32,6 +35,8 @@ enum SoundFile: Hashable, Identifiable {
                 .replacingOccurrences(of: "  ", with: " ")
         case let .custom(uuid):
             return CustomSoundStore.shared.displayName(for: uuid) ?? "Custom Sound"
+        case let .system(path):
+            return SystemSoundLibrary.displayName(for: path)
         }
     }
 
@@ -72,6 +77,8 @@ extension SoundFile: Codable {
         case "custom":
             let uuid = try c.decode(UUID.self, forKey: .id)
             self = .custom(uuid)
+        case "system":
+            self = try .system(c.decode(String.self, forKey: .name))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind,
@@ -91,6 +98,10 @@ extension SoundFile: Codable {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode("custom", forKey: .kind)
             try c.encode(uuid, forKey: .id)
+        case let .system(path):
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode("system", forKey: .kind)
+            try c.encode(path, forKey: .name)
         }
     }
 }

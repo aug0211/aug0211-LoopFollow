@@ -213,7 +213,10 @@ private struct AnalyticsBasalChart: View {
                 BarMark(
                     xStart: .value("Hour", Double(hour.hour) - AnalyticsHourAxis.barHalfWidth),
                     xEnd: .value("Hour", Double(hour.hour) + AnalyticsHourAxis.barHalfWidth),
-                    y: .value("Delivered", hour.ratio * 100)
+                    // Both ends of the bar: with a single y, a bar on a number axis is
+                    // drawn as a short block at that value.
+                    yStart: .value("Base", 0.0),
+                    yEnd: .value("Delivered", hour.ratio * 100)
                 )
                 .foregroundStyle(hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient)
                 .opacity(hour.isThin ? 0.35 : 1)
