@@ -637,6 +637,11 @@ final class LiveActivityManager {
     /// Does not clear laEnabled — the user's preference is preserved for relaunch.
     func endOnTerminate() {
         guard let activity = current else { return }
+        // Fork: LF Hub keeps updating and renewing the activity after the app closes.
+        if HubClient.shared.drivesLiveActivity {
+            LogManager.shared.log(category: .general, message: "[LA] kept on app terminate: LF Hub updates it")
+            return
+        }
         // Flag the end as system-initiated so the state observer does not
         // classify the resulting `.dismissed` as a user swipe (laRenewBy is
         // cleared below, which would otherwise make pastDeadline=false).
