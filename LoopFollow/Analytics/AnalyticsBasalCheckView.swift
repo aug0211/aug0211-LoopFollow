@@ -179,13 +179,29 @@ struct AnalyticsBasalCheckView: View {
     }
 }
 
+/// The 24 clock hours on a number axis, labeled every 6 hours. Labeling
+/// each hour by name crowded all 24 names under the bars.
+private enum AnalyticsHourAxis {
+    static let domain = -0.5 ... 23.5
+    static let labeledHours: [Double] = [0, 6, 12, 18]
+    /// Half of a bar's width, in hours.
+    static let barHalfWidth = 0.35
+
+    /// A grid line and the hour's name at 12 AM, 6 AM, 12 PM and 6 PM.
+    static func marks() -> some AxisContent {
+        AxisMarks(values: labeledHours) { value in
+            AxisGridLine()
+            AxisValueLabel {
+                if let hour = value.as(Double.self) { Text(AnalyticsEngine.hourText(Int(hour))) }
+            }
+        }
+    }
+}
+
 /// Delivered ÷ scheduled for each clock hour, with all 24 hours on the axis.
 private struct AnalyticsBasalChart: View {
     let hours: [AnalyticsBasalHour]
     let compact: Bool
-
-    private static let labels = (0 ..< 24).map(AnalyticsEngine.hourText)
-    private static let axisLabels = stride(from: 0, to: 24, by: 6).map(AnalyticsEngine.hourText)
 
     private var top: Double {
         max(200, (hours.map(\.ratio).max() ?? 0) * 100 * 1.15)
@@ -195,7 +211,8 @@ private struct AnalyticsBasalChart: View {
         Chart {
             ForEach(hours) { hour in
                 BarMark(
-                    x: .value("Hour", AnalyticsEngine.hourText(hour.hour)),
+                    xStart: .value("Hour", Double(hour.hour) - AnalyticsHourAxis.barHalfWidth),
+                    xEnd: .value("Hour", Double(hour.hour) + AnalyticsHourAxis.barHalfWidth),
                     y: .value("Delivered", hour.ratio * 100)
                 )
                 .foregroundStyle(hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient)
@@ -206,15 +223,10 @@ private struct AnalyticsBasalChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 .foregroundStyle(Color.secondary)
         }
-        .chartXScale(domain: Self.labels)
+        .chartXScale(domain: AnalyticsHourAxis.domain)
         .chartYScale(domain: 0 ... top)
         .chartPlotStyle { $0.clipped() }
-        .chartXAxis {
-            AxisMarks(values: Self.axisLabels) { _ in
-                AxisGridLine()
-                AxisValueLabel()
-            }
-        }
+        .chartXAxis { AnalyticsHourAxis.marks() }
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine()
@@ -238,9 +250,6 @@ private struct AnalyticsBasalChart: View {
 private struct AnalyticsBasalBGChart: View {
     let hours: [AnalyticsBasalHour]
 
-    private static let labels = (0 ..< 24).map(AnalyticsEngine.hourText)
-    private static let axisLabels = stride(from: 0, to: 24, by: 6).map(AnalyticsEngine.hourText)
-
     var body: some View {
         let isMmol = UnitSettingsStore.shared.glucoseUnit != .mgdL
         let scale = isMmol ? 1 / 18.0182 : 1
@@ -250,7 +259,7 @@ private struct AnalyticsBasalBGChart: View {
         Chart {
             ForEach(hours) { hour in
                 RuleMark(
-                    x: .value("Hour", AnalyticsEngine.hourText(hour.hour)),
+                    x: .value("Hour", Double(hour.hour)),
                     yStart: .value("Start", hour.medianBG * scale),
                     yEnd: .value("End", (hour.medianBG + hour.medianDrift) * scale)
                 )
@@ -258,7 +267,7 @@ private struct AnalyticsBasalBGChart: View {
                 .foregroundStyle(hour.medianDrift > 0 ? Color.orange : Color.teal)
                 .opacity(hour.isThin ? 0.35 : 1)
                 PointMark(
-                    x: .value("Hour", AnalyticsEngine.hourText(hour.hour)),
+                    x: .value("Hour", Double(hour.hour)),
                     y: .value("BG", hour.medianBG * scale)
                 )
                 .symbolSize(30)
@@ -266,15 +275,10 @@ private struct AnalyticsBasalBGChart: View {
                 .opacity(hour.isThin ? 0.35 : 1)
             }
         }
-        .chartXScale(domain: Self.labels)
+        .chartXScale(domain: AnalyticsHourAxis.domain)
         .chartYScale(domain: low ... max(high, low + 1))
         .chartPlotStyle { $0.clipped() }
-        .chartXAxis {
-            AxisMarks(values: Self.axisLabels) { _ in
-                AxisGridLine()
-                AxisValueLabel()
-            }
-        }
+        .chartXAxis { AnalyticsHourAxis.marks() }
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 4))
         }
