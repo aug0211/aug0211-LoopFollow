@@ -392,6 +392,7 @@ final class HubClient {
     /// it makes the app alarm itself again.
     func readNotificationPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        await HubCriticalAlerts.note(allowed: settings.criticalAlertSetting == .enabled) // Fork
         let allowed = Self.notificationsAllow(settings.authorizationStatus, alertSetting: settings.alertSetting)
         let changed = await MainActor.run { () -> Bool in
             guard allowed != notificationsAllowed.value else { return false }
@@ -890,6 +891,7 @@ final class HubClient {
             settings[key] = value
         }
         WatchWidgetPush.addClientSetting(to: &settings) // Fork: the watch complication's push token.
+        HubCriticalAlerts.addClientSettings(to: &settings) // Fork: the alarms the hub sends as critical alerts.
         return settings
     }
 

@@ -31,8 +31,8 @@ enum CriticalAlarms {
         Set(defaults?.stringArray(forKey: key) ?? [])
     }
 
-    /// The ids of the alarms marked critical, sorted, for LF Hub: the hub makes its copy of such an
-    /// alarm critical on the watch too.
+    /// The ids of the alarms marked critical, sorted, for LF Hub: the hub sends such an alarm as a
+    /// critical alert, to the phone and to its watch.
     static var criticalIDs: [String] {
         ids.sorted()
     }

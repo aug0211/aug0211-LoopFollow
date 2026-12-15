@@ -95,7 +95,9 @@ final class NotificationService: UNNotificationServiceExtension {
         let ringOnce = (userInfo["lfhubRingOnce"] as? Int) == 1
         let started = Date()
         // An alarm set to Critical Alert sounds only as a critical alert, without a system alarm.
-        let critical = CriticalAlarms.isCritical(alarmID)
+        // Muted (the hub then asks for no system alarm), it is no critical alert either, as without LF Hub.
+        let critical = CriticalAlarms.isCritical(alarmID) && (userInfo["lfhubAlarmKit"] as? Int) == 1
+        let sentCritical = request.content.interruptionLevel == .critical
         Task {
             async let receiptSent: Void = Self.sendReceipt(receipt, alarmID: alarmID)
             if ringsSystemAlarm, !critical {
@@ -110,7 +112,10 @@ final class NotificationService: UNNotificationServiceExtension {
                     await Self.stopAfterOnePlay(alarmID: alarmID, firesAt: firesAt, sound: sound, started: started)
                 }
             }
-            if critical { CriticalAlarms.makeCritical(content) }
+            if critical {
+                CriticalAlarms.makeCritical(content)
+                Self.log("alarm \(alarmID.uuidString.prefix(8)) critical alert, sent \(sentCritical ? "critical" : "time sensitive")")
+            }
             await receiptSent
             self.deliver(content)
         }

@@ -62,7 +62,11 @@ struct CriticalAlertRow: View {
 
     private func readPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        await MainActor.run { permission = settings.criticalAlertSetting }
+        let setting = settings.criticalAlertSetting
+        await MainActor.run {
+            permission = setting
+            HubCriticalAlerts.note(allowed: setting == .enabled) // LF Hub sends critical alarms as critical alerts.
+        }
     }
 }
 

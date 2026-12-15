@@ -18,7 +18,7 @@ enum WatchHubLink {
     /// The client setting the hub reads the watch's device from.
     static let clientSettingKey = "lfWatchDevice"
     /// The client setting with the ids of the alarms this phone sounds as critical alerts, which the
-    /// hub's copies for the watch are too.
+    /// hub sends as critical alerts, to the phone and in its copies for the watch.
     static let criticalAlarmsKey = "lfCriticalAlarms"
     private static let storageKey = "watchHubDevice"
 
@@ -70,6 +70,7 @@ enum WatchHubLink {
         settings[WatchWidgetPush.clientSettingKey] = nil
         settings[clientSettingKey] = nil
         settings[criticalAlarmsKey] = nil
+        settings[HubCriticalAlerts.allowedKey] = nil
         if JSONSerialization.isValidJSONObject(settings), let data = try? JSONSerialization.data(withJSONObject: settings) {
             config["hubClientSettings"] = data
         }
