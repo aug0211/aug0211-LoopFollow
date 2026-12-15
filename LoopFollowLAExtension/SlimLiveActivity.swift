@@ -672,7 +672,7 @@ private struct LoopFollowSparkline: View {
     /// that leaves at least `graphGuideSpacing` between them.
     private func guides(height: CGFloat) -> [Double] {
         let r = range
-        guard r.max > r.min, height > 0 else { return [] }
+        guard r.max > r.min, height > 0, height.isFinite else { return [] }
         let maxCount = max(1, Int(height / SlimMetrics.graphGuideSpacing) + 1)
         let steps: [Double] = unit == .mmol ? [0.5, 1, 2, 5, 10] : [5, 10, 20, 25, 50, 100]
         for step in steps {
@@ -1238,7 +1238,8 @@ struct SmallActivityView: View {
 
             if let readings {
                 SmallGraph(readings: readings, unit: s.unit, cardColor: cardColor)
-                    .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity)
+                    .frame(height: SmallMetrics.graphHeight)
             } else {
                 Spacer(minLength: 0)
             }
@@ -1351,9 +1352,13 @@ private struct SmallGraphShape: Shape {
     private static let inset: CGFloat = 2
 
     func path(in rect: CGRect) -> Path {
-        let height = max(rect.height - 2 * Self.inset, 0)
-        let p = points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + Self.inset + $0.y * height) }
         var path = Path()
+        // Nothing to draw into an empty or unbounded frame.
+        guard rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 2 * Self.inset else {
+            return path
+        }
+        let height = rect.height - 2 * Self.inset
+        let p = points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + Self.inset + $0.y * height) }
         guard p.count >= 2 else { return path }
 
         if let i = segment {
@@ -1384,6 +1389,8 @@ private enum SmallMetrics {
     static let detailMinimumScale: CGFloat = 0.75
     static let spacing: CGFloat = 6
     static let graphMinWidth: CGFloat = 40
+    /// About as tall as the BG.
+    static let graphHeight: CGFloat = 44
     static let horizontalPadding: CGFloat = 10
     static let verticalPadding: CGFloat = 6
 }
