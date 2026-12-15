@@ -31,7 +31,7 @@
                 footer: Text((style == .slim
                         ? "One row on the lock screen. Pick the data for each spot below."
                         : "Large BG with a grid of four values.")
-                    + " The Dynamic Island is the same with either style.")
+                    + " The Dynamic Island, CarPlay and the watch Smart Stack are the same with either style.")
             ) {
                 Picker("Style", selection: $style) {
                     ForEach(LiveActivityStyle.allCases, id: \.self) { option in
@@ -46,7 +46,7 @@
 
             Section(
                 header: Text("Lock Screen"),
-                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark. Graph is the watch complication's, over the last 3 hours.")
+                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark. Graph is the watch complication's, over the last 3 hours, and shows on CarPlay and the watch Smart Stack too.")
             ) {
                 Picker("Card color", selection: setting($cardColor, LAAppGroupSettings.setCardColor, "card color changed")) {
                     Text("Off").tag(false)
@@ -137,6 +137,12 @@
         /// Hides a Standard-only settings section while the Slim style is selected.
         func liveActivityStandardOnly() -> some View {
             modifier(LiveActivityStandardOnly())
+        }
+
+        /// Hides a settings section that changes nothing here: CarPlay and the watch
+        /// Smart Stack have one layout for both styles.
+        func liveActivityNotUsed() -> some View {
+            EmptyView()
         }
     }
 

@@ -84,8 +84,8 @@ private struct LockScreenFamilyAdaptiveView: View {
     @Environment(\.activityFamily) private var activityFamily
 
     var body: some View {
-        if activityFamily == .small, LAAppGroupSettings.style() == .slim {
-            SlimSmallView(snapshot: state.snapshot)
+        if activityFamily == .small { // Fork: one CarPlay and Smart Stack view for both styles
+            SmallActivityView(snapshot: state.snapshot)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }
                 .activityBackgroundTint(LACardColor.tint(for: state.snapshot))
         } else if activityFamily == .small {

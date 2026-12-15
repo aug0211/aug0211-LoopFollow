@@ -86,7 +86,7 @@
                         }
                     }
                 }
-                .liveActivityStandardOnly()
+                .liveActivityNotUsed() // Fork: CarPlay and the Smart Stack have one layout.
             }
             .onReceive(Storage.shared.laEnabled.$value) { newValue in
                 if newValue != laEnabled { laEnabled = newValue }
