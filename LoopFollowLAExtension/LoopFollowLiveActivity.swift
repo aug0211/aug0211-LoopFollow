@@ -220,13 +220,10 @@ private struct LockScreenLiveActivityView: View {
                             .foregroundStyle(.white.opacity(0.95))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                    }
 
-                    Text("Delta: \(LAFormat.delta(s))")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.80))
-                        .lineLimit(1)
+                        // Fork: delta in parentheses beside the arrow, as in Slim.
+                        StandardDeltaText(snapshot: s)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -235,7 +232,7 @@ private struct LockScreenLiveActivityView: View {
                     .frame(width: 1)
                     .padding(.vertical, 8)
 
-                VStack(spacing: 8) {
+                VStack(spacing: StandardMetrics.gridRowSpacing) { // Fork: rows closer.
                     HStack(spacing: 12) {
                         SlotView(option: slotConfig[0], snapshot: s)
                         SlotView(option: slotConfig[1], snapshot: s)
@@ -245,11 +242,12 @@ private struct LockScreenLiveActivityView: View {
                         SlotView(option: slotConfig[3], snapshot: s)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                // Fork: the grid keeps to the right edge, leaving the left room for "888 ↓↓ (-88)".
+                .frame(width: StandardMetrics.gridWidth, alignment: .trailing)
             }
 
             StandardGraphRow(snapshot: s)
-            ActiveAdjustmentsView(snapshot: s)
+            // Fork: the override and temp target are in the bottom strip (StandardFooter).
 
             if let sensorState = s.cgmSensorState {
                 Text("CGM: \(sensorState)")
@@ -261,9 +259,8 @@ private struct LockScreenLiveActivityView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            // Fork: time since the reading, ticking as in Slim.
-            StandardReadingAge(snapshot: s, label: LAAppGroupSettings.showDisplayName()
-                ? "\(LAAppGroupSettings.displayName()) ·" : "Last reading")
+            // Fork: time since the reading, ticking as in Slim, in the override strip when one is on.
+            StandardFooter(snapshot: s)
                 .font(.system(size: 11, weight: .regular, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.65))
@@ -271,7 +268,7 @@ private struct LockScreenLiveActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.top, 12)
+        .padding(.top, StandardMetrics.topPadding) // Fork: text a little higher.
         .padding(.bottom, 8)
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)

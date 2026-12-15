@@ -571,14 +571,11 @@ private struct SlimExpandedBottomView: View {
 struct StandardGraphRow: View {
     let snapshot: GlucoseSnapshot
 
-    /// Short enough to keep the card under the system's 160 pt height limit.
-    private static let height: CGFloat = 32
-
     var body: some View {
         if LAAppGroupSettings.lockScreenGraph() {
             LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
                 .frame(maxWidth: .infinity)
-                .frame(height: Self.height)
+                .frame(height: StandardMetrics.graphHeight(snapshot))
         }
     }
 }
@@ -974,25 +971,106 @@ private enum SlimFormat {
     }
 }
 
-// MARK: - Standard style reading time
+// MARK: - Standard style
 
-/// The Standard style's update line: the time since the reading, ticking as Slim's
-/// "Time since reading" slot does. "Last reading 2:05 ago", or "Last reading 5m ago"
-/// on the dimmed Always-On screen.
+/// The Standard card's measurements. It may be at most 160 pt tall: 8 top, 75 for
+/// the grid, 6, the graph, 6, 13 for the last line and 8 bottom leave 41 for the graph.
+enum StandardMetrics {
+    static let topPadding: CGFloat = 8
+    static let gridRowSpacing: CGFloat = 4
+    /// Two 72 pt grid columns and the 12 pt gap between them.
+    static let gridWidth: CGFloat = 2 * 72 + 12
+    static let deltaFont = Font.system(size: 20, weight: .semibold, design: .rounded)
+    static let stripFont = Font.system(size: 12, weight: .semibold, design: .rounded)
+
+    /// 41 pt; 8 less while the override strip takes the last line, which is that much
+    /// taller, and 22 less while the CGM line shows.
+    static func graphHeight(_ s: GlucoseSnapshot) -> CGFloat {
+        var height: CGFloat = 41
+        if SlimAdjustments(snapshot: s).isActive { height -= 8 }
+        if s.cgmSensorState != nil { height -= 22 }
+        return max(height, 20)
+    }
+}
+
+/// "(-4)" beside the Standard card's arrow, as Slim's small value.
+struct StandardDeltaText: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        Text("(\(LAFormat.delta(snapshot)))")
+            .font(StandardMetrics.deltaFont)
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.80))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+}
+
+/// The Standard card's last line: the time since the reading. While an override or
+/// temp target is on, Slim's strip instead, with them on the left and the time on the
+/// right, purple while an override is on.
+struct StandardFooter: View {
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        let label = LAAppGroupSettings.showDisplayName() ? "\(LAAppGroupSettings.displayName()) ·" : "Last reading"
+        let adjustments = SlimAdjustments(snapshot: snapshot)
+        if adjustments.isActive {
+            HStack(spacing: 8) {
+                SlimAdjustmentsView(snapshot: snapshot)
+                Spacer(minLength: 0)
+                StandardReadingAge(snapshot: snapshot, label: label, alignment: .trailing)
+                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                    .fixedSize()
+            }
+            .font(StandardMetrics.stripFont)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, SlimMetrics.stripHorizontalPadding)
+            .padding(.vertical, SlimMetrics.stripVerticalPadding)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
+                    .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
+            )
+        } else {
+            StandardReadingAge(snapshot: snapshot, label: label)
+        }
+    }
+}
+
+/// The time since the reading, ticking as Slim's "Time since reading" slot does.
+/// "Last reading 2:05 ago", or "Last reading 5m ago" on the dimmed Always-On screen.
 struct StandardReadingAge: View {
     let snapshot: GlucoseSnapshot
     /// Words before the time, such as "Last reading" or the display name.
     let label: String
+    /// nil fills the line, centered. Otherwise sized by "00:00" and aligned so, to sit
+    /// beside other text.
+    var alignment: Alignment?
 
     @Environment(\.isLuminanceReduced) private var reduced
 
     var body: some View {
-        let age = reduced ? SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
-            : Text(snapshot.updatedAt, style: .timer)
-        (Text(label + " ") + age + Text(" ago"))
-            .monospacedDigit()
+        let text = (Text(label + " ") + age(template: false) + Text(" ago")).monospacedDigit()
+        if let alignment {
+            SizedByTemplate(text: text,
+                            template: (Text(label + " ") + age(template: true) + Text(" ago")).monospacedDigit(),
+                            alignment: alignment)
+        } else {
             // A timer fills its whole line; this keeps the words centered on it.
-            .multilineTextAlignment(.center)
+            text.multilineTextAlignment(.center)
+        }
+    }
+
+    private func age(template: Bool) -> Text {
+        if template {
+            let hours = Date().timeIntervalSince(snapshot.updatedAt) >= 50 * 60
+            return Text(SlimFormat.template(hours: hours, reduced: reduced))
+        }
+        return reduced ? SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
+            : Text(snapshot.updatedAt, style: .timer)
     }
 }
 
