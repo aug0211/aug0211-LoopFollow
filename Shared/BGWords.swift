@@ -7,11 +7,14 @@
 
     import Foundation
 
-    /// Puts an alarm's BG line, "61 ↗ +3", into words: its level against the low and
-    /// high lines and the trend arrow's rate of change.
+    /// Puts an alarm's BG line, "61 ↗ +3", into words: its level and the trend arrow's
+    /// rate of change. Below 55 very low, below 70 low, 70 to 180 in range, above 180
+    /// high, above 250 very high.
     enum BGWords {
-        /// At or below this, BG is very low.
-        static let veryLowMgdl = 55.0
+        static let veryLowBelow = 55.0
+        static let lowBelow = GlucoseThresholds.tirLow
+        static let highAbove = GlucoseThresholds.tirHigh
+        static let veryHighAbove = GlucoseThresholds.veryHigh
 
         /// "BG low, slightly increasing", or nil when the line has no BG.
         static func describe(subtitle: String) -> String? {
@@ -30,11 +33,10 @@
         }
 
         private static func levelWords(_ mgdl: Double) -> String {
-            let lines = LAAppGroupSettings.thresholdsMgdl()
-            if mgdl <= veryLowMgdl { return "very low" }
-            if mgdl < lines.low { return "low" }
-            if mgdl >= GlucoseThresholds.veryHigh { return "very high" }
-            if mgdl > lines.high { return "high" }
+            if mgdl < veryLowBelow { return "very low" }
+            if mgdl < lowBelow { return "low" }
+            if mgdl > veryHighAbove { return "very high" }
+            if mgdl > highAbove { return "high" }
             return "in range"
         }
 
