@@ -49,6 +49,30 @@ enum HubLiveActivityRepair {
         /// The hub's `StaleAfter`: a hub-driven activity goes stale 12 minutes after its reading.
         static let staleAfter: TimeInterval = 12 * 60
 
+        /// Draws the activity the hub drives again with what it shows, so a change to how it
+        /// looks (style, card color, graph, slots) appears at once instead of with the hub's
+        /// next update. The settings screen is open, so the app is in the foreground.
+        static func redraw() {
+            Task { @MainActor in
+                guard HubClient.shared.drivesLiveActivity,
+                      let activity = LiveActivityManager.shared.current,
+                      activity.activityState == .active || activity.activityState == .stale
+                else { return }
+                let shown = activity.content
+                let state = GlucoseLiveActivityAttributes.ContentState(
+                    snapshot: shown.state.snapshot,
+                    seq: Int(Date().timeIntervalSince1970),
+                    reason: shown.state.reason,
+                    producedAt: Date()
+                )
+                await activity.update(ActivityContent(
+                    state: state,
+                    staleDate: shown.staleDate,
+                    relevanceScore: shown.relevanceScore
+                ))
+            }
+        }
+
         /// The activity's own push token, nil until iOS issues one.
         static func token(of activity: Activity<GlucoseLiveActivityAttributes>?) -> String? {
             activity?.pushToken.map { data in data.map { String(format: "%02x", $0) }.joined() }

@@ -121,6 +121,9 @@
         }
 
         private func refresh(_ reason: String) {
+            // With LF Hub, the app does not draw the activity on a refresh unless it has a
+            // newer reading, so the change would wait for the hub's next update.
+            HubLiveActivityRepair.redraw()
             LiveActivityManager.shared.refreshFromCurrentState(reason: reason)
         }
 
