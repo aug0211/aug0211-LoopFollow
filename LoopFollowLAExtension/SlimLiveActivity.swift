@@ -152,6 +152,16 @@ private enum SlimMetrics {
     /// meets the large slot's cap top.
     static let rightStackSpacing: CGFloat =
         (rightLargeUIFont.capHeight - rightStackUIFont.capHeight) - rightStackUIFont.lineHeight
+    /// The large slot's digits while it ticks: tabular, as `SlimSlots` sets them.
+    static let rightLargeDigitsUIFont = UIFont.monospacedDigitSystemFont(ofSize: rightLargeUIFont.pointSize, weight: .regular)
+
+    /// The digit the time since reading has spare while it is under 10 minutes: it is sized
+    /// by "00:00" (or "00m" on the dimmed screen), so it can tick past 10:00 between updates.
+    static func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
+        guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 10 * 60 else { return 0 }
+        return ("0" as NSString).size(withAttributes: [.font: rightLargeDigitsUIFont]).width
+    }
+
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
     /// Gap above the override and temp target strip.
@@ -246,12 +256,16 @@ struct SlimLockScreenView: View {
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                     .trimmedToCaps(SlimMetrics.rightStackUIFont)
 
-                    // Time since reading keeps the full width of "00:00" (or "0:00:00"), so
-                    // it reaches 10:00 without running into the stack.
-                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
+                    // Time since reading keeps the full width of "00:00" (or "0:00:00"). While
+                    // it reads a digit shorter, the spare digit sits in the card's margin, so
+                    // the stack keeps the one gap, and past 10:00 before the next update the
+                    // time grows into the margin, not into the stack.
+                    let spare = SlimMetrics.spareTimerWidth(slots[1], s)
+                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: spare > 0 ? .leading : .trailing)
                         .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
                         .trimmedToCaps(SlimMetrics.rightLargeUIFont)
+                        .padding(.trailing, -spare)
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -870,7 +884,10 @@ private struct SlimSlots: View {
             if slots.contains(where: \.ticks) {
                 let template = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
                                           clock24h: clock24h, reduced: reduced, template: true) ?? Text("")
-                SizedByTemplate(text: full, template: Text(prefix) + template + Text(suffix), alignment: alignment)
+                // Tabular digits keep a ticking slot as wide as its stand-in every second.
+                SizedByTemplate(text: full.monospacedDigit(),
+                                template: (Text(prefix) + template + Text(suffix)).monospacedDigit(),
+                                alignment: alignment)
             } else {
                 full
             }
