@@ -20,7 +20,7 @@ struct CriticalAlertRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Toggle("Critical Alert", isOn: Binding(
                 get: { isOn },
                 set: { newValue in
