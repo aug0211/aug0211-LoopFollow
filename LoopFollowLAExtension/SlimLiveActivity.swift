@@ -6,7 +6,9 @@
 // upstream changes there merge cleanly.
 
 import ActivityKit
+import CoreText
 import SwiftUI
+import UIKit
 import WidgetKit
 
 // MARK: - Slim Dynamic Island
@@ -936,49 +938,128 @@ private enum SlimFormat {
 // MARK: - CarPlay and watch Smart Stack
 
 /// CarPlay Dashboard and the watch Smart Stack while the style is Slim, laid out as
-/// the Apple Watch rectangular complication: BG, then arrow, delta and minutes since
-/// the reading, then the Slim graph when the lock screen shows it. With Card color on,
-/// the card carries the BG color and the text is white; with it off, BG is colored.
+/// the Apple Watch rectangular complication: BG; arrow, delta and minutes since the
+/// reading, their tops and bottoms level with the BG's; IOB and COB; then the Slim
+/// graph when the lock screen shows it. The lock screen's override and temp target
+/// strip runs along the bottom while one is on. With Card color on, the card carries
+/// the BG color and the text is white; with it off, BG is colored.
 struct SlimSmallView: View {
     let snapshot: GlucoseSnapshot
 
-    private static let glucoseFont = Font.system(size: 38, weight: .medium, design: .rounded)
-    private static let detailFont = Font.system(size: 14, weight: .semibold, design: .rounded)
-
     var body: some View {
         let s = snapshot
-        let bgColor: Color = LAAppGroupSettings.cardColor()
-            ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
+        let adjustments = SlimAdjustments(snapshot: s)
 
-        HStack(alignment: .center, spacing: 6) {
-            Text(LAFormat.glucose(s))
-                .font(Self.glucoseFont)
-                .monospacedDigit()
-                .foregroundStyle(bgColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .layoutPriority(2)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(LAFormat.trendArrow(s))
-                Text(LAFormat.delta(s))
-                SlimFormat.minutes(.dateRange(startingAt: s.updatedAt))
+        VStack(spacing: SmallMetrics.stripSpacing) {
+            // Where IOB and COB and the graph don't both fit, as on the watch, the graph stays.
+            ViewThatFits(in: .horizontal) {
+                row(s, treatments: true)
+                row(s, treatments: false)
             }
-            .font(Self.detailFont)
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .layoutPriority(1)
+            .frame(maxHeight: .infinity)
 
-            if LAAppGroupSettings.lockScreenGraph() {
-                LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Spacer(minLength: 0)
+            if adjustments.isActive {
+                SlimAdjustmentsView(snapshot: s)
+                    .font(SmallMetrics.stripFont)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, SmallMetrics.stripHorizontalPadding)
+                    .padding(.vertical, SmallMetrics.stripVerticalPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
+                            .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
+                    )
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    private func row(_ s: GlucoseSnapshot, treatments: Bool) -> some View {
+        let bgColor: Color = LAAppGroupSettings.cardColor()
+            ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
+
+        return HStack(alignment: .center, spacing: SmallMetrics.spacing) {
+            HStack(alignment: .lastTextBaseline, spacing: SmallMetrics.spacing) {
+                Text(LAFormat.glucose(s))
+                    .font(SmallMetrics.glucoseFont)
+                    .monospacedDigit()
+                    .foregroundStyle(bgColor)
+                    .trimmedToCaps(SmallMetrics.glucoseUIFont)
+
+                VStack(alignment: .leading, spacing: SmallMetrics.detailSpacing) {
+                    Text(LAFormat.trendArrow(s))
+                    Text(LAFormat.delta(s))
+                    SlimFormat.minutes(.dateRange(startingAt: s.updatedAt))
+                }
+                .trimmedToCaps(SmallMetrics.detailUIFont)
+
+                if treatments, let text = treatmentsText(s) {
+                    // Level with the delta, the column's middle line.
+                    Text(text)
+                        .alignmentGuide(.lastTextBaseline) { d in d[.lastTextBaseline] + SmallMetrics.detailPitch }
+                }
+            }
+            .font(SmallMetrics.detailFont)
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+
+            if LAAppGroupSettings.lockScreenGraph() {
+                LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
+                    .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// "2.4U • 15g", or whichever of the two the snapshot has.
+    private func treatmentsText(_ s: GlucoseSnapshot) -> String? {
+        let parts = [
+            s.iob != nil ? SlimFormat.metric(.iob, s, unitSpacing: "") : nil,
+            s.cob != nil ? SlimFormat.metric(.cob, s, unitSpacing: "") : nil,
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    }
+}
+
+/// Sizes of the CarPlay and watch Smart Stack view. The fonts come from UIFont so the
+/// column's line spacing can be worked out from their real cap heights.
+private enum SmallMetrics {
+    static let spacing: CGFloat = 6
+    static let graphMinWidth: CGFloat = 56
+
+    private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+
+    static let glucoseUIFont = rounded(46, .medium)
+    static let detailUIFont = rounded(12, .semibold)
+
+    static let glucoseFont = Font(glucoseUIFont as CTFont)
+    static let detailFont = Font(detailUIFont as CTFont)
+
+    /// Baseline to baseline in the arrow, delta and minutes column: with its last
+    /// baseline on the BG's, its first line's cap top meets the BG's cap top.
+    static let detailPitch: CGFloat = (glucoseUIFont.capHeight - detailUIFont.capHeight) / 2
+    static let detailSpacing: CGFloat = detailPitch - detailUIFont.lineHeight
+
+    static let stripFont = Font.system(size: 11, weight: .semibold)
+    static let stripSpacing: CGFloat = 4
+    static let stripHorizontalPadding: CGFloat = 6
+    static let stripVerticalPadding: CGFloat = 2
+}
+
+private extension View {
+    /// Leaves out the blank space above the cap height and below the baseline, so
+    /// the row is only as tall as its digits and the override strip fits beneath.
+    func trimmedToCaps(_ font: UIFont) -> some View {
+        padding(.top, font.capHeight - font.ascender)
+            .padding(.bottom, font.descender)
     }
 }
 
