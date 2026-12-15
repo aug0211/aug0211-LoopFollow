@@ -939,8 +939,8 @@ private enum SlimFormat {
 
 /// CarPlay Dashboard and the watch Smart Stack while the style is Slim, laid out as
 /// the Apple Watch rectangular complication: BG; arrow, delta and minutes since the
-/// reading, their tops and bottoms level with the BG's; IOB and COB; then the Slim
-/// graph when the lock screen shows it. The lock screen's override and temp target
+/// reading; IOB, COB and basal; then the Slim graph when the lock screen shows it.
+/// Both columns have three lines, their tops and bottoms level with the BG's. The lock screen's override and temp target
 /// strip runs along the bottom while one is on. With Card color on, the card carries
 /// the BG color and the text is white; with it off, BG is colored.
 struct SlimSmallView: View {
@@ -951,7 +951,8 @@ struct SlimSmallView: View {
         let adjustments = SlimAdjustments(snapshot: s)
 
         VStack(spacing: SmallMetrics.stripSpacing) {
-            // Where IOB and COB and the graph don't both fit, as on the watch, the graph stays.
+            // Where the IOB, COB and basal column and the graph don't both fit, as on
+            // the watch, the graph stays.
             ViewThatFits(in: .horizontal) {
                 row(s, treatments: true)
                 row(s, treatments: false)
@@ -994,10 +995,15 @@ struct SlimSmallView: View {
                 }
                 .trimmedToCaps(SmallMetrics.detailUIFont)
 
-                if treatments, let text = treatmentsText(s) {
-                    // Level with the delta, the column's middle line.
-                    Text(text)
-                        .alignmentGuide(.lastTextBaseline) { d in d[.lastTextBaseline] + SmallMetrics.detailPitch }
+                if treatments {
+                    VStack(alignment: .leading, spacing: SmallMetrics.detailSpacing) {
+                        Text(SlimFormat.metric(.iob, s, unitSpacing: ""))
+                        Text(SlimFormat.metric(.cob, s, unitSpacing: ""))
+                        Text(basalText(s))
+                    }
+                    .trimmedToCaps(SmallMetrics.detailUIFont)
+                    // A wider gap, so "6m" and "0.6→0" read as separate columns.
+                    .padding(.leading, SmallMetrics.columnExtraGap)
                 }
             }
             .font(SmallMetrics.detailFont)
@@ -1015,13 +1021,9 @@ struct SlimSmallView: View {
         }
     }
 
-    /// "2.4U • 15g", or whichever of the two the snapshot has.
-    private func treatmentsText(_ s: GlucoseSnapshot) -> String? {
-        let parts = [
-            s.iob != nil ? SlimFormat.metric(.iob, s, unitSpacing: "") : nil,
-            s.cob != nil ? SlimFormat.metric(.cob, s, unitSpacing: "") : nil,
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    /// Scheduled basal, then the running temp basal when it differs: "0.6→0".
+    private func basalText(_ s: GlucoseSnapshot) -> String {
+        LAFormat.basal(s).replacingOccurrences(of: " → ", with: "→")
     }
 }
 
@@ -1029,6 +1031,7 @@ struct SlimSmallView: View {
 /// column's line spacing can be worked out from their real cap heights.
 private enum SmallMetrics {
     static let spacing: CGFloat = 6
+    static let columnExtraGap: CGFloat = 4
     static let graphMinWidth: CGFloat = 56
 
     private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
