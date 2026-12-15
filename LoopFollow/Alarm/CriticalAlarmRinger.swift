@@ -69,7 +69,7 @@ enum CriticalAlarmRinger {
         content.subtitle = Observable.shared.bgText.value + " "
             + Observable.shared.directionText.value + " "
             + Observable.shared.deltaText.value
-        if let body = BGWords.body(subtitle: content.subtitle, adding: body) {
+        if let body = AlarmDetails.body(AlarmDetails.current(), adding: body) {
             content.body = body
         }
         content.categoryIdentifier = "category"

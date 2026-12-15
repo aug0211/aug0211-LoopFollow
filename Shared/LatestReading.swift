@@ -7,7 +7,7 @@
 
     import Foundation
 
-    /// The newest BG line the Live Activity showed, "69 → +5", saved by the widget
+    /// The newest BG line the Live Activity showed, "69 → +5", and its treatment details, saved by the widget
     /// extension each time it draws. LF Hub sends a repeating alarm again every minute
     /// with the BG from when it fired; the notification service puts this line in its
     /// place, so each alert shows the current BG.
@@ -17,13 +17,15 @@
             let date: TimeInterval
             /// BG, arrow and delta, as an alarm's subtitle has them.
             let text: String
+            /// IOB, COB, basal and override (`AlarmDetails`).
+            var details: String?
         }
 
         private static let key = "la.latestReading"
 
         /// Keeps the newer of this and the saved reading.
-        static func save(date: Date, text: String) {
-            let new = Saved(date: date.timeIntervalSince1970, text: text)
+        static func save(date: Date, text: String, details: String?) {
+            let new = Saved(date: date.timeIntervalSince1970, text: text, details: details)
             if let saved = load(), saved == new || saved.date > new.date { return }
             if let data = try? JSONEncoder().encode(new) {
                 LAAppGroupSettings.slimStore?.set(data, forKey: key)

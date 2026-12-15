@@ -240,8 +240,8 @@ class AlarmManager {
         content.subtitle += Observable.shared.bgText.value + " "
         content.subtitle += Observable.shared.directionText.value + " "
         content.subtitle += Observable.shared.deltaText.value
-        // Fork: the BG in words above any body, "BG low, slightly increasing".
-        if let body = BGWords.body(subtitle: content.subtitle, adding: body) {
+        // Fork: IOB, COB, basal and any override above the body.
+        if let body = AlarmDetails.body(AlarmDetails.current(), adding: body) {
             content.body = body
         }
         content.categoryIdentifier = "category"

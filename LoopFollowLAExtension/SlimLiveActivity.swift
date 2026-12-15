@@ -973,11 +973,12 @@ private enum SlimFormat {
 
 // MARK: - Latest reading
 
-/// Saves the reading on screen, "69 → +5", for LF Hub alarm notifications.
+/// Saves the reading on screen, "69 → +5", and its details for LF Hub alarm notifications.
 func saveLatestReading(_ s: GlucoseSnapshot) {
     guard s.glucose > 0 else { return }
     LALatestReading.save(date: s.updatedAt,
-                         text: "\(LAFormat.glucose(s)) \(LAFormat.trendArrow(s)) \(LAFormat.delta(s))")
+                         text: "\(LAFormat.glucose(s)) \(LAFormat.trendArrow(s)) \(LAFormat.delta(s))",
+                         details: AlarmDetails.text(s))
 }
 
 // MARK: - Standard style

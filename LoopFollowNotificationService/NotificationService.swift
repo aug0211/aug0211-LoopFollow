@@ -82,7 +82,7 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
 
-        // Fork: the current BG, also in words; a repeat alerts only after a new reading.
+        // Fork: the current BG and treatments; a repeat alerts only after a new reading.
         let alerts = HubAlarmSubtitle.refresh(content, alarmID: alarmID)
         let receipt = userInfo["lfhubReceipt"] as? String
         let ringsSystemAlarm = delivery == .systemAlarm
