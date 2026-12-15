@@ -102,9 +102,10 @@
             Section(
                 header: Text("CarPlay and Watch"),
                 footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with either style:"
-                    + " the Slim lock screen's row in two lines, in the card color, with the slots in "
+                    + " BG, arrow and the Next to arrow slot on top, the other slots under them, as large as"
+                    + " the space allows, in the card color. The slots are set in "
                     + (style == .slim ? "Slim Slots - Lock Screen." : "Slots - Expanded Dynamic Island.")
-                    + " Graph draws behind it, over the last 3 hours.")
+                    + " Graph draws behind it in BG colors, over the last 3 hours.")
             ) {
                 Toggle("Graph", isOn: setting($carPlayGraph, LAAppGroupSettings.setCarPlayGraph, "carplay graph changed"))
             }
