@@ -987,9 +987,18 @@ func saveLatestReading(_ s: GlucoseSnapshot) {
 enum StandardMetrics {
     static let topPadding: CGFloat = 8
     static let gridRowSpacing: CGFloat = 4
-    /// Two 72 pt grid columns and the 12 pt gap between them.
-    static let gridWidth: CGFloat = 2 * 72 + 12
-    static let deltaFont = Font.system(size: 20, weight: .semibold, design: .rounded)
+    static let gridColumnSpacing: CGFloat = 8
+    /// Two 62 pt grid columns and the gap between them.
+    static let gridWidth: CGFloat = 2 * 62 + gridColumnSpacing
+
+    /// BG, arrow and delta, the last two raised so their middles are level with the
+    /// BG's, half its cap height up.
+    static let glucoseUIFont = rounded(46, .bold)
+    static let arrowUIFont = rounded(32, .bold)
+    static let deltaUIFont = rounded(28, .semibold)
+    static let deltaFont = Font(deltaUIFont as CTFont)
+    static let arrowRaise = (glucoseUIFont.capHeight - arrowUIFont.capHeight) / 2
+    static let deltaRaise = (glucoseUIFont.capHeight - deltaUIFont.capHeight) / 2
     static let stripFont = Font.system(size: 12, weight: .semibold, design: .rounded)
 
     /// 41 pt; 8 less while the override strip takes the last line, which is that much
@@ -1000,9 +1009,15 @@ enum StandardMetrics {
         if s.cgmSensorState != nil { height -= 22 }
         return max(height, 20)
     }
+
+    private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
+        let font = UIFont.systemFont(ofSize: size, weight: weight)
+        guard let descriptor = font.fontDescriptor.withDesign(.rounded) else { return font }
+        return UIFont(descriptor: descriptor, size: size)
+    }
 }
 
-/// "(-4)" beside the Standard card's arrow, as Slim's small value.
+/// "(-4)" beside the Standard card's arrow, as Slim's small value, its middle level with the BG's.
 struct StandardDeltaText: View {
     let snapshot: GlucoseSnapshot
 
@@ -1013,6 +1028,7 @@ struct StandardDeltaText: View {
             .foregroundStyle(.white.opacity(0.80))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.deltaRaise }
     }
 }
 

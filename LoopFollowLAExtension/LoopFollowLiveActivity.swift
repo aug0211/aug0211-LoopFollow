@@ -223,6 +223,8 @@ private struct LockScreenLiveActivityView: View {
                             .foregroundStyle(.white.opacity(0.95))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
+                            // Fork: raised so its middle is level with the BG's.
+                            .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
 
                         // Fork: delta in parentheses beside the arrow, as in Slim.
                         StandardDeltaText(snapshot: s)
@@ -236,11 +238,11 @@ private struct LockScreenLiveActivityView: View {
                     .padding(.vertical, 8)
 
                 VStack(spacing: StandardMetrics.gridRowSpacing) { // Fork: rows closer.
-                    HStack(spacing: 12) {
+                    HStack(spacing: StandardMetrics.gridColumnSpacing) { // Fork: columns closer.
                         SlotView(option: slotConfig[0], snapshot: s)
                         SlotView(option: slotConfig[1], snapshot: s)
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: StandardMetrics.gridColumnSpacing) {
                         SlotView(option: slotConfig[2], snapshot: s)
                         SlotView(option: slotConfig[3], snapshot: s)
                     }
