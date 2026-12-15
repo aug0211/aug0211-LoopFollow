@@ -538,11 +538,9 @@ private struct DynamicIslandBottomView: View {
             }
         } else {
             VStack(spacing: 2) {
-                StandardIslandGraphRow(snapshot: snapshot)
                 ActiveAdjustmentsView(snapshot: snapshot)
                 sensorStateText
-                // Fork: time since the reading, ticking as in Slim.
-                StandardReadingAge(snapshot: snapshot, label: "Updated")
+                Text("Updated at: \(LAFormat.updated(snapshot))")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)

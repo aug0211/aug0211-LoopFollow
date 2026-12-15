@@ -152,14 +152,6 @@ private enum SlimMetrics {
     /// meets the large slot's cap top.
     static let rightStackSpacing: CGFloat =
         (rightLargeUIFont.capHeight - rightStackUIFont.capHeight) - rightStackUIFont.lineHeight
-
-    /// Time since reading is sized by "00:00" (or "00m" on the dimmed screen), one
-    /// digit wider than it reads for its first 10 minutes. That digit's width, while
-    /// the reading is under 9 minutes old, so the gap to the stack is the visible one.
-    static func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
-        guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 9 * 60 else { return 0 }
-        return ("0" as NSString).size(withAttributes: [.font: rightLargeUIFont]).width
-    }
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
     /// Gap above the override and temp target strip.
@@ -254,12 +246,12 @@ struct SlimLockScreenView: View {
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                     .trimmedToCaps(SlimMetrics.rightStackUIFont)
 
+                    // Time since reading keeps the full width of "00:00" (or "0:00:00"), so
+                    // it reaches 10:00 without running into the stack.
                     SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
                         .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
                         .trimmedToCaps(SlimMetrics.rightLargeUIFont)
-                        // The free digit "00:00" keeps until 10 minutes sits under the stack's end.
-                        .padding(.leading, -SlimMetrics.spareTimerWidth(slots[1], s))
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -535,9 +527,10 @@ private struct SlimExpandedBottomView: View {
         let hasLeft = looping && (adjustments.isActive || profile != nil)
         let hasValues = !looping || slots.contains { !$0.isEmpty }
         let overrideOn = looping && adjustments.overrideName != nil
+        let readings = LAAppGroupSettings.islandGraph() ? slimGraphReadings(snapshot) : nil
 
         VStack(spacing: SlimMetrics.expandedGraphToBar) {
-            ExpandedIslandGraph(snapshot: snapshot, height: SlimMetrics.expandedGraphHeight,
+            ExpandedIslandGraph(readings: readings, unit: snapshot.unit, height: SlimMetrics.expandedGraphHeight,
                                 trailingInset: SlimMetrics.expandedBottomInset)
 
             if hasLeft || hasValues {
@@ -583,32 +576,18 @@ struct StandardGraphRow: View {
 
 // MARK: - Expanded island graph
 
-/// The expanded island's sparkline; nothing when its Graph setting is off.
+/// The expanded island's sparkline; nothing while its Graph setting is off (readings nil).
 private struct ExpandedIslandGraph: View {
-    let snapshot: GlucoseSnapshot
+    let readings: [LARecentReadings.Reading]?
+    let unit: GlucoseSnapshot.Unit
     let height: CGFloat
-    var trailingInset: CGFloat = 0
+    let trailingInset: CGFloat
 
     var body: some View {
-        if LAAppGroupSettings.islandGraph() {
-            LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
+        if let readings {
+            LoopFollowSparkline(readings: readings, unit: unit)
                 .frame(height: height)
                 .padding(.trailing, trailingInset)
-        }
-    }
-}
-
-/// Graph at the top of the Standard expanded island's bottom region.
-struct StandardIslandGraphRow: View {
-    let snapshot: GlucoseSnapshot
-
-    /// Short enough to keep the expanded island under the system's 160 pt height limit.
-    private static let height: CGFloat = 36
-
-    var body: some View {
-        if LAAppGroupSettings.islandGraph() {
-            ExpandedIslandGraph(snapshot: snapshot, height: Self.height)
-                .padding(.bottom, 4)
         }
     }
 }
@@ -623,10 +602,16 @@ private extension LARecentReadings.Reading {
 
 /// Saved readings plus the one on screen, oldest first. Saving the one on
 /// screen keeps the history filling in while LF Hub sends the updates.
+/// Read once per render by the view that holds the graphs.
 private func slimGraphReadings(_ s: GlucoseSnapshot) -> [LARecentReadings.Reading] {
     let current = LARecentReadings.Reading(snapshot: s)
-    LARecentReadings.merge([current])
-    return LARecentReadings.combine(LARecentReadings.load(), [current])
+    let saved = LARecentReadings.load()
+    let readings = LARecentReadings.combine(saved, [current])
+    // Written only when the reading on screen isn't saved yet, so once per update.
+    if readings != saved {
+        LARecentReadings.merge([current])
+    }
+    return readings
 }
 
 /// BG in the user's unit, for graph positions and labels.
@@ -1189,13 +1174,15 @@ struct SlimSmallView: View {
     var body: some View {
         let s = snapshot
         let adjustments = SlimAdjustments(snapshot: s)
+        // Read once for both rows; nil while the graph is off.
+        let readings = LAAppGroupSettings.lockScreenGraph() ? slimGraphReadings(s) : nil
 
         VStack(spacing: SmallMetrics.stripSpacing) {
             // Where the IOB, COB and basal column and the graph don't both fit, as on
             // the watch, the graph stays.
             ViewThatFits(in: .horizontal) {
-                row(s, treatments: true)
-                row(s, treatments: false)
+                row(s, readings: readings, treatments: true)
+                row(s, readings: readings, treatments: false)
             }
             .frame(maxHeight: .infinity)
 
@@ -1216,7 +1203,7 @@ struct SlimSmallView: View {
         .padding(.vertical, 6)
     }
 
-    private func row(_ s: GlucoseSnapshot, treatments: Bool) -> some View {
+    private func row(_ s: GlucoseSnapshot, readings: [LARecentReadings.Reading]?, treatments: Bool) -> some View {
         let bgColor: Color = LAAppGroupSettings.cardColor()
             ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
 
@@ -1252,8 +1239,8 @@ struct SlimSmallView: View {
             .lineLimit(1)
             .fixedSize()
 
-            if LAAppGroupSettings.lockScreenGraph() {
-                LoopFollowSparkline(readings: slimGraphReadings(s), unit: s.unit)
+            if let readings {
+                LoopFollowSparkline(readings: readings, unit: s.unit)
                     .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer(minLength: 0)
