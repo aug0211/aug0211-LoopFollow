@@ -202,7 +202,6 @@ final class WatchHub: ObservableObject {
         static let sentAt = "watchHubSentAt"
         static let toldPhoneAt = "watchHubToldPhoneAt"
         static let pending = "watchHubPendingHandled"
-        static let askedCritical = "watchHubAskedCritical"
     }
 
     /// The APN key the hub pushes to the watch with, as the iPhone said: LoopFollow's own, which
@@ -477,13 +476,13 @@ final class WatchHub: ObservableObject {
     }
 
     /// Whether the watch delivers critical alerts, so the hub's copy of an alarm the iPhone sounds
-    /// as a critical alert is critical here too. Asks once, while the app is open.
+    /// as a critical alert is critical here too. While it is not, asks while the app is open:
+    /// watchOS shows the question until it is answered, and nothing once it is.
     private func criticalAlertsAllowed() async -> Bool {
         let center = UNUserNotificationCenter.current()
-        if !defaults.bool(forKey: Key.askedCritical), WKApplication.shared().applicationState == .active {
-            defaults.set(true, forKey: Key.askedCritical)
-            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge, .criticalAlert])
-        }
+        if await center.notificationSettings().criticalAlertSetting == .enabled { return true }
+        guard WKApplication.shared().applicationState == .active else { return false }
+        _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge, .criticalAlert])
         return await center.notificationSettings().criticalAlertSetting == .enabled
     }
 
