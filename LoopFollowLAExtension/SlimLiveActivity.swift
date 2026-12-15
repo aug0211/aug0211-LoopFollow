@@ -132,8 +132,10 @@ private struct RenewalCardOverlay: View {
 private enum SlimMetrics {
     static let horizontalPadding: CGFloat = 16
     static let verticalPadding: CGFloat = 12
-    /// Gap between BG, arrow and the small value.
-    static let leftSpacing: CGFloat = 8
+    /// One gap between the lock screen's parts: BG, arrow and the small value; either side
+    /// of the graph; the stack and the large slot.
+    static let gap: CGFloat = 6
+    static let leftSpacing: CGFloat = gap
 
     static let glucoseFont = Font.system(size: 34, weight: .bold)
     static let smallValueFont = Font.system(size: 20, weight: .semibold)
@@ -145,7 +147,7 @@ private enum SlimMetrics {
     static let rightStackUIFont = UIFont.systemFont(ofSize: 12, weight: .semibold)
     static let rightLargeFont = Font(rightLargeUIFont as CTFont)
     static let rightStackFont = Font(rightStackUIFont as CTFont)
-    static let rightGap: CGFloat = 6
+    static let rightGap: CGFloat = gap
     /// With the stack's last baseline on the large slot's, its first line's cap top
     /// meets the large slot's cap top.
     static let rightStackSpacing: CGFloat =
@@ -153,8 +155,7 @@ private enum SlimMetrics {
 
     /// Time since reading is sized by "00:00" (or "00m" on the dimmed screen), one
     /// digit wider than it reads for its first 10 minutes. That digit's width, while
-    /// the reading is under 9 minutes old; past 10 minutes the first digit sits over
-    /// the graph's end.
+    /// the reading is under 9 minutes old, so the gap to the stack is the visible one.
     static func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
         guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 9 * 60 else { return 0 }
         return ("0" as NSString).size(withAttributes: [.font: rightLargeUIFont]).width
@@ -175,7 +176,7 @@ private enum SlimMetrics {
 
     /// Optional sparkline in the card's middle: as tall as the BG line.
     static let lockScreenGraphHeight: CGFloat = 40
-    static let lockScreenGraphGap: CGFloat = 8
+    static let lockScreenGraphGap: CGFloat = gap
 
     // Expanded Dynamic Island, measured from the island's edges (374 pt wide).
 
@@ -242,16 +243,9 @@ struct SlimLockScreenView: View {
                     Spacer(minLength: 8)
                 }
 
-                // Slot 2 large on its own, then slots 3 and 4 stacked beside it, spaced
-                // so the stack's top and bottom meet the large slot's: "4:59  2.4 U / 15 g".
+                // Slots 3 and 4 stacked, then slot 2 large at the far right, spaced so
+                // the stack's top and bottom meet the large slot's: "2.4 U / 15 g  4:59".
                 HStack(alignment: .lastTextBaseline, spacing: SlimMetrics.rightGap) {
-                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
-                        .font(SlimMetrics.rightLargeFont)
-                        .foregroundStyle(.white)
-                        .trimmedToCaps(SlimMetrics.rightLargeUIFont)
-                        // The graph runs on under the digit "00:00" keeps free until then.
-                        .padding(.leading, -SlimMetrics.spareTimerWidth(slots[1], s))
-
                     VStack(alignment: .leading, spacing: SlimMetrics.rightStackSpacing) {
                         SlimSlots([slots[2]], s, unitSpacing: " ", alignment: .leading)
                         SlimSlots([slots[3]], s, unitSpacing: " ", alignment: .leading)
@@ -259,6 +253,13 @@ struct SlimLockScreenView: View {
                     .font(SlimMetrics.rightStackFont)
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                     .trimmedToCaps(SlimMetrics.rightStackUIFont)
+
+                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
+                        .font(SlimMetrics.rightLargeFont)
+                        .foregroundStyle(.white)
+                        .trimmedToCaps(SlimMetrics.rightLargeUIFont)
+                        // The free digit "00:00" keeps until 10 minutes sits under the stack's end.
+                        .padding(.leading, -SlimMetrics.spareTimerWidth(slots[1], s))
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
