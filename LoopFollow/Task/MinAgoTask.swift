@@ -53,7 +53,7 @@ extension MainViewController {
 
         // Determine the next run interval based on the current state
         let nextUpdateInterval: TimeInterval
-        nextUpdateInterval = 1.0
+        nextUpdateInterval = minAgoInterval(secondsAgo: secondsAgo) // Fork
         TaskScheduler.shared.rescheduleTask(id: .minAgoUpdate, to: Date().addingTimeInterval(nextUpdateInterval))
     }
 }

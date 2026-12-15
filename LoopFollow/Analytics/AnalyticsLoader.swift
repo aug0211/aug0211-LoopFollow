@@ -241,7 +241,7 @@ enum AnalyticsLoader {
             if let id = treatment["_id"] as? String {
                 guard seen.insert(id).inserted else { continue }
             }
-            guard let text = treatment["created_at"] as? String, let date = parseDate(text) else { continue }
+            guard let text = treatment["created_at"] as? String, let date = NightscoutValues.date(text) else { continue }
             let event = treatment["eventType"] as? String ?? ""
             let carbAmount = number(treatment["carbs"]) ?? 0
             let fat = number(treatment["fat"]) ?? 0
@@ -281,30 +281,6 @@ enum AnalyticsLoader {
             profiles: [],
             timeZone: timeZone
         )
-    }
-
-    private static let offsetPattern = try! NSRegularExpression(pattern: "[\\+\\-]\\d{2}:\\d{2}$")
-    private static let fractionPattern = try! NSRegularExpression(pattern: "\\.\\d+")
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = TimeZone(abbreviation: "UTC")
-        return formatter
-    }()
-
-    /// Reads a date the same way as NightscoutValues.date, but with the formatter and patterns made once.
-    private static func parseDate(_ rawString: String) -> Date? {
-        var text = rawString
-        if text.hasSuffix("Z") {
-            text = String(text.dropLast())
-        } else if let match = offsetPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-                  let offset = Range(match.range, in: text)
-        {
-            text.removeSubrange(offset)
-        }
-        text = fractionPattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
-        return dateFormatter.date(from: text)
     }
 
     /// One reading per minute (several uploaders can send the same one).

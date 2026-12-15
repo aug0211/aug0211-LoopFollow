@@ -805,6 +805,7 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         // runMigrationsIfNeeded() will always pass. Catches the case where viewDidLoad
         // ran during a BGAppRefreshTask background launch and deferred migrations.
         runMigrationsIfNeeded()
+        TaskScheduler.shared.rescheduleTask(id: .minAgoUpdate, to: Date()) // Fork: back to every second.
         HubBundle.shared.startListening()
         HubClient.shared.retryUnregistrationWhileActive()
         Task {
