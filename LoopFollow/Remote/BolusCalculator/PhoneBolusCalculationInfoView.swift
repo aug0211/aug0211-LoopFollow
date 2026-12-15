@@ -73,7 +73,7 @@ struct PhoneBolusCalculationInfoView: View {
                     }
                 } else {
                     Section {
-                        Text(calculator.isLoading ? "Loading calculator inputs…" : (calculator.lastError ?? "Glucose and a valid insulin sensitivity factor are required for a calculation."))
+                        Text(calculator.isLoading ? "Loading calculator inputs…" : (calculator.lastError ?? calculator.unavailableReason ?? "Glucose and a valid insulin sensitivity factor are required for a calculation."))
                             .foregroundStyle(.secondary)
                     }
                 }

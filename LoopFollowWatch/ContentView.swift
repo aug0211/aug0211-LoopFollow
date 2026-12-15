@@ -267,7 +267,7 @@ struct ContentView: View {
                 // Row 3: Chart — takes all remaining space
                 BGChartView(
                     bgHistory: bgFetcher.bgHistory,
-                    loopStatus: bgFetcher.loopStatus,
+                    loopStatus: displayStatus, // Fork: scrolled predictions come from the scroll status.
                     treatments: bgFetcher.treatments,
                     tempTargetEntries: bgFetcher.tempTargetEntries,
                     overrideEntries: bgFetcher.overrideEntries,
@@ -328,7 +328,8 @@ struct ContentView: View {
     }
 
     private var displayStatus: LoopStatus? {
-        bgFetcher.loopStatus
+        // Fork: scrolling shows its own historical status and leaves the live one alone.
+        isTimeTravel ? (bgFetcher.scrollStatus ?? bgFetcher.loopStatus) : bgFetcher.loopStatus
     }
 
     /// Whether Trio looped successfully on the most recent BG reading.

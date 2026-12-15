@@ -92,7 +92,26 @@ class BGFetcher: ObservableObject {
     /// Insulin sent from the watch not yet reflected in remote IOB.
     /// Subtracted from the recommended bolus so the user doesn't
     /// double-dose while waiting for the next loop cycle.
-    var pendingInsulin: Double = 0
+    private(set) var pendingInsulin: Double = 0
+
+    /// When the last watch bolus was sent. Pending insulin clears only once
+    /// a devicestatus written after this arrives.
+    private(set) var pendingInsulinSentAt: Date?
+    /// Seconds after a send before a loop status counts as having seen the bolus.
+    static let pendingInsulinMargin: TimeInterval = 90
+
+    /// Source time of the live devicestatus; nil when absent or unreadable.
+    private(set) var deviceStatusDate: Date?
+
+    /// The last live devicestatus refresh failed or could not be read.
+    private(set) var deviceStatusRefreshFailed = false
+
+    /// Devicestatus fetched for chart scrolling. Display only, never used for a dose.
+    @Published private(set) var scrollStatus: LoopStatus?
+
+    /// Inputs older than these give no calculated dose.
+    private static let maxBGAge: TimeInterval = 10 * 60
+    private static let maxDeviceStatusAge: TimeInterval = 15 * 60
 
     // Treatment data for chart display
     @Published var treatments: [Treatment] = []
@@ -307,6 +326,8 @@ class BGFetcher: ObservableObject {
                     self.lastError = nil
                     self.activeSource = "Nightscout"
                     self.updateWidgetData()
+                    // New BG can lift a "BG too old" block.
+                    self.updateRecommendedBolus()
                 }
             }
         } catch {
@@ -336,7 +357,11 @@ class BGFetcher: ObservableObject {
         components?.queryItems = queryItems
 
         guard let url = components?.url else {
-            completion?()
+            DispatchQueue.main.async {
+                self.deviceStatusRefreshFailed = true
+                self.updateRecommendedBolus()
+                completion?()
+            }
             return
         }
 
@@ -345,10 +370,20 @@ class BGFetcher: ObservableObject {
         request.timeoutInterval = 10
 
         URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+            let parsed: Bool
             if let self = self, error == nil, let data = data {
-                self.parseDeviceStatus(data: data)
+                parsed = self.parseDeviceStatus(data: data)
+            } else {
+                parsed = false
             }
-            DispatchQueue.main.async { completion?() }
+            DispatchQueue.main.async {
+                // A failed refresh blocks the calculated dose until one succeeds.
+                if !parsed {
+                    self?.deviceStatusRefreshFailed = true
+                    self?.updateRecommendedBolus()
+                }
+                completion?()
+            }
         }.resume()
     }
 
@@ -376,17 +411,21 @@ class BGFetcher: ObservableObject {
 
         URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
             guard let self = self, error == nil, let data = data else { return }
-            self.parseDeviceStatus(data: data)
+            self.parseDeviceStatus(data: data, historical: true)
         }.resume()
     }
 
-    private func parseDeviceStatus(data: Data) {
+    /// `historical` goes to `scrollStatus` only, so chart scrolling never
+    /// replaces the live status the calculator uses. Returns false when no
+    /// status could be read.
+    @discardableResult
+    private func parseDeviceStatus(data: Data, historical: Bool = false) -> Bool {
         guard let json = try? JSONSerialization.jsonObject(with: data, options: []),
               let entries = json as? [[String: Any]],
               let lastEntry = entries.first
         else {
             DispatchQueue.main.async { self.statusMatchesScroll = true }
-            return
+            return false
         }
 
         let formatter = ISO8601DateFormatter()
@@ -394,10 +433,45 @@ class BGFetcher: ObservableObject {
 
         // Detect Loop vs OpenAPS
         if let loopRecord = lastEntry["loop"] as? [String: Any] {
-            parseLoopDeviceStatus(entry: lastEntry, loopRecord: loopRecord, formatter: formatter)
+            parseLoopDeviceStatus(entry: lastEntry, loopRecord: loopRecord, formatter: formatter, historical: historical)
         } else if let openapsRecord = lastEntry["openaps"] as? [String: Any] {
-            parseOpenAPSDeviceStatus(entry: lastEntry, openapsRecord: openapsRecord, formatter: formatter)
+            parseOpenAPSDeviceStatus(entry: lastEntry, openapsRecord: openapsRecord, formatter: formatter, historical: historical)
+        } else {
+            return false
         }
+        return true
+    }
+
+    /// Source time of a devicestatus record, nil when absent or unreadable.
+    /// Used for data age and pending insulin, so it never falls back to now.
+    private static func sourceDate(_ value: Any?) -> Date? {
+        guard let text = value as? String else { return nil }
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text)
+    }
+
+    /// Main thread. Scrolled statuses go to `scrollStatus`. A live status
+    /// clears pending insulin only when it was written after the last send.
+    private func applyStatus(_ status: LoopStatus, statusDate: Date?, historical: Bool) {
+        updateScheduledBasal(for: status.timestamp)
+        if historical {
+            scrollStatus = status
+            statusMatchesScroll = true
+            return
+        }
+        loopStatus = status
+        deviceStatusDate = statusDate
+        deviceStatusRefreshFailed = false
+        // A loop run just after the send may not have the bolus yet; wait for a later one.
+        if let sentAt = pendingInsulinSentAt, let statusDate = statusDate,
+           statusDate > sentAt.addingTimeInterval(Self.pendingInsulinMargin)
+        {
+            pendingInsulin = 0
+            pendingInsulinSentAt = nil
+        }
+        updateRecommendedBolus()
     }
 
     /// Pump battery percent. Handles the common shapes:
@@ -415,7 +489,7 @@ class BGFetcher: ObservableObject {
         return nil
     }
 
-    private func parseLoopDeviceStatus(entry: [String: Any], loopRecord: [String: Any], formatter: ISO8601DateFormatter) {
+    private func parseLoopDeviceStatus(entry: [String: Any], loopRecord: [String: Any], formatter: ISO8601DateFormatter, historical: Bool) {
         var iob: Double?
         var cob: Double?
         var basalRate: Double?
@@ -519,16 +593,13 @@ class BGFetcher: ObservableObject {
             insulinReq: nil, reason: nil
         )
 
+        let statusDate = Self.sourceDate(loopRecord["timestamp"])
         DispatchQueue.main.async {
-            self.loopStatus = status
-            self.pendingInsulin = 0
-            self.statusMatchesScroll = true
-            self.updateScheduledBasal(for: timestamp)
-            self.updateRecommendedBolus()
+            self.applyStatus(status, statusDate: statusDate, historical: historical)
         }
     }
 
-    private func parseOpenAPSDeviceStatus(entry: [String: Any], openapsRecord: [String: Any], formatter: ISO8601DateFormatter) {
+    private func parseOpenAPSDeviceStatus(entry: [String: Any], openapsRecord: [String: Any], formatter: ISO8601DateFormatter, historical: Bool) {
         var iob: Double?
         var cob: Double?
         var basalRate: Double?
@@ -686,12 +757,9 @@ class BGFetcher: ObservableObject {
             insulinReq: insulinReq, reason: reasonText
         )
 
+        let statusDate = Self.sourceDate(enactedOrSuggested?["timestamp"])
         DispatchQueue.main.async {
-            self.loopStatus = status
-            self.pendingInsulin = 0
-            self.statusMatchesScroll = true
-            self.updateScheduledBasal(for: timestamp)
-            self.updateRecommendedBolus()
+            self.applyStatus(status, statusDate: statusDate, historical: historical)
         }
     }
 
@@ -762,7 +830,34 @@ class BGFetcher: ObservableObject {
         return result ?? schedule.last?.value
     }
 
+    /// Call on main after a watch bolus is sent. It counts against the dose
+    /// until a devicestatus written after this send arrives.
+    func recordSentInsulin(_ units: Double) {
+        pendingInsulin += units
+        pendingInsulinSentAt = Date()
+        updateRecommendedBolus()
+    }
+
+    /// Why no dose should be calculated now, or nil when inputs are fresh.
+    /// Short, for the bolus screen's one-line text.
+    func staleInputReason(now: Date = Date()) -> String? {
+        guard let bgDate = currentBG?.timestamp, now.timeIntervalSince(bgDate) <= Self.maxBGAge else {
+            return "BG too old"
+        }
+        guard let statusDate = deviceStatusDate else { return "no loop data" }
+        if now.timeIntervalSince(statusDate) > Self.maxDeviceStatusAge { return "loop too old" }
+        if lastError != nil || deviceStatusRefreshFailed { return "refresh failed" }
+        return nil
+    }
+
     func updateRecommendedBolus() {
+        // No dose from old inputs or after a failed refresh.
+        guard staleInputReason() == nil else {
+            recommendedBolus = 0
+            bolusCalc = nil
+            return
+        }
+
         // For Loop: use the pre-calculated recommendedBolus from devicestatus if available
         if let recBolus = loopStatus?.recommendedBolus {
             recommendedBolus = max(0, recBolus - pendingInsulin)

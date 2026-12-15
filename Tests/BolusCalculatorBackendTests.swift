@@ -103,7 +103,34 @@ struct BolusCalculatorBackendTests {
         #expect(status.carbRatio == 7.5)
         #expect(status.isf == nil)
         #expect(status.currentTarget == nil)
+        // Undated status: pending insulin stays.
+        #expect(state.pendingInsulin == 0.5)
+    }
+
+    @Test("Pending insulin clears only for a device status written after the bolus")
+    func pendingInsulinNeedsNewerStatus() throws {
+        let state = PhoneMealCalculationState()
+        state.pendingInsulin = 0.5
+        state.pendingInsulinSentAt = try #require(ISO8601DateFormatter().date(from: "2026-11-03T13:00:00Z"))
+        #expect(state.parseDeviceStatus(data: Data(#"[{"loop":{"timestamp":"2026-11-03T12:58:00Z","iob":{"iob":1}}}]"#.utf8)))
+        #expect(state.pendingInsulin == 0.5)
+        #expect(state.parseDeviceStatus(data: Data(#"[{"loop":{"timestamp":"2026-11-03T13:01:00Z","iob":{"iob":1}}}]"#.utf8)))
+        #expect(state.pendingInsulin == 0.5)
+        #expect(state.parseDeviceStatus(data: Data(#"[{"loop":{"timestamp":"2026-11-03T13:03:00Z","iob":{"iob":1.5}}}]"#.utf8)))
         #expect(state.pendingInsulin == 0)
+        #expect(state.pendingInsulinSentAt == nil)
+    }
+
+    @Test("Old glucose or device status gives no calculation")
+    func staleInputs() {
+        let state = state()
+        #expect(state.staleInputReason(now: now) != nil)
+        state.deviceStatusTimestamp = now
+        #expect(state.staleInputReason(now: now.addingTimeInterval(10 * 60)) == nil)
+        #expect(state.staleInputReason(now: now.addingTimeInterval(10 * 60 + 1)) != nil)
+        state.currentBG = .init(bgValue: 160, timestamp: now.addingTimeInterval(10 * 60), delta: nil)
+        #expect(state.staleInputReason(now: now.addingTimeInterval(15 * 60)) == nil)
+        #expect(state.staleInputReason(now: now.addingTimeInterval(15 * 60 + 1)) != nil)
     }
 
     @Test("OpenAPS enacted fallback and reason COB match watch decoding")

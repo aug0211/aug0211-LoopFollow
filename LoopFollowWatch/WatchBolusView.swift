@@ -30,6 +30,10 @@ struct WatchBolusView: View {
     @State private var bolusMode: BolusCalculatorMode = .standard
     @State private var showCelebration = false
     @State private var isRefreshing = true
+    /// A bolus or meal command is in flight; blocks a second send.
+    @State private var isSending = false
+    /// The bolus went through but the carbs did not. Retry sends only the carbs.
+    @State private var carbsFailed = false
     /// "Remind me to eat" minutes for this command; nil is off.
     @State private var reminderMinutes: Int?
 
@@ -45,6 +49,8 @@ struct WatchBolusView: View {
     }
 
     private var calculatedRecommendation: Double? {
+        // No dose from old inputs or after a failed refresh.
+        guard bgFetcher.staleInputReason() == nil else { return nil }
         guard bgFetcher.bolusCalc != nil || bgFetcher.loopStatus?.recommendedBolus != nil else { return nil }
         // Corrections use the same recommended percentage as a standard meal.
         // The underlying calculator is unchanged; the cap still applies on selection.
@@ -66,6 +72,7 @@ struct WatchBolusView: View {
     }
 
     private var calculatedText: String {
+        if let reason = bgFetcher.staleInputReason() { return "No calc: \(reason)" }
         guard let recommendation = calculatedRecommendation else { return "Calculated: Unavailable" }
         return String(format: "Calculated: %.2f U", recommendation)
     }
@@ -78,9 +85,20 @@ struct WatchBolusView: View {
                         VStack {
                             Spacer()
                             Text(result)
-                                .font(.system(size: 24, weight: .bold))
-                                .foregroundColor(isError ? .red : .green)
+                                .font(.system(size: carbsFailed ? 20 : 24, weight: .bold))
+                                .foregroundColor(carbsFailed ? .orange : (isError ? .red : .green))
                                 .multilineTextAlignment(.center)
+                            if carbsFailed, let meal = pendingMeal {
+                                Button(isSending ? "Sending..." : "Retry carbs") {
+                                    guard !isSending else { return }
+                                    isSending = true
+                                    sendMeal(meal, reminder: nil, bolusReminder: config.offersMealReminder ? reminderMinutes : nil)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.yellow)
+                                .disabled(isSending)
+                                .padding(.top, 6)
+                            }
                             Spacer()
                         }
                         CelebrationOverlay(isActive: $showCelebration)
@@ -191,7 +209,7 @@ struct WatchBolusView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
-                    .disabled(amount <= 0 && pendingMeal == nil)
+                    .disabled((amount <= 0 && pendingMeal == nil) || isSending)
                 }
             }
             .modifier(CrownRotationModifier(
@@ -244,9 +262,10 @@ struct WatchBolusView: View {
             .onChange(of: calculatorSettings) { settings in
                 bolusMode = settings.validMode(bolusMode)
             }
-            .navigationBarBackButtonHidden(showConfirm)
+            .navigationBarBackButtonHidden(showConfirm || isSending)
             .toolbar {
-                if showConfirm {
+                // No way back while a send is in flight.
+                if showConfirm && !isSending {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {
                             showConfirm = false
@@ -365,6 +384,9 @@ struct WatchBolusView: View {
     }
 
     private func sendBolusAndMeal() {
+        // One send at a time: a second confirm must not send another bolus.
+        guard !isSending else { return }
+        isSending = true
         // The reminder rides on the first command: the bolus when there is one.
         let reminder = config.offersMealReminder ? reminderMinutes : nil
         if confirmedAmount > 0 {
@@ -374,6 +396,8 @@ struct WatchBolusView: View {
         } else if let meal = pendingMeal {
             // Skip (0U) — send meal only
             sendMeal(meal, reminder: reminder)
+        } else {
+            isSending = false
         }
     }
 
@@ -382,12 +406,12 @@ struct WatchBolusView: View {
             amount: confirmedAmount, config: config, reminderMinutes: reminder, reminderCarbs: pendingMeal?.carbs ?? 0
         ) { success, error in
             if success {
-                bgFetcher.pendingInsulin += confirmedAmount
-                bgFetcher.updateRecommendedBolus()
+                bgFetcher.recordSentInsulin(confirmedAmount)
                 if let meal = pendingMeal {
                     // Bolus succeeded — now safe to send carbs
                     sendMeal(meal, reminder: nil, bolusReminder: reminder)
                 } else {
+                    isSending = false
                     bgFetcher.pendingCarbs = 0
                     resultMessage = "Bolus sent!"
                     showCelebration = CelebrationOverlay.shouldCelebrate()
@@ -398,6 +422,7 @@ struct WatchBolusView: View {
                     autoDismiss()
                 }
             } else {
+                isSending = false
                 bgFetcher.pendingCarbs = 0
                 resultMessage = error ?? "Failed"
                 isError = true
@@ -422,8 +447,11 @@ struct WatchBolusView: View {
             // Always clear pending carbs — whether the send succeeded or failed,
             // the meal flow is done and we must not double-count.
             bgFetcher.pendingCarbs = 0
+            isSending = false
 
             if success {
+                carbsFailed = false
+                isError = false
                 if confirmedAmount > 0 {
                     resultMessage = "Bolus + Meal\nsent!"
                     showCelebration = CelebrationOverlay.shouldCelebrate()
@@ -441,6 +469,11 @@ struct WatchBolusView: View {
                     )
                 }
                 autoDismiss()
+            } else if confirmedAmount > 0 {
+                // The bolus already went through. Say so plainly, so it is not sent again.
+                resultMessage = String(format: "%.2f U sent.\nCarbs not sent.", confirmedAmount)
+                carbsFailed = true
+                isError = true
             } else {
                 resultMessage = error ?? "Meal failed"
                 isError = true

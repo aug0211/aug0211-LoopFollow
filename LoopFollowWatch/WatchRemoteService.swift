@@ -672,6 +672,8 @@ class WatchRemoteService {
         }
 
         URLSession.shared.dataTask(with: url) { data, _, error in
+            // The caller updates the screen from this, so reply on the main queue.
+            let reply = { (jwt: String?) in DispatchQueue.main.async { completion(jwt) } }
             // Nightscout's /api/v1/status.json wraps the JWT inside an
             // `authorized` object: { "authorized": { "token": "..." } }.
             // The previous code looked for a top-level `token` and never
@@ -682,10 +684,10 @@ class WatchRemoteService {
                   let authorized = json["authorized"] as? [String: Any],
                   let jwt = authorized["token"] as? String
             else {
-                completion(nil)
+                reply(nil)
                 return
             }
-            completion(jwt)
+            reply(jwt)
         }.resume()
     }
 }

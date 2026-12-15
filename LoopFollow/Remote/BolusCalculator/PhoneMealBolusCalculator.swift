@@ -24,6 +24,8 @@ final class PhoneMealBolusCalculator: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var hasCalculation = false
     @Published private(set) var lastError: String?
+    /// Why there is no calculated dose: old inputs or a failed refresh.
+    @Published private(set) var unavailableReason: String?
 
     private var state = PhoneMealCalculationState()
     private var timer: Timer?
@@ -33,6 +35,7 @@ final class PhoneMealBolusCalculator: ObservableObject {
     private var sourceToken = ""
     private var active = false
     private var profileLoaded = false
+    private var refreshFailed = false
 
     /// Called by a calculator sheet, on the main thread. A correction sheet must
     /// call setCarbs(0) first so an unfinished meal cannot affect its calculation.
@@ -66,6 +69,7 @@ final class PhoneMealBolusCalculator: ObservableObject {
 
     func recordBolus(_ units: Double) {
         state.pendingInsulin += units
+        state.pendingInsulinSentAt = Date()
         publish()
     }
 
@@ -80,17 +84,21 @@ final class PhoneMealBolusCalculator: ObservableObject {
 
     private func publish() {
         state.updateRecommendedBolus()
-        recommendedBolus = state.recommendedBolus
-        fullBolus = state.bolusCalc?.fullBolus
-        bolusCalc = state.bolusCalc
+        // No dose from old inputs or after a failed refresh.
+        let reason: String? = refreshFailed ? "The last calculator refresh failed." : state.staleInputReason(now: Date())
+        let usable = reason == nil
+        unavailableReason = reason
+        recommendedBolus = usable ? state.recommendedBolus : 0
+        fullBolus = usable ? state.bolusCalc?.fullBolus : nil
+        bolusCalc = usable ? state.bolusCalc : nil
         pendingInsulin = state.pendingInsulin
         glucoseTimestamp = state.currentBG?.timestamp
         deviceStatusTimestamp = state.deviceStatusTimestamp
-        upstreamRecommendedBolus = state.loopStatus?.recommendedBolus
+        upstreamRecommendedBolus = usable ? state.loopStatus?.recommendedBolus : nil
         remoteIOB = state.loopStatus?.iob
         calculationUpdatedAt = Date()
         scheduledBasal = state.lookupScheduleValue(state.basalSchedule)
-        hasCalculation = state.bolusCalc != nil || state.loopStatus?.recommendedBolus != nil
+        hasCalculation = usable && (state.bolusCalc != nil || state.loopStatus?.recommendedBolus != nil)
     }
 
     private func refresh() {
@@ -162,6 +170,8 @@ final class PhoneMealBolusCalculator: ObservableObject {
                 if !self.profileLoaded { self.lastError = "Calculator profile could not be read." }
             }
             self.isLoading = false
+            // lastError holds only this refresh's errors here.
+            self.refreshFailed = self.lastError != nil
             self.publish()
             self.tasks.removeAll()
             // Match the watch's adaptive foreground refresh cadence.
@@ -213,6 +223,9 @@ final class PhoneMealCalculationState {
     var deviceStatusTimestamp: Date?
     var pendingCarbs: Double = 0
     var pendingInsulin: Double = 0
+    /// When the last bolus was sent. Pending insulin clears only once a
+    /// device status written after this arrives.
+    var pendingInsulinSentAt: Date?
     var basalSchedule: [(timeAsSeconds: Double, value: Double)] = []
     var isfSchedule: [(timeAsSeconds: Double, value: Double)] = []
     var carbRatioSchedule: [(timeAsSeconds: Double, value: Double)] = []
@@ -235,6 +248,18 @@ final class PhoneMealCalculationState {
             }
         }
         return result ?? schedule.last?.value
+    }
+
+    /// Why no dose should be calculated, or nil when glucose and device status
+    /// are recent. An undated device status counts as old.
+    func staleInputReason(now: Date) -> String? {
+        guard let bgDate = currentBG?.timestamp, now.timeIntervalSince(bgDate) <= 10 * 60 else {
+            return "No glucose reading in the last 10 minutes."
+        }
+        guard let statusDate = deviceStatusTimestamp, now.timeIntervalSince(statusDate) <= 15 * 60 else {
+            return "No device status in the last 15 minutes."
+        }
+        return nil
     }
 
     func updateRecommendedBolus() {
@@ -389,15 +414,20 @@ final class PhoneMealCalculationState {
             loopStatus = LoopStatus(iob: iob, cob: cob, recommendedBolus: nil, isf: isf, carbRatio: carbRatio, currentTarget: currentTarget)
             deviceStatusTimestamp = Self.diagnosticTimestamp(enactedOrSuggested?["timestamp"])
         } else { return false }
-        // Preserve watch accounting: each successfully parsed device status resets
-        // local pending insulin; the base algorithm then uses the fetched IOB.
-        pendingInsulin = 0
+        // As on the watch: pending insulin clears only for a device status written
+        // at least 90 s after the last bolus was sent. An older or undated one keeps it.
+        if let sentAt = pendingInsulinSentAt, let statusDate = deviceStatusTimestamp,
+           statusDate > sentAt.addingTimeInterval(90)
+        {
+            pendingInsulin = 0
+            pendingInsulinSentAt = nil
+        }
         return true
     }
 
-    /// Diagnostics only: an absent or malformed source timestamp has unknown
-    /// freshness. Never substitute fetch time or calculation time for source time.
-    /// This does not affect the watch's copied calculation or input selection.
+    /// An absent or malformed source timestamp has unknown freshness, which
+    /// blocks a calculated dose and keeps pending insulin. Never substitute
+    /// fetch time or calculation time for source time.
     private static func diagnosticTimestamp(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }
         let formatter = ISO8601DateFormatter()
