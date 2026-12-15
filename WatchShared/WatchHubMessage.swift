@@ -15,6 +15,9 @@ enum WatchHubMessage {
     static let alarmHandled = "hubAlarmHandled"
     /// The hub feature that sends a phone's alarms to the watch the phone names.
     static let hubFeature = "watchLink"
+    /// The hub feature with which a phone of any role invites its watch, and the watch pushes with
+    /// its iPhone app's APN key.
+    static let inviteFeature = "watchInvite"
 
     /// Whether two hub addresses are the same hub: the same address apart from case and
     /// surrounding space and slashes.

@@ -67,9 +67,9 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             s.loopRemoteCommands.$value.map { _ in () }.eraseToAnyPublisher(),
             // Whether LF Hub pushes the watch complication follows the hub connection.
             s.hubURL.$value.map { _ in () }.eraseToAnyPublisher(),
-            // The watch's own LF Hub device follows the hub's features and this phone's role.
+            // The watch's own LF Hub device follows the hub's features and this phone's APN key use.
             HubClient.shared.deviceKey.$value.map { _ in () }.eraseToAnyPublisher(),
-            HubClient.shared.role.$value.map { _ in () }.eraseToAnyPublisher(),
+            HubClient.shared.joinedWithInvite.$value.map { _ in () }.eraseToAnyPublisher(),
             HubClient.shared.hubInfo.$value.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes.map { $0.dropFirst() })

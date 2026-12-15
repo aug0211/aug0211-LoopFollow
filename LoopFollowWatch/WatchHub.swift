@@ -6,6 +6,7 @@ import Foundation
 import Security
 import UserNotifications
 import WatchConnectivity
+import WatchKit
 
 /// The notification categories and actions of LoopFollow Hub's alarms on the watch; the hub
 /// names the categories. Acknowledge stops the alarm without snoozing it, as on the iPhone.
@@ -125,11 +126,12 @@ enum WatchHubPhone {
 }
 
 /// The watch as its own device at LoopFollow Hub, so the hub's alarms and the complication's
-/// pushes reach it without the iPhone. The iPhone, connected as an admin, makes the watch an
-/// invite; the watch joins with it, with its own alarms off, registers its own push address
-/// and complication token, and tells the iPhone which device it is. The iPhone names it to the
-/// hub, which then sends the watch the iPhone's alarms; Snooze or Acknowledge on either one
-/// handles both. The watch leaves when the iPhone leaves the hub.
+/// pushes reach it without the iPhone. The iPhone, whatever its role at the hub, makes the watch
+/// an invite; the watch joins with it as a member, with its own alarms off, registers its own
+/// push address and complication token, and tells the iPhone which device it is. The iPhone
+/// names it to the hub, which then sends the watch the iPhone's alarms when the iPhone does not
+/// take them; Snooze or Acknowledge on either one handles both. The watch leaves when the
+/// iPhone leaves the hub.
 @MainActor
 final class WatchHub: ObservableObject {
     static let shared = WatchHub()
@@ -137,9 +139,7 @@ final class WatchHub: ObservableObject {
     enum Status: Equatable {
         /// The iPhone is not connected to a hub that sends a phone's alarms to its watch.
         case off
-        /// Only an admin iPhone can make the watch's invite.
-        case needsAdmin
-        /// The hub's pushes to the watch need LoopFollow's own APNs key, set on the iPhone.
+        /// The hub has no APN key to push to the watch with.
         case needsPushKey
         /// watchOS has not given the watch its push address yet.
         case waitingForPush
@@ -153,7 +153,6 @@ final class WatchHub: ObservableObject {
         var label: String {
             switch self {
             case .off: return "Off"
-            case .needsAdmin: return "Needs admin"
             case .needsPushKey: return "Needs APNs key"
             case .waitingForPush: return "Waiting"
             case .joining: return "Joining…"
@@ -166,8 +165,7 @@ final class WatchHub: ObservableObject {
         /// What to do about it, when there is something to do.
         var detail: String? {
             switch self {
-            case .needsAdmin: return "An admin iPhone makes the watch's invite."
-            case .needsPushKey: return "Set LoopFollow's own APNs key on the iPhone."
+            case .needsPushKey: return "LF Hub has no APNs key for the watch yet."
             case .waitingForPush: return "watchOS has not given the watch a push address yet."
             case .removed: return "The hub removed this watch."
             case let .failed(problem): return problem
@@ -204,6 +202,26 @@ final class WatchHub: ObservableObject {
         static let sentAt = "watchHubSentAt"
         static let toldPhoneAt = "watchHubToldPhoneAt"
         static let pending = "watchHubPendingHandled"
+        static let askedCritical = "watchHubAskedCritical"
+    }
+
+    /// The APN key the hub pushes to the watch with, as the iPhone said: LoopFollow's own, which
+    /// the watch sends along, or the key the hub shares for the iPhone app.
+    private enum PushKey: Equatable {
+        case own(keyID: String, key: String)
+        case shared
+    }
+
+    /// Nil while there is none: the iPhone has no key of its own to give, and the hub shares none.
+    private static func pushKey(_ config: WatchConfig) -> PushKey? {
+        guard !config.lfTeamId.isEmpty else { return nil }
+        switch config.hubWatchKey {
+        case "shared": return .shared
+        case "none": return nil
+        default:
+            guard !config.lfApnsKey.isEmpty, !config.lfKeyId.isEmpty else { return nil }
+            return .own(keyID: config.lfKeyId, key: config.lfApnsKey)
+        }
     }
 
     /// A handled alarm the hub has not taken is sent again for this long.
@@ -277,7 +295,7 @@ final class WatchHub: ObservableObject {
             status = .removed
             return
         }
-        guard !config.lfApnsKey.isEmpty, !config.lfKeyId.isEmpty, !config.lfTeamId.isEmpty else {
+        guard let keyUse = Self.pushKey(config) else {
             status = .needsPushKey
             return
         }
@@ -289,16 +307,12 @@ final class WatchHub: ObservableObject {
         let stored = WatchHubKeychain.read()
         guard !stored.locked else { return }
         guard let joined, let key = stored.key else {
-            guard config.hubAdmin else {
-                status = .needsAdmin
-                return
-            }
             // A problem with the last invite stays shown until the next answer.
             if case .failed = status {} else { status = .joining }
             askForInvite()
             return
         }
-        guard await register(joined, key: key, config: config, pushToken: pushToken) else { return }
+        guard await register(joined, key: key, config: config, pushToken: pushToken, pushKey: keyUse) else { return }
         await sendPending(joined, key: key)
         // Unless the hub answered meanwhile that it removed the watch.
         guard self.joined == joined else { return }
@@ -334,7 +348,7 @@ final class WatchHub: ObservableObject {
         defer { joining = false }
         status = .joining
         do {
-            let (data, code) = try await Self.call("POST", "/v1/join", hubURL: hubURL, key: nil,
+            let (data, code) = try await Self.call("POST", "/v1/join/watch", hubURL: hubURL, key: nil,
                                                    body: ["code": inviteCode, "deviceName": "Apple Watch"])
             guard (200 ..< 300).contains(code) else {
                 status = .failed(Self.problem(code, data))
@@ -400,17 +414,22 @@ final class WatchHub: ObservableObject {
     /// Sends the hub what changed since it last took it, and all of it once a day, which also
     /// shows the hub the watch is still in use. False when the hub refused or was not reached.
     /// The watch's own alarms stay off: the hub sends it the iPhone's.
-    private func register(_ joined: Joined, key: String, config: WatchConfig, pushToken: String) async -> Bool {
+    private func register(_ joined: Joined, key: String, config: WatchConfig, pushToken: String,
+                          pushKey: PushKey) async -> Bool
+    {
         let bundleID = Bundle.main.bundleIdentifier ?? ""
-        let apns: [String: Any] = [
+        var apns: [String: Any] = [
             "token": pushToken,
             "environment": config.lfProductionEnv ? "production" : "sandbox",
             "bundleId": bundleID,
             "teamId": config.lfTeamId,
-            "keyId": config.lfKeyId,
-            "key": config.lfApnsKey,
         ]
-        var settings: [String: Any] = ["alarms": false, "badge": false, "liveActivity": false, "criticalAlerts": false]
+        if case let .own(keyID, apnKey) = pushKey {
+            apns["keyId"] = keyID
+            apns["key"] = apnKey
+        }
+        let critical = await criticalAlertsAllowed()
+        var settings: [String: Any] = ["alarms": false, "badge": false, "liveActivity": false, "criticalAlerts": critical]
         if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
            !version.isEmpty
         {
@@ -455,6 +474,17 @@ final class WatchHub: ObservableObject {
         if daily { defaults.set(Date().timeIntervalSince1970, forKey: Key.sentAt) }
         status = .linked
         return true
+    }
+
+    /// Whether the watch delivers critical alerts, so the hub's copy of an alarm the iPhone sounds
+    /// as a critical alert is critical here too. Asks once, while the app is open.
+    private func criticalAlertsAllowed() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        if !defaults.bool(forKey: Key.askedCritical), WKApplication.shared().applicationState == .active {
+            defaults.set(true, forKey: Key.askedCritical)
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge, .criticalAlert])
+        }
+        return await center.notificationSettings().criticalAlertSetting == .enabled
     }
 
     // MARK: - Handled alarms

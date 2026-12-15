@@ -5,9 +5,9 @@ import Foundation
 import WatchConnectivity
 
 /// The iPhone's side of the watch as its own LF Hub device (WatchHub on the watch): it makes
-/// the watch's invite, keeps which device the watch is and names it to the hub in the client
-/// settings, so the hub sends the watch this phone's alarms, and keeps a snooze tapped on the
-/// watch.
+/// the watch's invite, whatever this phone's role, keeps which device the watch is and names it
+/// to the hub in the client settings, so the hub sends the watch this phone's alarms when the
+/// phone does not take them, and keeps a snooze tapped on the watch.
 enum WatchHubLink {
     /// The watch's device at a hub, as the watch last said.
     struct WatchDevice: Codable, Equatable {
@@ -17,6 +17,9 @@ enum WatchHubLink {
 
     /// The client setting the hub reads the watch's device from.
     static let clientSettingKey = "lfWatchDevice"
+    /// The client setting with the ids of the alarms this phone sounds as critical alerts, which the
+    /// hub's copies for the watch are too.
+    static let criticalAlarmsKey = "lfCriticalAlarms"
     private static let storageKey = "watchHubDevice"
 
     static var watchDevice: WatchDevice? {
@@ -32,14 +35,29 @@ enum WatchHubLink {
         return device
     }
 
-    /// This phone is connected to a hub that sends a phone's alarms to the watch it names.
+    /// This phone is connected to a hub that sends a phone's alarms to the watch it names, and lets
+    /// a phone of any role invite its watch.
     static var offered: Bool {
         HubClient.shared.isConnected && HubClient.shared.offers(WatchHubMessage.hubFeature)
+            && HubClient.shared.offers(WatchHubMessage.inviteFeature)
     }
 
-    /// The watch's part of the config: the hub, whether this phone can make the watch's invite,
-    /// the client settings the watch's device uploads as its own, and the device this phone
-    /// knows the watch as. Left out before the first unlock, while the hub settings read empty.
+    /// The APN key the hub pushes to the watch with, as for this phone: LoopFollow's own, which the
+    /// watch sends ("own"), the key the hub shares for this app ("shared"), or none yet ("none").
+    static var pushKey: String {
+        switch HubClient.apnsKeyUse(keyId: Storage.shared.lfKeyId.value, key: Storage.shared.lfApnsKey.value,
+                                    sentFingerprint: "", hubSharesKeys: HubClient.shared.offers("sharedApnsKey"),
+                                    ownKeyAllowed: !HubClient.shared.joinedWithInvite.value)
+        {
+        case .own: return "own"
+        case .shared: return "shared"
+        case .none: return "none"
+        }
+    }
+
+    /// The watch's part of the config: the hub, the APN key the watch pushes with, the client
+    /// settings the watch's device uploads as its own, and the device this phone knows the
+    /// watch as. Left out before the first unlock, while the hub settings read empty.
     static func addConfig(to config: inout [String: Any]) {
         guard StorageReadiness.ready.value else { return }
         guard offered, let base = try? HubClient.hubBase(Storage.shared.hubURL.value) else {
@@ -47,10 +65,11 @@ enum WatchHubLink {
             return
         }
         config["hubURL"] = base
-        config["hubAdmin"] = HubClient.shared.isAdmin
+        config["hubWatchKey"] = pushKey
         var settings = HubClient.currentClientSettings()
         settings[WatchWidgetPush.clientSettingKey] = nil
         settings[clientSettingKey] = nil
+        settings[criticalAlarmsKey] = nil
         if JSONSerialization.isValidJSONObject(settings), let data = try? JSONSerialization.data(withJSONObject: settings) {
             config["hubClientSettings"] = data
         }
@@ -80,25 +99,44 @@ enum WatchHubLink {
 
     @MainActor private static var lastInviteAt = Date.distantPast
 
-    /// The answer to the watch's request for an invite: a new one from an admin phone, or in
-    /// words why not. Empty when one was made moments ago.
+    /// The answer to the watch's request for an invite: a new one from this phone, whatever its
+    /// role, or in words why not. Empty when one was made moments ago.
     @MainActor static func invite() async -> [String: Any] {
         guard offered else {
             return [WatchHubMessage.invite: ["error": "The iPhone is not connected to a hub that sends alarms to the watch."]]
         }
-        guard HubClient.shared.isAdmin else {
-            return [WatchHubMessage.invite: ["error": "Only an admin iPhone can make the watch's invite."]]
-        }
         guard Date().timeIntervalSince(lastInviteAt) > 20 else { return [:] }
         lastInviteAt = Date()
         do {
-            let made = try await HubClient.shared.createInvite()
+            let invite = try await watchInvite()
             LogManager.shared.log(category: .hub, message: "Made an invite for the watch")
-            return [WatchHubMessage.invite: ["hubURL": made.invite.hubURL, "code": made.invite.code]]
+            return [WatchHubMessage.invite: ["hubURL": invite.hubURL, "code": invite.code]]
         } catch {
             LogManager.shared.log(category: .hub, message: "Invite for the watch failed: \(error.localizedDescription)")
             return [WatchHubMessage.invite: ["error": HubClient.userMessage(for: error)]]
         }
+    }
+
+    /// A new invite for the watch (POST /v1/device/watch-invite): one use, within ten minutes, at the
+    /// hub's watch join, which makes the watch a member device.
+    private static func watchInvite() async throws -> HubClient.Invite {
+        let key = HubClient.shared.deviceKey.value
+        guard !key.isEmpty else { throw HubClient.HubError.notConnected }
+        let base = try HubClient.hubBase(Storage.shared.hubURL.value)
+        guard let url = URL(string: base + "/v1/device/watch-invite") else { throw HubClient.HubError.invalidURL }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200 ..< 300).contains(code) else {
+            let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
+            throw HubClient.HubError.http(code, detail ?? HTTPURLResponse.localizedString(forStatusCode: code))
+        }
+        let made = try HubClient.decoder.decode(HubClient.InviteResponse.self, from: data)
+        guard let invite = HubClient.Invite(hubURL: base, code: made.code) else { throw HubClient.HubError.invalidURL }
+        return invite
     }
 
     /// Sends the watch an answer when it is next in reach.

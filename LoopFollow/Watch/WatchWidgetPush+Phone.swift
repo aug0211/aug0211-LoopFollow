@@ -24,11 +24,12 @@ extension WatchWidgetPush {
     }
 
     /// For HubClient.currentClientSettings(): the watch's own hub device while it has one, which
-    /// uploads the token itself and gets this phone's alarms; otherwise the token, while the
-    /// complication is on a watch face.
+    /// uploads the token itself and gets this phone's alarms, with the alarms that are critical
+    /// alerts here; otherwise the token, while the complication is on a watch face.
     static func addClientSetting(to settings: inout [String: Any]) {
         if let watch = WatchHubLink.linkedWatch {
             settings[WatchHubLink.clientSettingKey] = watch.deviceID.uuidString.lowercased()
+            settings[WatchHubLink.criticalAlarmsKey] = CriticalAlarms.criticalIDs
             return
         }
         guard let push = fromWatch, push.active else { return }

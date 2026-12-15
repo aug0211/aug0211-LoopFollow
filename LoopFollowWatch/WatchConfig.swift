@@ -75,8 +75,9 @@ struct WatchConfig: Equatable {
     /// the iPhone is connected to a hub that sends a phone's alarms to its watch, empty while
     /// not, and nil while the iPhone has not said.
     var hubURL: String?
-    /// The iPhone is a hub admin, so it can make the watch's invite.
-    var hubAdmin: Bool
+    /// The APN key the hub pushes to the watch with, as for the iPhone: "own" (LoopFollow's own,
+    /// which the watch sends), "shared" (the key the hub shares for the app) or "none".
+    var hubWatchKey: String
     /// The iPhone's hub client settings as JSON, which the watch's device uploads as its own.
     var hubClientSettings: Data?
     /// The watch's hub device as the iPhone knows it.
@@ -166,7 +167,7 @@ struct WatchConfig: Equatable {
             dict["therapyProfiles"] = therapyProfilesSource
         }
         if let hubURL { dict["hubURL"] = hubURL }
-        dict["hubAdmin"] = hubAdmin
+        dict["hubWatchKey"] = hubWatchKey
         if let hubClientSettings { dict["hubClientSettings"] = hubClientSettings }
         if let hubWatchDeviceID { dict["hubWatchDeviceID"] = hubWatchDeviceID }
         return dict
@@ -218,7 +219,7 @@ struct WatchConfig: Equatable {
         )
         hubWatchPush = dict["hubWatchPush"] as? Bool ?? false
         hubURL = dict["hubURL"] as? String
-        hubAdmin = dict["hubAdmin"] as? Bool ?? false
+        hubWatchKey = dict["hubWatchKey"] as? String ?? ""
         hubClientSettings = dict["hubClientSettings"] as? Data
         hubWatchDeviceID = dict["hubWatchDeviceID"] as? String
         let profiles = dict["therapyProfiles"] as? [String: Any]

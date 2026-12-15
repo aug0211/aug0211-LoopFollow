@@ -31,6 +31,12 @@ enum CriticalAlarms {
         Set(defaults?.stringArray(forKey: key) ?? [])
     }
 
+    /// The ids of the alarms marked critical, sorted, for LF Hub: the hub makes its copy of such an
+    /// alarm critical on the watch too.
+    static var criticalIDs: [String] {
+        ids.sorted()
+    }
+
     /// Delivers the notification as a critical alert, through Do Not Disturb, Focus
     /// and the silent switch, with iOS's critical alert sound. Without the user's
     /// critical alert permission iOS delivers it as a normal alert.
