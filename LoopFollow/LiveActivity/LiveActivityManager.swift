@@ -511,7 +511,7 @@ final class LiveActivityManager {
 
     /// Push token of the activity currently tracked, as reported to LF Hub.
     var currentPushToken: String? {
-        current == nil ? nil : pushToken
+        HubLiveActivityRepair.token(of: current) // Fork: the bound activity's own token, never the one before it.
     }
 
     /// Whether an activity is running (active or stale), bound or not.
@@ -1232,7 +1232,10 @@ final class LiveActivityManager {
 
         guard let activity = current else { return }
         // LF Hub sends every update while it drives the activity.
-        if HubClient.shared.drivesLiveActivity { return }
+        if HubClient.shared.drivesLiveActivity {
+            HubLiveActivityRepair.keepCurrent(snapshot, on: activity) // Fork: token check, and the open app keeps it current too.
+            return
+        }
 
         updateTask?.cancel()
 

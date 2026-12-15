@@ -910,17 +910,14 @@ final class HubClient {
             if !pushToStart.isEmpty { body["pushToStartToken"] = pushToStart }
             if renewBy > 0 { body["renewBy"] = renewBy }
             _ = try await send("PUT", "/v1/device/liveactivity", body: body)
+            HubLiveActivityRepair.reported(activityToken) // Fork
         #endif
     }
 
     /// Fire-and-forget form of `reportLiveActivity` for lifecycle callbacks.
     func reportLiveActivitySoon() {
         guard isConnected else { return }
-        Task {
-            do { try await reportLiveActivity() } catch {
-                LogManager.shared.log(category: .hub, message: "Hub Live Activity report failed: \(error.localizedDescription)")
-            }
-        }
+        HubLiveActivityRepair.enqueue { try await self.reportLiveActivity() } // Fork: in order, one at a time.
     }
 
     enum Health: Equatable {
