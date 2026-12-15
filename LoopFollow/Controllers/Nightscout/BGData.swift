@@ -329,6 +329,7 @@ extension MainViewController {
             Storage.shared.lastBgReadingTimeSeconds.value = lastBGTime
             Storage.shared.lastDeltaMgdl.value = Double(deltaBG)
             Storage.shared.lastTrendCode.value = entries[latestEntryIndex].direction
+            self.keepLiveActivityReading() // Fork: the Live Activity's reading while it is newer
 
             // Mark BG data as loaded for initial loading state
             self.markDataLoaded("bg")

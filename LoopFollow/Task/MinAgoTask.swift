@@ -22,7 +22,7 @@ extension MainViewController {
             return
         }
 
-        let bgSeconds = lastBG.date
+        let bgSeconds = LiveActivityOpenReading.readingTime(appNewest: lastBG.date) // Fork
         let now = Date()
         let secondsAgo = now.timeIntervalSince1970 - bgSeconds
 

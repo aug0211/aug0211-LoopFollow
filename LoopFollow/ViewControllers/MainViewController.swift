@@ -864,6 +864,7 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
             BackgroundAlertManager.shared.stopBackgroundAlert()
         }
 
+        catchUpOnOpen() // Fork: the hub fetch at once, and the Live Activity's newer reading until it lands
         TaskScheduler.shared.checkTasksNow()
         NightscoutSocketManager.shared.connectIfNeeded()
 
