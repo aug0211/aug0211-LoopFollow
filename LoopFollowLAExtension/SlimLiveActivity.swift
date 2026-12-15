@@ -137,13 +137,19 @@ private enum SlimMetrics {
 
     static let glucoseFont = Font.system(size: 34, weight: .bold)
     static let smallValueFont = Font.system(size: 20, weight: .semibold)
-    static let topRightFont = Font.system(size: 17, weight: .regular)
     static let detailFont = Font.system(size: 13, weight: .semibold)
-    /// The same two fonts as UIFont, for their cap heights and descenders.
-    static let topRightUIFont = UIFont.systemFont(ofSize: 17, weight: .regular)
-    static let detailUIFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
-    /// Between the lock screen's right column lines: a little tighter than the fonts' own.
-    static let rightColumnSpacing: CGFloat = -1
+
+    /// The lock screen's right side: slot 2 large, slots 3 and 4 stacked beside it.
+    /// UIFont gives the cap heights the stack is spaced by.
+    static let rightLargeUIFont = UIFont.systemFont(ofSize: 25, weight: .regular)
+    static let rightStackUIFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    static let rightLargeFont = Font(rightLargeUIFont as CTFont)
+    static let rightStackFont = Font(rightStackUIFont as CTFont)
+    static let rightGap: CGFloat = 6
+    /// With the stack's last baseline on the large slot's, its first line's cap top
+    /// meets the large slot's cap top.
+    static let rightStackSpacing: CGFloat =
+        (rightLargeUIFont.capHeight - rightStackUIFont.capHeight) - rightStackUIFont.lineHeight
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
     /// Gap above the override and temp target strip.
@@ -227,21 +233,22 @@ struct SlimLockScreenView: View {
                     Spacer(minLength: 8)
                 }
 
-                // Three lines, the last two stacked to leave the graph more width, and
-                // trimmed to their caps so the column is no taller than the BG.
-                VStack(alignment: .trailing, spacing: SlimMetrics.rightColumnSpacing) {
+                // Slot 2 large on its own, then slots 3 and 4 stacked beside it, spaced
+                // so the stack's top and bottom meet the large slot's: "4:59  2.4U / 15g".
+                HStack(alignment: .lastTextBaseline, spacing: SlimMetrics.rightGap) {
                     SlimSlots([slots[1]], s, unitSpacing: "", alignment: .trailing)
-                        .font(SlimMetrics.topRightFont)
+                        .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
-                    Group {
-                        SlimSlots([slots[2]], s, unitSpacing: "", alignment: .trailing)
-                        SlimSlots([slots[3]], s, unitSpacing: "", alignment: .trailing)
+                        .trimmedToCaps(SlimMetrics.rightLargeUIFont)
+
+                    VStack(alignment: .leading, spacing: SlimMetrics.rightStackSpacing) {
+                        SlimSlots([slots[2]], s, unitSpacing: "", alignment: .leading)
+                        SlimSlots([slots[3]], s, unitSpacing: "", alignment: .leading)
                     }
-                    .font(SlimMetrics.detailFont)
+                    .font(SlimMetrics.rightStackFont)
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                    .trimmedToCaps(SlimMetrics.rightStackUIFont)
                 }
-                .padding(.top, SlimMetrics.topRightUIFont.capHeight - SlimMetrics.topRightUIFont.ascender)
-                .padding(.bottom, SlimMetrics.detailUIFont.descender)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             }
