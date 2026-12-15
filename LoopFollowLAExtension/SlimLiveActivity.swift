@@ -1272,13 +1272,14 @@ struct StandardReadingAge: View {
 
 // MARK: - CarPlay and watch Smart Stack
 
-/// CarPlay Dashboard and the watch Smart Stack, with either lock screen style: the Slim lock
-/// screen's parts in two rows, as large as the card allows. On top, BG, arrow and the first slot;
-/// under them at the right, the two small slots on a glass pill, then the large slot (time since
-/// the reading). The card draws its own BG color, since CarPlay leaves out the activity's
-/// background tint, with the lock screen's graph behind. Plain text, stacks and shapes, with no
-/// GeometryReader, masks or system-updated date ranges; the graph's fill is the one gradient, and
-/// the Graph setting turns the graph off.
+/// CarPlay Dashboard and the watch Smart Stack, with either lock screen style, in the lock screen's
+/// order: BG, arrow and the first slot, with the large slot (time since the reading) at the far
+/// right, and the two small slots on a glass pill at the bottom left. The card is dark, with the
+/// BG color washing in toward the bottom right and the lock screen's graph glowing across its
+/// lower half, so the graph's newest end has the bottom right to itself and runs through no text.
+/// The card draws its own colors, since CarPlay leaves out the activity's background tint. Plain
+/// text, stacks and shapes in plain colors or gradients, with no GeometryReader, masks or
+/// system-updated date ranges; the Graph setting turns the graph off.
 struct SmallActivityView: View {
     let snapshot: GlucoseSnapshot
 
@@ -1289,16 +1290,16 @@ struct SmallActivityView: View {
         // Read once; nil while the graph is off.
         let readings = LAAppGroupSettings.carPlayGraph() ? slimGraphReadings(s) : nil
 
-        // The largest size that fits; 1 is the lock screen's.
+        // The largest BG that fits, up to 40 pt: room around the text rather than as much text
+        // as the card holds.
         ViewThatFits {
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.7))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.55))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.4))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.25))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.1))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(0.85))
-            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(0.7))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(40))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(37))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(34))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(31))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(28))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(25))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(22))
         }
         .lineLimit(1)
         .minimumScaleFactor(SmallMetrics.minimumScale)
@@ -1307,22 +1308,30 @@ struct SmallActivityView: View {
         .padding(.vertical, SmallMetrics.verticalPadding)
         .background {
             ZStack {
-                // The lock screen card's color over a dark base, out to the edges of the
-                // system's card past any margin it keeps.
-                SmallMetrics.base
-                    .padding(-SmallMetrics.bleed)
-                LACardColor.tint(for: s)
-                    .padding(-SmallMetrics.bleed)
+                // Out to the edges of the system's card, past any margin it keeps.
+                Group {
+                    SmallMetrics.base
+                    if cardColor {
+                        Rectangle().fill(LACardColor.wash(for: s))
+                    }
+                    Rectangle().fill(SmallMetrics.sheen)
+                }
+                .padding(-SmallMetrics.bleed)
+
                 if let readings {
-                    SmallGraph(readings: readings, unit: s.unit)
-                        .padding(.top, SmallMetrics.graphTopInset)
+                    // The lower half, under the top row.
+                    VStack(spacing: 0) {
+                        Color.clear
+                        SmallGraph(readings: readings, unit: s.unit)
+                    }
                 }
             }
         }
     }
 }
 
-/// The card at one size: BG, arrow and the first slot on top, the rest under them at the right.
+/// The card at one size: BG, arrow and the first slot, with the large slot at the far right;
+/// the small slots on a glass pill at the bottom left.
 private struct SmallCard: View {
     let snapshot: GlucoseSnapshot
     let slots: [SlimSlotOption]
@@ -1331,20 +1340,28 @@ private struct SmallCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Measured with stand-ins for the widest BG, arrow and value, so the size chosen
-            // holds from reading to reading.
-            ZStack(alignment: .leading) {
-                topRow(widest: true)
-                    .hidden()
-                topRow(widest: false)
+            HStack(alignment: .center, spacing: 0) {
+                // Measured with stand-ins for the widest BG, arrow and value, so the size
+                // chosen holds from reading to reading.
+                ZStack(alignment: .leading) {
+                    reading(widest: true)
+                        .hidden()
+                    reading(widest: false)
+                }
+                Spacer(minLength: sizes.timeGap)
+                // A ticking time keeps the width of "00:00", its digits at the right.
+                SlimSlots([slots[1]], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .trailing)
+                    .font(Font(sizes.time as CTFont))
+                    .foregroundStyle(.white.opacity(SmallMetrics.secondaryOpacity))
+                    .trimmedToCaps(sizes.time)
             }
             Spacer(minLength: sizes.rowSpacing)
-            bottomRow
+            pill
         }
     }
 
     /// BG, arrow and the first slot in parentheses, their cap heights centered on each other.
-    private func topRow(widest: Bool) -> some View {
+    private func reading(widest: Bool) -> some View {
         let s = snapshot
         let z = sizes
         let bgColor: Color = cardColor ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
@@ -1360,8 +1377,9 @@ private struct SmallCard: View {
                 .trimmedToCaps(z.glucose)
 
             arrow
-                .font(Font(z.glucose as CTFont))
-                .trimmedToCaps(z.glucose)
+                .font(Font(z.arrow as CTFont))
+                .foregroundStyle(.white)
+                .trimmedToCaps(z.arrow)
 
             Group {
                 if let widestValue {
@@ -1371,75 +1389,58 @@ private struct SmallCard: View {
                 }
             }
             .font(Font(z.value as CTFont))
+            .foregroundStyle(.white.opacity(SmallMetrics.secondaryOpacity))
             .trimmedToCaps(z.value)
         }
-        .foregroundStyle(.white)
     }
 
-    /// The two small slots on a glass pill, then the large slot at the far right, as on the
-    /// lock screen's right side.
-    private var bottomRow: some View {
-        let s = snapshot
-        let z = sizes
-        // As on the lock screen, the time since the reading keeps the width of "00:00"; while
-        // it reads a digit shorter, the spare digit sits in the card's margin.
-        let spare = z.spareTimerWidth(slots[1], s)
-
-        return HStack(alignment: .center, spacing: z.gap) {
-            if !(slots[2].isEmpty && slots[3].isEmpty) {
-                SlimSlots([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator, unitSpacing: SlimMetrics.unitSpacing,
-                          alignment: .center)
-                    .font(Font(z.detail as CTFont))
-                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
-                    .trimmedToCaps(z.detail)
-                    .padding(.horizontal, z.pillHorizontalPadding)
-                    .padding(.vertical, z.pillVerticalPadding)
-                    .background {
-                        ZStack {
-                            Capsule().fill(SmallMetrics.glassFill)
-                            Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
-                        }
+    /// The two small slots on a glass pill.
+    @ViewBuilder
+    private var pill: some View {
+        if !(slots[2].isEmpty && slots[3].isEmpty) {
+            SlimSlots([slots[2], slots[3]], snapshot, separator: SlimMetrics.detailSeparator,
+                      unitSpacing: SlimMetrics.unitSpacing, alignment: .center)
+                .font(Font(sizes.detail as CTFont))
+                .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                .trimmedToCaps(sizes.detail)
+                .padding(.horizontal, sizes.pillHorizontalPadding)
+                .padding(.vertical, sizes.pillVerticalPadding)
+                .background {
+                    ZStack {
+                        Capsule().fill(SmallMetrics.glassFill)
+                        Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
                     }
-            }
-
-            SlimSlots([slots[1]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: spare > 0 ? .leading : .trailing)
-                .font(Font(z.time as CTFont))
-                .foregroundStyle(.white)
-                .trimmedToCaps(z.time)
-                .padding(.trailing, -spare)
+                }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
-/// Sizes of the card at one scale. At 1, BG, arrow, the first slot and the gap between them
-/// are the Slim lock screen's; the time is a little smaller than there, so the bottom row fits.
+/// Sizes of the card for one BG size; the rest follow from it.
 private struct SmallSizes {
     let glucose: UIFont
+    let arrow: UIFont
     let value: UIFont
     let time: UIFont
     let detail: UIFont
     let gap: CGFloat
+    let timeGap: CGFloat
     let rowSpacing: CGFloat
     let pillHorizontalPadding: CGFloat
     let pillVerticalPadding: CGFloat
 
-    init(_ scale: CGFloat) {
-        glucose = .systemFont(ofSize: 34 * scale, weight: .bold)
-        value = .systemFont(ofSize: 20 * scale, weight: .semibold)
-        time = .monospacedDigitSystemFont(ofSize: 24 * scale, weight: .regular)
-        detail = .systemFont(ofSize: 13 * scale, weight: .semibold)
-        gap = 6 * scale
-        rowSpacing = 4 * scale
-        pillHorizontalPadding = 7 * scale
-        pillVerticalPadding = 4 * scale
-    }
-
-    /// The digit the time since the reading has spare while it is under 10 minutes, up to the
-    /// card's margin, which is where the time grows past 10:00.
-    func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
-        guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 10 * 60 else { return 0 }
-        return min(("0" as NSString).size(withAttributes: [.font: time]).width, SmallMetrics.horizontalPadding)
+    init(_ bg: CGFloat) {
+        glucose = .systemFont(ofSize: bg, weight: .semibold)
+        arrow = .systemFont(ofSize: bg * 0.68, weight: .semibold)
+        value = .systemFont(ofSize: bg * 0.5, weight: .medium)
+        time = .monospacedDigitSystemFont(ofSize: bg * 0.55, weight: .medium)
+        let detailFont = UIFont.systemFont(ofSize: max(bg * 0.33, 11), weight: .semibold)
+        detail = detailFont
+        gap = bg * 0.15
+        timeGap = bg * 0.3
+        rowSpacing = bg * 0.2
+        pillHorizontalPadding = bg * 0.22
+        // Room under the baseline for the "g" of grams, clear of the pill's edge.
+        pillVerticalPadding = max(bg * 0.12, 2.5 - detailFont.descender)
     }
 
     /// The widest BG of its unit.
@@ -1461,10 +1462,10 @@ private struct SmallSizes {
     }
 }
 
-/// The lock screen's graph behind the CarPlay and watch Smart Stack card: the last 3 hours in
-/// LoopFollow's BG colors, thicker and brighter toward now, over a fill that fades down and
-/// dotted guides. The older part fades out to the left, as on the watch complication, so the
-/// BG reads clear over it.
+/// The lock screen's graph across the lower half of the CarPlay and watch Smart Stack card: the
+/// last 3 hours in LoopFollow's BG colors, thicker and brighter toward now, with a glow around the
+/// line, a fill that fades down, dotted guides and a dot on the newest reading. The older part
+/// fades out to the left, under the pill, as on the watch complication.
 private struct SmallGraph: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
@@ -1475,23 +1476,40 @@ private struct SmallGraph: View {
         let shown = Self.recent(readings)
         let plot = Self.plot(shown)
         if plot.points.count >= 2 {
+            let newest = LACardColor.loopFollowColor(shown[shown.count - 1].mgdl, unit: unit)
             ZStack {
                 SmallGuidesShape(low: graphValue(plot.low, unit), high: graphValue(plot.high, unit), unit: unit)
                     .stroke(SmallMetrics.guideColor, style: StrokeStyle(lineWidth: 0.5, dash: [1, 3]))
 
                 ForEach(0 ..< (plot.points.count - 1), id: \.self) { i in
                     let t = Double(i) / Double(max(plot.points.count - 2, 1))
-                    let fade = min(max((t - 0.15) / 0.5, 0), 1)
+                    let fade = min(max((t - 0.2) / 0.5, 0), 1)
                     let color = LACardColor.loopFollowColor((shown[i].mgdl + shown[i + 1].mgdl) / 2, unit: unit)
+                    let width = CGFloat(0.8 + t * 2.2)
 
                     SmallGraphShape(points: plot.points, segment: i, fill: true)
-                        .fill(LinearGradient(colors: [color.opacity(0.6 * fade), color.opacity(0.04 * fade)],
+                        .fill(LinearGradient(colors: [color.opacity(0.4 * fade), color.opacity(0)],
                                              startPoint: .top, endPoint: .bottom))
+
+                    // The glow: a wide, faint stroke under the line.
+                    if fade > 0 {
+                        SmallGraphShape(points: plot.points, segment: i)
+                            .stroke(color.opacity(SmallMetrics.glowOpacity * fade),
+                                    style: StrokeStyle(lineWidth: width * SmallMetrics.glowWidth, lineCap: .round, lineJoin: .round))
+                    }
 
                     SmallGraphShape(points: plot.points, segment: i)
                         .stroke(color.opacity(0.15 + 0.85 * fade),
-                                style: StrokeStyle(lineWidth: 0.8 + t * 2, lineCap: .butt, lineJoin: .round))
+                                style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .round))
                 }
+
+                // The newest reading: a halo, the dot and a bright center.
+                SmallDotShape(points: plot.points, radius: SmallMetrics.haloRadius)
+                    .fill(newest.opacity(0.3))
+                SmallDotShape(points: plot.points, radius: SmallMetrics.dotRadius)
+                    .fill(newest)
+                SmallDotShape(points: plot.points, radius: SmallMetrics.dotCenterRadius)
+                    .fill(Color.white)
             }
         }
     }
@@ -1546,6 +1564,18 @@ private struct SmallGraphShape: Shape {
     }
 }
 
+/// A circle of `radius` on the newest point of the graph, in the frame its shapes are given.
+private struct SmallDotShape: Shape {
+    let points: [CGPoint]
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        guard let plot = SmallPlotArea(rect), let last = points.last else { return Path() }
+        let center = plot.point(last)
+        return Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+    }
+}
+
 /// Dotted lines across the graph at round BG values, as on the lock screen graph: the smallest
 /// step that leaves them at least `SlimMetrics.graphGuideSpacing` apart.
 private struct SmallGuidesShape: Shape {
@@ -1569,18 +1599,23 @@ private struct SmallGuidesShape: Shape {
     }
 }
 
-/// Where the graph's points go in the frame its shapes are given, with room above and below
-/// so the line is not cut off at the edges. Nil for an empty or unbounded frame.
+/// Where the graph's points go in the frame its shapes are given: room above for the glow, below
+/// so the line clears the card's rounded corner, and at the right for the whole newest dot. Nil
+/// for an empty or unbounded frame.
 private struct SmallPlotArea {
-    private static let inset: CGFloat = 2
+    private static let top: CGFloat = 4
+    private static let bottom: CGFloat = 9
+    private static let trailing = SmallMetrics.haloRadius + 3.5
 
     let rect: CGRect
     var height: CGFloat {
-        rect.height - 2 * Self.inset
+        rect.height - Self.top - Self.bottom
     }
 
     init?(_ rect: CGRect) {
-        guard rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 2 * Self.inset else {
+        guard rect.width.isFinite, rect.height.isFinite, rect.width > Self.trailing,
+              rect.height > Self.top + Self.bottom
+        else {
             return nil
         }
         self.rect = rect
@@ -1588,27 +1623,38 @@ private struct SmallPlotArea {
 
     /// A point given from 0 to 1 across and down.
     func point(_ normalized: CGPoint) -> CGPoint {
-        CGPoint(x: rect.minX + normalized.x * rect.width, y: rect.minY + Self.inset + normalized.y * height)
+        CGPoint(x: rect.minX + normalized.x * (rect.width - Self.trailing),
+                y: rect.minY + Self.top + normalized.y * height)
     }
 }
 
 /// Margins and colors of the CarPlay and watch Smart Stack card.
 private enum SmallMetrics {
-    static let horizontalPadding: CGFloat = 8
-    static let verticalPadding: CGFloat = 5
+    static let horizontalPadding: CGFloat = 12
+    static let verticalPadding: CGFloat = 10
     /// How far the smallest size may still shrink where even it does not fit.
     static let minimumScale: CGFloat = 0.8
-    /// Under the card's BG color: CarPlay draws the activity on its own gray, whatever tint it sets.
-    static let base = Color(white: 0.08)
-    /// How far the card's color reaches past the view, to the edges of the system's card.
+    /// Under everything: CarPlay draws the activity on its own gray, whatever tint it sets.
+    static let base = Color(red: 0.045, green: 0.045, blue: 0.055)
+    /// Light from above across the card, as on glass.
+    static let sheen = LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0)],
+                                      startPoint: .top, endPoint: .center)
+    /// How far the card's colors reach past the view, to the edges of the system's card.
     static let bleed: CGFloat = 24
-    /// Room above the graph; its fill runs to the bottom.
-    static let graphTopInset: CGFloat = 6
-    static let guideColor = Color.white.opacity(0.15)
+    /// The delta and the time beside the BG.
+    static let secondaryOpacity: Double = 0.9
+    static let guideColor = Color.white.opacity(0.12)
+    /// The glow around the graph's line: this many times its width, this faint.
+    static let glowWidth: CGFloat = 3.2
+    static let glowOpacity: Double = 0.2
+    /// The dot on the newest reading.
+    static let haloRadius: CGFloat = 6.5
+    static let dotRadius: CGFloat = 3.4
+    static let dotCenterRadius: CGFloat = 1.5
     /// The pill under the small slots, made to look like glass: a light frosted fill and a
     /// brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
-    static let glassFill = Color.white.opacity(0.14)
-    static let glassEdge = Color.white.opacity(0.3)
+    static let glassFill = Color.white.opacity(0.12)
+    static let glassEdge = Color.white.opacity(0.25)
     static let glassEdgeWidth: CGFloat = 0.75
 }
 
@@ -1632,6 +1678,16 @@ enum LACardColor {
     static func tint(for snapshot: GlucoseSnapshot) -> Color {
         guard LAAppGroupSettings.cardColor() else { return off }
         return loopFollowColor(snapshot.glucose, unit: snapshot.unit).opacity(opacity(for: snapshot))
+    }
+
+    /// The BG color washing in toward the bottom right of the CarPlay and watch Smart Stack
+    /// card, stronger the further BG is outside the range.
+    static func wash(for snapshot: GlucoseSnapshot) -> LinearGradient {
+        let color = loopFollowColor(snapshot.glucose, unit: snapshot.unit)
+        let strength = min(opacity(for: snapshot) + 0.1, 0.9)
+        return LinearGradient(stops: [.init(color: color.opacity(0), location: 0.25),
+                                      .init(color: color.opacity(strength), location: 1)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     /// LoopFollow's BG color, as on the main screen and the watch: the hue
