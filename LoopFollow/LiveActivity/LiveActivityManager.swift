@@ -595,7 +595,7 @@ final class LiveActivityManager {
         // The tracked activity comes first, then any active one; the others are orphans.
         let activities = Activity<GlucoseLiveActivityAttributes>.activities
         let tracked = activities.first { $0.id == current?.id && $0.activityState == .active }
-        if let existing = tracked ?? activities.first(where: { $0.activityState == .active }) ?? activities.first {
+        if let existing = tracked ?? activities.first(where: { $0.activityState == .active }) ?? activities.first(where: { $0.activityState != .ended && $0.activityState != .dismissed }) { // Fork: never one just ended
             let renewBy = Storage.shared.laRenewBy.value
             let now = Date().timeIntervalSince1970
             let staleDatePassed = existing.content.staleDate.map { $0 <= Date() } ?? false
