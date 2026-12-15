@@ -141,8 +141,8 @@ private enum SlimMetrics {
 
     /// The lock screen's right side: slot 2 large, slots 3 and 4 stacked beside it.
     /// UIFont gives the cap heights the stack is spaced by.
-    static let rightLargeUIFont = UIFont.systemFont(ofSize: 25, weight: .regular)
-    static let rightStackUIFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
+    static let rightLargeUIFont = UIFont.systemFont(ofSize: 27, weight: .regular)
+    static let rightStackUIFont = UIFont.systemFont(ofSize: 12, weight: .semibold)
     static let rightLargeFont = Font(rightLargeUIFont as CTFont)
     static let rightStackFont = Font(rightStackUIFont as CTFont)
     static let rightGap: CGFloat = 6
@@ -150,6 +150,15 @@ private enum SlimMetrics {
     /// meets the large slot's cap top.
     static let rightStackSpacing: CGFloat =
         (rightLargeUIFont.capHeight - rightStackUIFont.capHeight) - rightStackUIFont.lineHeight
+
+    /// Time since reading is sized by "00:00" (or "00m" on the dimmed screen), one
+    /// digit wider than it reads for its first 10 minutes. That digit's width, while
+    /// the reading is under 9 minutes old; past 10 minutes the first digit sits over
+    /// the graph's end.
+    static func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
+        guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 9 * 60 else { return 0 }
+        return ("0" as NSString).size(withAttributes: [.font: rightLargeUIFont]).width
+    }
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
     /// Gap above the override and temp target strip.
@@ -217,7 +226,7 @@ struct SlimLockScreenView: View {
                         .font(SlimMetrics.glucoseFont)
                         .layoutPriority(2)
 
-                    SlimSlots([slots[0]], s, unitSpacing: "", prefix: "(", suffix: ")", alignment: .leading)
+                    SlimSlots([slots[0]], s, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
                         .font(SlimMetrics.smallValueFont)
                 }
                 .foregroundStyle(.white)
@@ -234,16 +243,18 @@ struct SlimLockScreenView: View {
                 }
 
                 // Slot 2 large on its own, then slots 3 and 4 stacked beside it, spaced
-                // so the stack's top and bottom meet the large slot's: "4:59  2.4U / 15g".
+                // so the stack's top and bottom meet the large slot's: "4:59  2.4 U / 15 g".
                 HStack(alignment: .lastTextBaseline, spacing: SlimMetrics.rightGap) {
-                    SlimSlots([slots[1]], s, unitSpacing: "", alignment: .trailing)
+                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
                         .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
                         .trimmedToCaps(SlimMetrics.rightLargeUIFont)
+                        // The graph runs on under the digit "00:00" keeps free until then.
+                        .padding(.leading, -SlimMetrics.spareTimerWidth(slots[1], s))
 
                     VStack(alignment: .leading, spacing: SlimMetrics.rightStackSpacing) {
-                        SlimSlots([slots[2]], s, unitSpacing: "", alignment: .leading)
-                        SlimSlots([slots[3]], s, unitSpacing: "", alignment: .leading)
+                        SlimSlots([slots[2]], s, unitSpacing: " ", alignment: .leading)
+                        SlimSlots([slots[3]], s, unitSpacing: " ", alignment: .leading)
                     }
                     .font(SlimMetrics.rightStackFont)
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
@@ -404,7 +415,7 @@ private struct SlimCompactLeadingView: View {
     }
 }
 
-/// "72g 2.4U": the two chosen values, units attached.
+/// "72 g 2.4 U": the two chosen values with their units.
 private struct SlimCompactTrailingView: View {
     let snapshot: GlucoseSnapshot
 
@@ -416,7 +427,7 @@ private struct SlimCompactTrailingView: View {
                 .lineLimit(1)
         } else {
             let slots = LAAppGroupSettings.slimDynamicIslandSlots()
-            SlimSlots([slots[1], slots[2]], snapshot, unitSpacing: "", alignment: .trailing)
+            SlimSlots([slots[1], slots[2]], snapshot, unitSpacing: " ", alignment: .trailing)
                 .font(SlimMetrics.islandFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -432,7 +443,7 @@ private func slimCompactLeadingText(_ s: GlucoseSnapshot, arrow: Bool, reduced: 
     }
     guard !slot.isEmpty else { return glucose }
     return glucose + Text(" (")
-        + slimText(slot, s, unitSpacing: "", clock24h: LAAppGroupSettings.slimClock24h(), reduced: reduced,
+        + slimText(slot, s, unitSpacing: " ", clock24h: LAAppGroupSettings.slimClock24h(), reduced: reduced,
                    template: template)
         + Text(")")
 }
@@ -475,7 +486,7 @@ private struct SlimExpandedLeadingView: View {
                 Text(LAFormat.trendArrow(snapshot))
             }
             if !snapshot.isNotLooping {
-                SlimSlots([slot], snapshot, unitSpacing: "", prefix: "(", suffix: ")", alignment: .leading)
+                SlimSlots([slot], snapshot, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
             }
         }
         .font(SlimMetrics.expandedFont)
@@ -494,7 +505,7 @@ private struct SlimExpandedTrailingView: View {
         let slot = snapshot.isNotLooping ? SlimSlotOption.empty : LAAppGroupSettings.slimLockScreenSlots()[1]
 
         HStack(alignment: .center, spacing: SlimMetrics.expandedIconSpacing) {
-            SlimSlots([slot], snapshot, unitSpacing: "", alignment: .trailing)
+            SlimSlots([slot], snapshot, unitSpacing: " ", alignment: .trailing)
                 .foregroundStyle(.white)
             if slot.ticks {
                 Image(systemName: "timer")
@@ -508,9 +519,9 @@ private struct SlimExpandedTrailingView: View {
     }
 }
 
-/// Graph above a rounded bar: "Default ... 2.4U · 80g", the profile name on
+/// Graph above a rounded bar: "Default ... 2.4 U · 80 g", the profile name on
 /// the left. An active override takes its place and turns the bar purple:
-/// "Exercise 0:45 ... 2.4U · 80g". A temp target follows either.
+/// "Exercise 0:45 ... 2.4 U · 80 g". A temp target follows either.
 private struct SlimExpandedBottomView: View {
     let snapshot: GlucoseSnapshot
 
@@ -536,7 +547,7 @@ private struct SlimExpandedBottomView: View {
                     Spacer(minLength: 0)
                     if looping {
                         SlimSlots(slots, snapshot, separator: SlimMetrics.detailSeparator,
-                                  unitSpacing: "", alignment: .trailing)
+                                  unitSpacing: " ", alignment: .trailing)
                             .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Text("Loop has not reported in 15+ minutes")
@@ -774,7 +785,7 @@ private struct LoopFollowSparkline: View {
 // MARK: - Slim formatting
 
 /// Text for one Slim slot. Reading-time slots tick on their own between updates.
-/// - Parameter unitSpacing: "" everywhere today ("2.4U", "15g"); " " would give "2.4 U".
+/// - Parameter unitSpacing: " " everywhere today ("2.4 U", "15 g"); "" would give "2.4U".
 /// - Parameter reduced: the dimmed Always-On screen, where timers read "5m" instead of "4:59".
 /// - Parameter template: true gives ticking slots a fixed stand-in ("00:00") to size them by.
 private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool,
@@ -828,7 +839,17 @@ private struct SizedByTemplate: View {
     var body: some View {
         template
             .hidden()
-            .overlay(alignment: alignment) { text }
+            .overlay(alignment: alignment) {
+                // A timer fills the width it is given; this keeps its digits on the
+                // side the slot is aligned to.
+                text.multilineTextAlignment(textAlignment)
+            }
+    }
+
+    private var textAlignment: TextAlignment {
+        if alignment.horizontal == .trailing { return .trailing }
+        if alignment.horizontal == .leading { return .leading }
+        return .center
     }
 }
 
@@ -1015,8 +1036,8 @@ struct SlimSmallView: View {
 
                 if treatments {
                     VStack(alignment: .leading, spacing: SmallMetrics.detailSpacing) {
-                        Text(SlimFormat.metric(.iob, s, unitSpacing: ""))
-                        Text(SlimFormat.metric(.cob, s, unitSpacing: ""))
+                        Text(SlimFormat.metric(.iob, s, unitSpacing: " "))
+                        Text(SlimFormat.metric(.cob, s, unitSpacing: " "))
                         Text(basalText(s))
                     }
                     .trimmedToCaps(SmallMetrics.detailUIFont)
