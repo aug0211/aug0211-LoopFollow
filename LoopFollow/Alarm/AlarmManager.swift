@@ -46,6 +46,8 @@ class AlarmManager {
 
     @MainActor func checkAlarms(data: AlarmData) {
         let now = Date()
+        // Fork: the current reading, for LF Hub alarm notifications.
+        LALatestReading.saveCurrent()
         #if !targetEnvironment(macCatalyst)
             if #available(iOS 26, *), UIApplication.shared.applicationState == .active {
                 HubAlarmKit.setOnScreen(true)
