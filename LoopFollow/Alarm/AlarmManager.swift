@@ -162,6 +162,8 @@ class AlarmManager {
                     Observable.shared.currentAlarmTitleOverride.value = titleOverride
                     alarm.trigger(config: Storage.shared.alarmConfiguration.value, now: now, titleOverride: titleOverride)
                 }
+                // Fork: a Critical Alert alarm alerts again on each reading that still meets it.
+                CriticalAlarmRinger.stillMet(alarmID: alarm.id, readingDate: data.bgReadings.last?.date)
                 break
             }
 

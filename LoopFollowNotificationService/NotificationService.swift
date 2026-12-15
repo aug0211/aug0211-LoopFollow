@@ -82,8 +82,8 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
 
-        // Fork: each delivery shows the current BG, also in words, not the one from when the alarm fired.
-        HubAlarmSubtitle.refresh(content, alarmID: alarmID)
+        // Fork: the current BG, also in words; a repeat alerts only after a new reading.
+        let alerts = HubAlarmSubtitle.refresh(content, alarmID: alarmID)
         let receipt = userInfo["lfhubReceipt"] as? String
         let ringsSystemAlarm = delivery == .systemAlarm
         let named = userInfo["lfhubSound"] as? String
@@ -100,7 +100,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let critical = CriticalAlarms.isCritical(alarmID)
         Task {
             async let receiptSent: Void = Self.sendReceipt(receipt, alarmID: alarmID)
-            if ringsSystemAlarm, !critical {
+            if ringsSystemAlarm, !critical, alerts {
                 let (ringing, firesAt) = await Self.ring(alarmID: alarmID, title: content.title, sound: sound,
                                                          symbol: symbol, acknowledge: acknowledge)
                 if ringing {
@@ -112,7 +112,11 @@ final class NotificationService: UNNotificationServiceExtension {
                     await Self.stopAfterOnePlay(alarmID: alarmID, firesAt: firesAt, sound: sound, started: started)
                 }
             }
-            if critical { CriticalAlarms.makeCritical(content) }
+            if critical, alerts { CriticalAlarms.makeCritical(content) }
+            if !alerts {
+                content.sound = nil
+                content.interruptionLevel = .passive
+            }
             await receiptSent
             self.deliver(content)
         }
