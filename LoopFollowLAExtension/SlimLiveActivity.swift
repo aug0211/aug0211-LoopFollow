@@ -139,6 +139,11 @@ private enum SlimMetrics {
     static let smallValueFont = Font.system(size: 20, weight: .semibold)
     static let topRightFont = Font.system(size: 17, weight: .regular)
     static let detailFont = Font.system(size: 13, weight: .semibold)
+    /// The same two fonts as UIFont, for their cap heights and descenders.
+    static let topRightUIFont = UIFont.systemFont(ofSize: 17, weight: .regular)
+    static let detailUIFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    /// Between the lock screen's right column lines: a little tighter than the fonts' own.
+    static let rightColumnSpacing: CGFloat = -1
     static let detailOpacity: Double = 0.85
     static let detailSeparator = " · "
     /// Gap above the override and temp target strip.
@@ -222,15 +227,21 @@ struct SlimLockScreenView: View {
                     Spacer(minLength: 8)
                 }
 
-                VStack(alignment: .trailing, spacing: 0) {
+                // Three lines, the last two stacked to leave the graph more width, and
+                // trimmed to their caps so the column is no taller than the BG.
+                VStack(alignment: .trailing, spacing: SlimMetrics.rightColumnSpacing) {
                     SlimSlots([slots[1]], s, unitSpacing: "", alignment: .trailing)
                         .font(SlimMetrics.topRightFont)
                         .foregroundStyle(.white)
-                    SlimSlots([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator,
-                              unitSpacing: "", alignment: .trailing)
-                        .font(SlimMetrics.detailFont)
-                        .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                    Group {
+                        SlimSlots([slots[2]], s, unitSpacing: "", alignment: .trailing)
+                        SlimSlots([slots[3]], s, unitSpacing: "", alignment: .trailing)
+                    }
+                    .font(SlimMetrics.detailFont)
+                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                 }
+                .padding(.top, SlimMetrics.topRightUIFont.capHeight - SlimMetrics.topRightUIFont.ascender)
+                .padding(.bottom, SlimMetrics.detailUIFont.descender)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             }

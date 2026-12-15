@@ -22,7 +22,7 @@
         @State private var islandGraph: Bool = LAAppGroupSettings.islandGraph()
         @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
 
-        private let slimLockScreenLabels = ["Next to arrow", "Top right", "Bottom right, first", "Bottom right, second"]
+        private let slimLockScreenLabels = ["Next to arrow", "Right, top", "Right, middle", "Right, bottom"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
 
         var body: some View {
