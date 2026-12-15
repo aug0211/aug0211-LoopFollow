@@ -997,6 +997,11 @@ private enum SlimFormat {
     /// from the last reading plus this and holds at 0:00 if the next one is late.
     static let readingInterval: TimeInterval = 300
 
+    /// Rec. to two decimals, or "0" when it rounds to nothing.
+    static func recBolus(_ v: Double) -> String {
+        abs(v) < 0.005 ? "0" : String(format: "%.2f", v)
+    }
+
     /// A metric with its unit. Values without a unit, and missing values, use the
     /// same text as the Standard grid.
     static func metric(_ option: LiveActivitySlotOption, _ s: GlucoseSnapshot, unitSpacing: String) -> String {
@@ -1012,7 +1017,7 @@ private enum SlimFormat {
             return unit(LAFormat.cob(s), "g")
         case .recBolus:
             guard let v = s.recBolus else { return LAFormat.recBolus(s) }
-            return unit(String(format: "%.2f", v), "U")
+            return unit(recBolus(v), "U")
         case .tdd:
             guard let v = s.tdd else { return LAFormat.tdd(s) }
             return unit(String(format: "%.1f", v), "U")
@@ -1206,7 +1211,7 @@ private struct StandardGrid: View {
     /// The slot's value, Rec. without its "U", as IOB and COB go without theirs.
     private static func value(_ option: LiveActivitySlotOption, _ s: GlucoseSnapshot) -> String {
         if option == .recBolus, let v = s.recBolus {
-            return String(format: "%.2f", v)
+            return SlimFormat.recBolus(v)
         }
         return slotFormattedValue(option: option, snapshot: s)
     }
