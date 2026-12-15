@@ -987,9 +987,10 @@ func saveLatestReading(_ s: GlucoseSnapshot) {
 enum StandardMetrics {
     static let topPadding: CGFloat = 8
     static let gridRowSpacing: CGFloat = 4
-    static let gridColumnSpacing: CGFloat = 8
-    /// Two 62 pt grid columns and the gap between them.
-    static let gridWidth: CGFloat = 2 * 62 + gridColumnSpacing
+    /// Between the grid's columns, each as wide as its widest value.
+    static let gridColumnSpacing: CGFloat = 12
+    /// Least room on each side of the divider.
+    static let dividerGap: CGFloat = 8
 
     /// BG, arrow and delta, the last two raised so their middles are level with the
     /// BG's, half its cap height up.
@@ -1014,6 +1015,89 @@ enum StandardMetrics {
         let font = UIFont.systemFont(ofSize: size, weight: weight)
         guard let descriptor = font.fontDescriptor.withDesign(.rounded) else { return font }
         return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+/// The Standard card's top row: BG, arrow and delta on the left; the 2×2 grid against
+/// the right edge; the divider midway between the delta and the grid.
+struct StandardTopRow: View {
+    let snapshot: GlucoseSnapshot
+    let slots: [LiveActivitySlotOption]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(LAFormat.glucose(snapshot))
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .allowsTightening(true)
+                    .layoutPriority(3)
+
+                Text(LAFormat.trendArrow(snapshot))
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    // Raised so its middle is level with the BG's.
+                    .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
+
+                StandardDeltaText(snapshot: snapshot)
+            }
+
+            // Equal spacers put the divider as far from the delta as from the grid.
+            Spacer(minLength: StandardMetrics.dividerGap)
+            Rectangle()
+                .fill(Color.white.opacity(0.20))
+                .frame(width: 1)
+                .padding(.vertical, 8)
+            Spacer(minLength: StandardMetrics.dividerGap)
+
+            StandardGrid(slots: slots, snapshot: snapshot)
+        }
+    }
+}
+
+/// IOB, COB, Rec. and Basal, or the slots chosen in Settings: label over value, each
+/// column as wide as its widest value, so no value shrinks.
+private struct StandardGrid: View {
+    let slots: [LiveActivitySlotOption]
+    let snapshot: GlucoseSnapshot
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: StandardMetrics.gridColumnSpacing,
+             verticalSpacing: StandardMetrics.gridRowSpacing)
+        {
+            GridRow {
+                cell(slots[0])
+                cell(slots[1])
+            }
+            GridRow {
+                cell(slots[2])
+                cell(slots[3])
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func cell(_ option: LiveActivitySlotOption) -> some View {
+        if option == .none {
+            Color.clear.frame(width: 0, height: 36)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(option.gridLabel)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.78))
+                Text(slotFormattedValue(option: option, snapshot: snapshot))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+            }
+            .lineLimit(1)
+        }
     }
 }
 

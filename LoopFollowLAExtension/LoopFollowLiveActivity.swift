@@ -206,50 +206,8 @@ private struct LockScreenLiveActivityView: View {
         let slotConfig = LAAppGroupSettings.slots()
 
         VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(LAFormat.glucose(s))
-                            .font(.system(size: 46, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
-                            .allowsTightening(true)
-                            .layoutPriority(3)
-
-                        Text(LAFormat.trendArrow(s))
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.95))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            // Fork: raised so its middle is level with the BG's.
-                            .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
-
-                        // Fork: delta in parentheses beside the arrow, as in Slim.
-                        StandardDeltaText(snapshot: s)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.20))
-                    .frame(width: 1)
-                    .padding(.vertical, 8)
-
-                VStack(spacing: StandardMetrics.gridRowSpacing) { // Fork: rows closer.
-                    HStack(spacing: StandardMetrics.gridColumnSpacing) { // Fork: columns closer.
-                        SlotView(option: slotConfig[0], snapshot: s)
-                        SlotView(option: slotConfig[1], snapshot: s)
-                    }
-                    HStack(spacing: StandardMetrics.gridColumnSpacing) {
-                        SlotView(option: slotConfig[2], snapshot: s)
-                        SlotView(option: slotConfig[3], snapshot: s)
-                    }
-                }
-                // Fork: the grid keeps to the right edge, leaving the left room for "888 ↓↓ (-88)".
-                .frame(width: StandardMetrics.gridWidth, alignment: .trailing)
-            }
+            // Fork: BG, arrow and delta; the divider midway; the grid against the right edge.
+            StandardTopRow(snapshot: s, slots: slotConfig)
 
             StandardGraphRow(snapshot: s)
             // Fork: the override and temp target are in the bottom strip (StandardFooter).
