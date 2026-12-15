@@ -92,26 +92,6 @@
         static let dynamicIsland: [SlimSlotOption] = [.metric(.delta), .metric(.cob), .metric(.iob)]
     }
 
-    // MARK: - CarPlay and watch Smart Stack time
-
-    /// How CarPlay and the watch Smart Stack show when the reading came in.
-    enum CarPlayTimeStyle: String, CaseIterable {
-        /// "2:49 PM": the reading's time, which never has to tick.
-        case clock
-        /// "2:05", counting up from the reading.
-        case timer
-        /// "2m", counting up from the reading.
-        case minutes
-
-        var displayName: String {
-            switch self {
-            case .clock: "Clock"
-            case .timer: "Timer"
-            case .minutes: "Minutes"
-            }
-        }
-    }
-
     // MARK: - App Group settings
 
     extension LAAppGroupSettings {
@@ -128,8 +108,9 @@
             static let islandGraph = "la.slim.islandGraphStyle"
             static let slimCompactArrow = "la.slim.compactArrow"
             static let dynamicBGColor = "la.dynamicBGColor"
-            static let carPlayGraph = "la.carPlay.graph"
-            static let carPlayTime = "la.carPlay.time"
+            /// A new key with the graph behind the card, so it starts on even where the
+            /// old "la.carPlay.graph" toggle was left off.
+            static let carPlayGraph = "la.carPlay.graphBehind"
         }
 
         /// One instance, so SwiftUI's @AppStorage sees changes made through these functions.
@@ -242,19 +223,9 @@
             slimStore?.set(value, forKey: SlimKeys.carPlayGraph)
         }
 
-        /// True draws the graph on CarPlay and in the watch Smart Stack. Off by default.
+        /// True (default) draws the graph behind the CarPlay and watch Smart Stack card.
         static func carPlayGraph() -> Bool {
-            slimStore?.bool(forKey: SlimKeys.carPlayGraph) ?? false
-        }
-
-        static func setCarPlayTime(_ value: CarPlayTimeStyle) {
-            slimStore?.set(value.rawValue, forKey: SlimKeys.carPlayTime)
-        }
-
-        /// How CarPlay and the watch Smart Stack show the reading's time. Clock by default.
-        static func carPlayTime() -> CarPlayTimeStyle {
-            guard let raw = slimStore?.string(forKey: SlimKeys.carPlayTime) else { return .clock }
-            return CarPlayTimeStyle(rawValue: raw) ?? .clock
+            slimStore?.object(forKey: SlimKeys.carPlayGraph) as? Bool ?? true
         }
 
         // MARK: - BG color scheme

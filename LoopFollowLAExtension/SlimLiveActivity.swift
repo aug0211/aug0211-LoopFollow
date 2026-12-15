@@ -1185,109 +1185,171 @@ struct StandardReadingAge: View {
 
 // MARK: - CarPlay and watch Smart Stack
 
-/// CarPlay Dashboard and the watch Smart Stack, with either lock screen style, laid out
-/// as the Apple Watch rectangular complication: BG; arrow, delta and the reading's time;
-/// the graph when it is on; then IOB, COB and basal. Text in system fonts, stacks and
-/// shapes in plain colors only: CarPlay drew nothing with the graph's gradients and
-/// masks. With Card color on, the card carries the BG color and the text and graph are
-/// white; with it off, BG and the graph are colored.
+/// CarPlay Dashboard and the watch Smart Stack, with either lock screen style: the Slim lock
+/// screen's row in two lines, with its slots. On top, BG, arrow and the first slot, sized as on
+/// the lock screen, and the large slot (time since the reading) at the right; under it, the two
+/// small slots. The card draws its own BG color, since CarPlay leaves out the activity's
+/// background tint, with the graph behind the text. Text in system fonts, shapes in plain colors
+/// only: CarPlay drew nothing with gradients and masks.
 struct SmallActivityView: View {
     let snapshot: GlucoseSnapshot
 
     var body: some View {
         let s = snapshot
+        let slots = LAAppGroupSettings.slimLockScreenSlots()
+        let cardColor = LAAppGroupSettings.cardColor()
         // Read once; nil while the graph is off.
         let readings = LAAppGroupSettings.carPlayGraph() ? slimGraphReadings(s) : nil
-        let time = LAAppGroupSettings.carPlayTime()
-        let cardColor = LAAppGroupSettings.cardColor()
 
-        // Where IOB, COB and basal don't fit, as on the watch, they go.
-        ViewThatFits(in: .horizontal) {
-            row(s, readings: readings, time: time, cardColor: cardColor, treatments: true)
-            row(s, readings: readings, time: time, cardColor: cardColor, treatments: false)
+        // The largest size that fits; 1 is the lock screen's.
+        ViewThatFits {
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.3))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1.15))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(1))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(0.85))
+            SmallCard(snapshot: s, slots: slots, cardColor: cardColor, sizes: SmallSizes(0.7))
         }
-        .font(SmallMetrics.detailFont)
-        .monospacedDigit()
-        .foregroundStyle(.white)
         .lineLimit(1)
-        .minimumScaleFactor(SmallMetrics.detailMinimumScale)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .minimumScaleFactor(SmallMetrics.minimumScale)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, SmallMetrics.horizontalPadding)
         .padding(.vertical, SmallMetrics.verticalPadding)
-    }
-
-    private func row(_ s: GlucoseSnapshot, readings: [LARecentReadings.Reading]?, time: CarPlayTimeStyle,
-                     cardColor: Bool, treatments: Bool) -> some View
-    {
-        let bgColor: Color = cardColor ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
-
-        return HStack(alignment: .center, spacing: SmallMetrics.spacing) {
-            Text(LAFormat.glucose(s))
-                .font(SmallMetrics.glucoseFont)
-                .monospacedDigit()
-                .foregroundStyle(bgColor)
-                .minimumScaleFactor(SmallMetrics.glucoseMinimumScale)
-                .layoutPriority(2)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(LAFormat.trendArrow(s))
-                Text(LAFormat.delta(s))
-                SmallReadingTime(snapshot: s, style: time)
-            }
-            .layoutPriority(1)
-
-            if let readings {
-                SmallGraph(readings: readings, unit: s.unit, cardColor: cardColor)
-                    .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity)
-                    .frame(height: SmallMetrics.graphHeight)
-            } else {
-                Spacer(minLength: 0)
-            }
-
-            if treatments {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(SlimFormat.metric(.iob, s, unitSpacing: " "))
-                    Text(SlimFormat.metric(.cob, s, unitSpacing: " "))
-                    Text(basalText(s))
+        .background {
+            ZStack {
+                // The lock screen card's color over a dark base, out to the edges of the
+                // system's card past any margin it keeps.
+                SmallMetrics.base
+                    .padding(-SmallMetrics.bleed)
+                LACardColor.tint(for: s)
+                    .padding(-SmallMetrics.bleed)
+                if let readings {
+                    SmallGraph(readings: readings, unit: s.unit, cardColor: cardColor)
+                        .padding(.top, SmallMetrics.graphTopInset)
                 }
-                .layoutPriority(1)
             }
         }
     }
-
-    /// Scheduled basal, then the running temp basal when it differs: "0.6→0".
-    private func basalText(_ s: GlucoseSnapshot) -> String {
-        LAFormat.basal(s).replacingOccurrences(of: " → ", with: "→")
-    }
 }
 
-/// When the reading came in, as chosen under CarPlay and Watch.
-private struct SmallReadingTime: View {
+/// The card at one size. It is measured with stand-ins for the widest BG, arrow and delta,
+/// so the size chosen holds from reading to reading.
+private struct SmallCard: View {
     let snapshot: GlucoseSnapshot
-    let style: CarPlayTimeStyle
+    let slots: [SlimSlotOption]
+    let cardColor: Bool
+    let sizes: SmallSizes
 
     var body: some View {
-        switch style {
-        case .clock:
-            Text(SlimFormat.clock(snapshot.updatedAt, clock24h: LAAppGroupSettings.slimClock24h()))
-        case .timer:
-            // A timer fills the width it is given; sized by "00:00" so the columns keep theirs.
-            SizedByTemplate(text: Text(snapshot.updatedAt, style: .timer),
-                            template: Text(SlimFormat.template(hours: overAnHour, reduced: false)),
-                            alignment: .leading)
-        case .minutes:
-            SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
+        ZStack(alignment: .topLeading) {
+            rows(widest: true)
+                .hidden()
+            rows(widest: false)
         }
     }
 
-    /// The timer shows hours from 1:00:00; sized for them from 50 minutes.
-    private var overAnHour: Bool {
-        Date().timeIntervalSince(snapshot.updatedAt) >= 50 * 60
+    private func rows(widest: Bool) -> some View {
+        let s = snapshot
+        let z = sizes
+        let bgColor: Color = cardColor ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
+        // The stand-ins are in tabular digits, as wide as any reading's.
+        let glucose = widest ? Text(SmallSizes.widestGlucose(s)).monospacedDigit() : Text(LAFormat.glucose(s))
+        let arrow = Text(widest ? SmallSizes.widestArrow(s) : LAFormat.trendArrow(s))
+        let widestValue = widest ? SmallSizes.widestValue(slots[0], s) : nil
+        // As on the lock screen, the time since the reading keeps the width of "00:00"; while
+        // it reads a digit shorter, the spare digit sits in the card's margin.
+        let spare = z.spareTimerWidth(slots[1], s)
+
+        return VStack(alignment: .leading, spacing: z.rowSpacing) {
+            HStack(alignment: .firstTextBaseline, spacing: z.gap) {
+                glucose
+                    .font(Font(z.glucose as CTFont))
+                    .foregroundStyle(bgColor)
+
+                arrow
+                    .font(Font(z.glucose as CTFont))
+
+                Group {
+                    if let widestValue {
+                        Text(widestValue).monospacedDigit()
+                    } else {
+                        SlimSlots([slots[0]], s, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
+                    }
+                }
+                .font(Font(z.value as CTFont))
+                .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + z.raise(z.value) }
+
+                Spacer(minLength: z.gap)
+
+                SlimSlots([slots[1]], s, unitSpacing: " ", alignment: spare > 0 ? .leading : .trailing)
+                    .font(Font(z.time as CTFont))
+                    .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + z.raise(z.time) }
+                    .padding(.trailing, -spare)
+            }
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                SlimSlots([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator, unitSpacing: " ",
+                          alignment: .trailing)
+                    .font(Font(z.detail as CTFont))
+                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+            }
+        }
+        .foregroundStyle(.white)
     }
 }
 
-/// The CarPlay and watch Smart Stack graph: the watch complication's curve over the last
-/// 3 hours, thicker and brighter toward now, over a light fill, in plain colors.
+/// Sizes of the card at one scale. At 1, BG, arrow, the first slot and the gap between them
+/// are the Slim lock screen's; the time is smaller than there, so the top row fits a CarPlay card.
+private struct SmallSizes {
+    let glucose: UIFont
+    let value: UIFont
+    let time: UIFont
+    let detail: UIFont
+    let gap: CGFloat
+    let rowSpacing: CGFloat
+
+    init(_ scale: CGFloat) {
+        glucose = .systemFont(ofSize: 34 * scale, weight: .bold)
+        value = .systemFont(ofSize: 20 * scale, weight: .semibold)
+        time = .monospacedDigitSystemFont(ofSize: 22 * scale, weight: .regular)
+        detail = .systemFont(ofSize: 13 * scale, weight: .semibold)
+        gap = 6 * scale
+        rowSpacing = 4 * scale
+    }
+
+    /// How far a smaller text is raised so its middle is level with the BG's.
+    func raise(_ font: UIFont) -> CGFloat {
+        (glucose.capHeight - font.capHeight) / 2
+    }
+
+    /// The digit the time since the reading has spare while it is under 10 minutes.
+    func spareTimerWidth(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> CGFloat {
+        guard slot == .timeSinceReading, Date().timeIntervalSince(s.updatedAt) < 10 * 60 else { return 0 }
+        return ("0" as NSString).size(withAttributes: [.font: time]).width
+    }
+
+    /// The widest BG of its unit.
+    static func widestGlucose(_ s: GlucoseSnapshot) -> String {
+        s.unit == .mmol ? "00.0" : "000"
+    }
+
+    /// A double arrow as it is; any other as wide as the flat arrow, so the size holds
+    /// as the trend turns.
+    static func widestArrow(_ s: GlucoseSnapshot) -> String {
+        let arrow = LAFormat.trendArrow(s)
+        return arrow.count > 1 ? arrow : "→"
+    }
+
+    /// The widest delta of its unit, in parentheses, when the first slot is the delta.
+    static func widestValue(_ slot: SlimSlotOption, _ s: GlucoseSnapshot) -> String? {
+        guard slot == .metric(.delta) else { return nil }
+        return s.unit == .mmol ? "(+0.0)" : "(+00)"
+    }
+}
+
+/// The graph behind the CarPlay and watch Smart Stack card: the watch complication's curve
+/// over the last 3 hours, thicker and brighter toward now, over a light fill running to the
+/// bottom, in plain colors, faint enough to read the text over it.
 private struct SmallGraph: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
@@ -1302,15 +1364,15 @@ private struct SmallGraph: View {
         if points.count >= 2 {
             ZStack {
                 SmallGraphShape(points: points)
-                    .fill(color(shown[shown.count - 1].mgdl).opacity(0.2))
+                    .fill(color(shown[shown.count - 1].mgdl).opacity(0.12))
 
                 ForEach(0 ..< (points.count - 1), id: \.self) { i in
                     let t = Double(i) / Double(max(points.count - 2, 1))
-                    let opacity = 0.35 + 0.65 * min(t * 1.4, 1.0)
+                    let opacity = 0.15 + 0.3 * min(t * 1.4, 1.0)
 
                     SmallGraphShape(points: points, segment: i)
                         .stroke(color((shown[i].mgdl + shown[i + 1].mgdl) / 2).opacity(opacity),
-                                style: StrokeStyle(lineWidth: 0.8 + t * 1.2, lineCap: .butt, lineJoin: .round))
+                                style: StrokeStyle(lineWidth: 1 + t, lineCap: .butt, lineJoin: .round))
                 }
             }
         }
@@ -1380,19 +1442,18 @@ private struct SmallGraphShape: Shape {
     }
 }
 
-/// Sizes of the CarPlay and watch Smart Stack view.
+/// Margins and colors of the CarPlay and watch Smart Stack card.
 private enum SmallMetrics {
-    static let glucoseFont = Font.system(size: 44, weight: .medium, design: .rounded)
-    static let detailFont = Font.system(size: 13, weight: .semibold, design: .rounded)
-    /// How far BG, then the other text, may shrink where the card is small.
-    static let glucoseMinimumScale: CGFloat = 0.6
-    static let detailMinimumScale: CGFloat = 0.75
-    static let spacing: CGFloat = 6
-    static let graphMinWidth: CGFloat = 40
-    /// About as tall as the BG.
-    static let graphHeight: CGFloat = 44
     static let horizontalPadding: CGFloat = 10
     static let verticalPadding: CGFloat = 6
+    /// How far the smallest size may still shrink where even it does not fit.
+    static let minimumScale: CGFloat = 0.8
+    /// Under the card's BG color: CarPlay draws the activity on its own gray, whatever tint it sets.
+    static let base = Color(white: 0.1)
+    /// How far the card's color reaches past the view, to the edges of the system's card.
+    static let bleed: CGFloat = 24
+    /// Room above the graph; its fill runs to the bottom.
+    static let graphTopInset: CGFloat = 8
 }
 
 private extension View {

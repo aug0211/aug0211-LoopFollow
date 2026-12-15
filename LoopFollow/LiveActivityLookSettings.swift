@@ -22,7 +22,6 @@
         @State private var islandGraph: Bool = LAAppGroupSettings.islandGraph()
         @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
         @State private var carPlayGraph: Bool = LAAppGroupSettings.carPlayGraph()
-        @State private var carPlayTime: CarPlayTimeStyle = LAAppGroupSettings.carPlayTime()
 
         private let slimLockScreenLabels = ["Next to arrow", "Far right, large", "Right, small top", "Right, small bottom"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
@@ -60,8 +59,8 @@
             Section(
                 header: Text(style == .slim ? "Slim Slots - Lock Screen" : "Slots - Expanded Dynamic Island"),
                 footer: Text(style == .slim
-                    ? "The expanded Dynamic Island (long-press) shows the same data: the top row, then the bottom bar."
-                    : "Long-press the island to see it: the top row, then the bottom bar. The Slim lock screen uses these too.")
+                    ? "The expanded Dynamic Island (long-press) shows the same data: the top row, then the bottom bar. So do CarPlay and the watch Smart Stack."
+                    : "Long-press the island to see it: the top row, then the bottom bar. The Slim lock screen, CarPlay and the watch Smart Stack use these too.")
             ) {
                 ForEach(0 ..< slimLockScreenSlots.count, id: \.self) { index in
                     slimPicker(slimLockScreenLabels[index], selection: Binding(
@@ -102,18 +101,15 @@
 
             Section(
                 header: Text("CarPlay and Watch"),
-                footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with either style."
-                    + " Time is when the reading came in: Clock shows its time, Timer and Minutes count up from it.")
+                footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with either style:"
+                    + " the Slim lock screen's row in two lines, in the card color, with the slots in "
+                    + (style == .slim ? "Slim Slots - Lock Screen." : "Slots - Expanded Dynamic Island.")
+                    + " Graph draws behind it, over the last 3 hours.")
             ) {
                 Toggle("Graph", isOn: setting($carPlayGraph, LAAppGroupSettings.setCarPlayGraph, "carplay graph changed"))
-                Picker("Time", selection: setting($carPlayTime, LAAppGroupSettings.setCarPlayTime, "carplay time changed")) {
-                    ForEach(CarPlayTimeStyle.allCases, id: \.self) { option in
-                        Text(option.displayName).tag(option)
-                    }
-                }
             }
 
-            Section(footer: Text("Used by Time of last reading and the CarPlay Clock. Time until next reading counts down from 5:00 after each reading.")) {
+            Section(footer: Text("Used by Time of last reading. Time until next reading counts down from 5:00 after each reading.")) {
                 Picker("Clock", selection: setting($slimClock24h, LAAppGroupSettings.setSlimClock24h, "slim clock changed")) {
                     Text("12-hour").tag(false)
                     Text("24-hour").tag(true)
