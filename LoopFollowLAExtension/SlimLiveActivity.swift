@@ -1106,12 +1106,22 @@ enum StandardMetrics {
 }
 
 /// The Standard card's top row: BG, arrow and delta on the left; the 2×2 grid against
-/// the right edge; the divider midway between the delta and the grid.
+/// the right edge; the divider midway between the delta and the grid. Where the row is too
+/// wide for the card, as with a temp basal in the grid and a two-digit delta, the space
+/// around the divider gives way first, then the delta's parentheses go, and only then
+/// may the delta shrink a little.
 struct StandardTopRow: View {
     let snapshot: GlucoseSnapshot
     let slots: [LiveActivitySlotOption]
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(parentheses: true)
+            row(parentheses: false)
+        }
+    }
+
+    private func row(parentheses: Bool) -> some View {
         HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(LAFormat.glucose(snapshot))
@@ -1131,8 +1141,10 @@ struct StandardTopRow: View {
                     // Raised so its middle is level with the BG's.
                     .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
 
-                StandardDeltaText(snapshot: snapshot)
+                StandardDeltaText(snapshot: snapshot, parentheses: parentheses)
             }
+            // Ahead of the spacers, which keep only their least while the delta needs room.
+            .layoutPriority(1)
 
             // Equal spacers put the divider as far from the delta as from the grid.
             Spacer(minLength: StandardMetrics.dividerGap)
@@ -1188,12 +1200,15 @@ private struct StandardGrid: View {
     }
 }
 
-/// "(-4)" beside the Standard card's arrow, as Slim's small value, its middle level with the BG's.
+/// "(-4)" beside the Standard card's arrow, as Slim's small value, its middle level with the BG's;
+/// "-4" without the parentheses.
 struct StandardDeltaText: View {
     let snapshot: GlucoseSnapshot
+    var parentheses = true
 
     var body: some View {
-        Text("(\(LAFormat.delta(snapshot)))")
+        let delta = LAFormat.delta(snapshot)
+        Text(parentheses ? "(\(delta))" : delta)
             .font(StandardMetrics.deltaFont)
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.80))
