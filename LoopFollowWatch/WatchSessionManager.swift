@@ -62,6 +62,7 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
         if config == nil {
             requestConfigFromPhone()
         }
+        sendWidgetPushIfNeeded()
     }
 
     func session(_: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -102,6 +103,33 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
             }
             newConfig.saveToDefaults()
             self.config = newConfig
+        }
+    }
+
+    // MARK: - Complication push token
+
+    private static let sentWidgetPushKey = "sentWidgetPush"
+    private static let sentWidgetPushAtKey = "sentWidgetPushAt"
+
+    /// Sends the iPhone the complication's WidgetKit push token when it changed, and once a day
+    /// anyway, so LF Hub can push the complication a reload on each new reading. The widget
+    /// extension cannot reach the iPhone itself; it leaves the token in the App Group.
+    func sendWidgetPushIfNeeded() {
+        DispatchQueue.main.async {
+            let session = WCSession.default
+            guard session.activationState == .activated, var push = WatchWidgetPush.loadFromAppGroup() else { return }
+            push.appBundleId = Bundle.main.bundleIdentifier
+            let info = push.dictionary as NSDictionary
+            let defaults = UserDefaults.standard
+            let sent = defaults.dictionary(forKey: WatchSessionManager.sentWidgetPushKey).map { $0 as NSDictionary }
+            let sentAt = Date(timeIntervalSince1970: defaults.double(forKey: WatchSessionManager.sentWidgetPushAtKey))
+            guard sent != info || Date().timeIntervalSince(sentAt) > 24 * 3600 else { return }
+            for transfer in session.outstandingUserInfoTransfers where transfer.userInfo[WatchWidgetPush.userInfoKey] != nil {
+                transfer.cancel()
+            }
+            session.transferUserInfo([WatchWidgetPush.userInfoKey: push.dictionary])
+            defaults.set(push.dictionary, forKey: WatchSessionManager.sentWidgetPushKey)
+            defaults.set(Date().timeIntervalSince1970, forKey: WatchSessionManager.sentWidgetPushAtKey)
         }
     }
 

@@ -24,7 +24,7 @@ struct BGComplicationWidget: Widget {
     let kind: String = "BGComplication"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: BGTimelineProvider()) { entry in
+        let configuration = StaticConfiguration(kind: kind, provider: BGTimelineProvider()) { entry in
             BGComplicationEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
                 .widgetURL(URL(string: "loopfollow://open"))
@@ -32,6 +32,11 @@ struct BGComplicationWidget: Widget {
         .configurationDisplayName("BG Monitor")
         .description("Blood glucose with trend and stats.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+        // watchOS 26: LF Hub can push the complication a reload on each new reading.
+        if #available(iOS 26.0, watchOS 26.0, *) {
+            return configuration.pushHandler(BGWidgetPushHandler.self)
+        }
+        return configuration
     }
 }
 

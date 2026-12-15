@@ -25,6 +25,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
     func applicationDidBecomeActive() {
         // Opening the app answers a meal reminder's alarm, and lets it withdraw stale ones.
         WatchMealReminderAlarm.shared.appBecameActive()
+        WatchSessionManager.shared.sendWidgetPushIfNeeded()
     }
 
     /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.
@@ -53,13 +54,17 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
                 // a process-wide singleton, so it's guaranteed to exist here
                 // regardless of whether the app was cold-launched by the
                 // system or brought to the foreground by the user.
+                WatchSessionManager.shared.sendWidgetPushIfNeeded()
                 if let config = WatchSessionManager.shared.config,
                    config.hasAnySource
                 {
                     BGFetcher.shared.fetch(config: config)
-                    // Give the network requests a few seconds to land, then complete.
+                    // Give the network requests a few seconds to land, then complete. A reload from
+                    // the background spends the complication's budget: only for a reading it lacks.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
-                        WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
+                        if ComplicationRefresh.isNew(WidgetData.load()?.bgTimestamp) {
+                            WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
+                        }
                         refreshTask.setTaskCompletedWithSnapshot(false)
                     }
                 } else {

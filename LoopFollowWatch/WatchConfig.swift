@@ -68,6 +68,9 @@ struct WatchConfig: Equatable {
     var mealReminderEnabled: Bool
     var mealReminderPresets: [Int]
 
+    /// LF Hub pushes the complication each new reading (the iPhone uploaded its push token).
+    var hubWatchPush: Bool
+
     /// Remote profiles, as the iPhone sent them; nil when profile commands aren't available.
     var therapyProfilesSource: NSDictionary?
     var therapyProfiles: WatchProfileSet?
@@ -142,6 +145,7 @@ struct WatchConfig: Equatable {
             "namedMeals": namedMeals.map { meal -> [String: Any] in ["name": meal.name, "carbs": meal.carbs, "fat": meal.fat, "protein": meal.protein] },
             "mealReminderEnabled": mealReminderEnabled,
             "mealReminderPresets": mealReminderPresets,
+            "hubWatchPush": hubWatchPush,
         ]
         if let therapyProfilesSource {
             dict["therapyProfiles"] = therapyProfilesSource
@@ -193,6 +197,7 @@ struct WatchConfig: Equatable {
         mealReminderPresets = MealReminder.sanitizedPresets(
             (dict["mealReminderPresets"] as? [NSNumber])?.map(\.intValue) ?? MealReminder.defaultPresets
         )
+        hubWatchPush = dict["hubWatchPush"] as? Bool ?? false
         let profiles = dict["therapyProfiles"] as? [String: Any]
         therapyProfilesSource = profiles.map { $0 as NSDictionary }
         therapyProfiles = WatchProfileSet(profiles)
@@ -214,6 +219,7 @@ struct WatchConfig: Equatable {
             shared.set(bgColorLow, forKey: "bgColorLow")
             shared.set(bgColorHigh, forKey: "bgColorHigh")
         }
+        ComplicationRefresh.hubPushes = hubWatchPush
     }
 
     static func loadFromDefaults() -> WatchConfig? {

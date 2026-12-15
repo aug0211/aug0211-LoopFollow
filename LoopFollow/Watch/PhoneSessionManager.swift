@@ -65,6 +65,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             Observable.shared.therapyProfiles.$value.map { _ in () }.eraseToAnyPublisher(),
             s.remoteCommands.$value.map { _ in () }.eraseToAnyPublisher(),
             s.loopRemoteCommands.$value.map { _ in () }.eraseToAnyPublisher(),
+            // Whether LF Hub pushes the watch complication follows the hub connection.
+            s.hubURL.$value.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes.map { $0.dropFirst() })
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
@@ -128,6 +130,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         if let profiles = WatchProfileBridge.configEntry() {
             config["therapyProfiles"] = profiles
         }
+        // LF Hub pushes the complication each new reading, so the watch's own reloads are the fallback.
+        config["hubWatchPush"] = WatchWidgetPush.hubPushes
         return config
     }
 
@@ -217,6 +221,13 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
 
     // Handle Watch requesting config via transferUserInfo
     func session(_: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        // The watch complication's push token, for LF Hub; the client settings upload it.
+        if let info = userInfo[WatchWidgetPush.userInfoKey] as? [String: Any] {
+            if let push = WatchWidgetPush(dictionary: info), push.saveFromWatch() {
+                DispatchQueue.main.async { self.sendConfig() }
+            }
+            return
+        }
         if let commandID = userInfo["mealReminderCancel"] as? String {
             Task { @MainActor in MealReminderCenter.shared.cancel(commandID: commandID, on: "the watch") }
             return

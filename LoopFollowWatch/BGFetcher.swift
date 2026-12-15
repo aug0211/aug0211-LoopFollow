@@ -804,8 +804,13 @@ class BGFetcher: ObservableObject {
             units: currentConfig?.units ?? "mg/dL",
             updatedAt: Date()
         )
+        let savedUnits = WidgetData.load()?.units
         data.save()
-        WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
+        // A reload asked for from the background spends the complication's daily budget, so ask
+        // only when the complication lacks this reading or the units changed.
+        if ComplicationRefresh.isNew(bg.timestamp) || savedUnits != data.units {
+            WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
+        }
 
         // Re-arm the foreground timer and the background refresh chain based
         // on the reading we just wrote, so the next fetch lands right after

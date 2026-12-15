@@ -889,6 +889,7 @@ final class HubClient {
             else { continue }
             settings[key] = value
         }
+        WatchWidgetPush.addClientSetting(to: &settings) // Fork: the watch complication's push token.
         return settings
     }
 

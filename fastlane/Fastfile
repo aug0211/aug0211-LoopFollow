@@ -320,8 +320,10 @@ platform :ios do
       Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
+    # Push Notifications lets LF Hub push the complication a reload on each new reading (watchOS 26).
     configure_bundle_id("Watch Complications", WATCH_WIDGETS_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
     configure_bundle_id("Watch Notification Service", WATCH_NOTIFICATION_SERVICE_IDENTIFIER, [
