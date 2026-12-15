@@ -43,7 +43,7 @@ struct CriticalAlertRow: View {
     private var note: String? {
         switch permission {
         case .enabled:
-            "Comes through Do Not Disturb, Focus and the silent switch with the iOS critical alert sound, so the alarm has no tone of its own. While it repeats, it alerts again with each new reading that still meets the alarm."
+            "Comes through Do Not Disturb, Focus and the silent switch with the iOS critical alert sound, so the alarm has no tone of its own. Without LF Hub it alerts once. In LF Hub mode the hub repeats it as set."
         case .disabled:
             "Critical alerts are off for LoopFollow. Turn on Critical Alerts in Settings > Notifications > LoopFollow."
         case .notSupported:

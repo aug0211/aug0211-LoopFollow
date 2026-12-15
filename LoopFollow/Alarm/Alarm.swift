@@ -271,9 +271,8 @@ struct Alarm: Identifiable, Codable, Equatable {
 
         // Fork: an alarm set to Critical Alert sounds only as iOS critical alerts.
         if playSound, CriticalAlarms.isCritical(id) {
-            CriticalAlarmRinger.ring(alarmID: id, title: titleOverride ?? type.rawValue, body: notificationBody,
-                                     actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze",
-                                     repeating: shouldRepeat)
+            CriticalAlarmRinger.ring(title: titleOverride ?? type.rawValue, body: notificationBody,
+                                     actionTitle: snoozeDuration == 0 ? "Acknowledge" : "Snooze")
             return
         }
 
