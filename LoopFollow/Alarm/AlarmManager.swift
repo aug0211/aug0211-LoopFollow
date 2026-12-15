@@ -262,9 +262,12 @@ class AlarmManager {
         let openApp = UNNotificationAction(identifier: "OPEN_APP_ACTION", title: "Open App", options: .foreground)
         let snooze = UNNotificationAction(identifier: "snooze", title: snoozeTitle, options: [])
         let acknowledge = UNNotificationAction(identifier: "snooze", title: "Acknowledge", options: [])
+        // Fork: Acknowledge next to Snooze; it stops the alarm without snoozing it.
+        let acknowledgeOnly = UNNotificationAction(identifier: "acknowledge", title: "Acknowledge", options: [])
+        let alarmActions = snoozeTitle == "Acknowledge" ? [snooze] : [snooze, acknowledgeOnly]
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier, actions: [openApp], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "category", actions: [snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "category", actions: alarmActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: HubAppGroup.acknowledgeCategory, actions: [acknowledge], intentIdentifiers: [], options: []),
         ])
     }

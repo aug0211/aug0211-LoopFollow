@@ -199,7 +199,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             Observable.shared.selectedTabIndex.value = 0
         }
 
-        if HubClient.shared.drivesAlarms || response.actionIdentifier == "snooze",
+        if HubClient.shared.drivesAlarms || response.actionIdentifier == "snooze" || response.actionIdentifier == "acknowledge",
            let hubAlarm = response.notification.request.content.userInfo["lfhubAlarmId"] as? String,
            let alarmID = UUID(uuidString: hubAlarm)
         {
@@ -208,6 +208,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         if response.actionIdentifier == "snooze" {
             AlarmManager.shared.performSnooze()
+        }
+        // Fork: Acknowledge stops the alarm; a later reading that still meets it alerts again.
+        if response.actionIdentifier == "acknowledge" {
+            AlarmManager.shared.performSnooze(0)
         }
 
         completionHandler()
