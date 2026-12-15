@@ -628,6 +628,17 @@ private func slimGraphReadings(_ s: GlucoseSnapshot) -> [LARecentReadings.Readin
     return readings
 }
 
+/// Catmull-Rom control points for the curve from points[i] to points[i + 1],
+/// as the watch complication draws it.
+private func catmullRomControls(_ p: [CGPoint], _ i: Int) -> (CGPoint, CGPoint) {
+    let p0 = p[max(i - 1, 0)]
+    let p1 = p[i]
+    let p2 = p[min(i + 1, p.count - 1)]
+    let p3 = p[min(i + 2, p.count - 1)]
+    return (CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+            CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+}
+
 /// BG in the user's unit, for graph positions and labels.
 private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double {
     unit == .mmol ? GlucoseConversion.toMmol(mgdl) : mgdl
@@ -640,9 +651,6 @@ private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double 
 private struct LoopFollowSparkline: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
-    /// One line and one fill, colored by height, in place of two shapes per segment:
-    /// the CarPlay and watch Smart Stack view keeps to a few shapes.
-    var light = false
 
     private static let window: TimeInterval = 3 * 3600
     private static let topInset: CGFloat = 6
@@ -706,27 +714,7 @@ private struct LoopFollowSparkline: View {
                     .foregroundColor(.secondary.opacity(0.15))
                 }
 
-                if screen.count >= 2, light {
-                    let stops = Self.heightStops(range: r, height: h, chartHeight: chartH, unit: unit)
-                    Group {
-                        Self.curveArea(screen, bottom: Self.topInset + chartH)
-                            .fill(LinearGradient(stops: stops.fill, startPoint: .top, endPoint: .bottom))
-                        Self.curve(screen)
-                            .stroke(LinearGradient(stops: stops.line, startPoint: .top, endPoint: .bottom),
-                                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    }
-                    // Older readings fainter, as the full graph's line brightens toward now.
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .white.opacity(0.35), location: 0),
-                                .init(color: .white, location: 0.6),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                } else if screen.count >= 2 {
+                if screen.count >= 2 {
                     ForEach(0 ..< (screen.count - 1), id: \.self) { i in
                         let t = Double(i) / Double(max(screen.count - 2, 1))
                         let lineWidth = 0.8 + t * 1.2
@@ -771,15 +759,10 @@ private struct LoopFollowSparkline: View {
         return height * (1 - CGFloat((clamped - lo) / (hi - lo)))
     }
 
-    /// Catmull-Rom control points for the curve from points[i] to points[i + 1].
+    /// The curve from points[i] to points[i + 1] and its control points.
     private static func controls(_ p: [CGPoint], _ i: Int) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
-        let p0 = p[max(i - 1, 0)]
-        let p1 = p[i]
-        let p2 = p[min(i + 1, p.count - 1)]
-        let p3 = p[min(i + 2, p.count - 1)]
-        let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
-        let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
-        return (p1, p2, c1, c2)
+        let (c1, c2) = catmullRomControls(p, i)
+        return (p[i], p[min(i + 1, p.count - 1)], c1, c2)
     }
 
     private static func segment(_ p: [CGPoint], _ i: Int) -> Path {
@@ -788,48 +771,6 @@ private struct LoopFollowSparkline: View {
             path.move(to: p1)
             path.addCurve(to: p2, control1: c1, control2: c2)
         }
-    }
-
-    /// The whole curve as one path.
-    private static func curve(_ p: [CGPoint]) -> Path {
-        Path { path in
-            path.move(to: p[0])
-            for i in 0 ..< (p.count - 1) {
-                let (_, p2, c1, c2) = controls(p, i)
-                path.addCurve(to: p2, control1: c1, control2: c2)
-            }
-        }
-    }
-
-    /// The whole curve closed down to the bottom edge.
-    private static func curveArea(_ p: [CGPoint], bottom: CGFloat) -> Path {
-        var path = curve(p)
-        path.addLine(to: CGPoint(x: p[p.count - 1].x, y: bottom))
-        path.addLine(to: CGPoint(x: p[0].x, y: bottom))
-        path.closeSubpath()
-        return path
-    }
-
-    /// Top to bottom stops giving each height the BG color of the value drawn there,
-    /// so the light graph is colored as the segments are: the line at full strength,
-    /// the fill fading from 0.6 at the top to 0.05 at the bottom.
-    private static func heightStops(range r: (min: Double, max: Double), height h: CGFloat, chartHeight chartH: CGFloat,
-                                    unit: GlucoseSnapshot.Unit) -> (line: [Gradient.Stop], fill: [Gradient.Stop])
-    {
-        guard h > 0, chartH > 0 else { return ([], []) }
-        let count = 24
-        var line: [Gradient.Stop] = []
-        var fill: [Gradient.Stop] = []
-        for k in 0 ... count {
-            let location = CGFloat(k) / CGFloat(count)
-            let fromTop = (location * h - topInset) / chartH
-            let value = r.max - Double(Swift.min(Swift.max(fromTop, 0), 1)) * (r.max - r.min)
-            let mgdl = unit == .mmol ? value * GlucoseConversion.mmolToMgDl : value
-            let color = LACardColor.loopFollowColor(mgdl, unit: unit)
-            line.append(.init(color: color, location: location))
-            fill.append(.init(color: color.opacity(0.6 - 0.55 * Double(location)), location: location))
-        }
-        return (line, fill)
     }
 
     private static func segmentFill(_ p: [CGPoint], _ i: Int, bottom: CGFloat) -> Path {
@@ -1245,92 +1186,72 @@ struct StandardReadingAge: View {
 // MARK: - CarPlay and watch Smart Stack
 
 /// CarPlay Dashboard and the watch Smart Stack, with either lock screen style, laid out
-/// as the Apple Watch rectangular complication: BG; arrow, delta and minutes since the
-/// reading; IOB, COB and basal; then the graph when the lock screen shows one. Both
-/// columns have three lines, their tops and bottoms level with the BG's. The lock
-/// screen's override and temp target strip runs along the bottom while one is on. With
-/// Card color on, the card carries the BG color and the text is white; with it off, BG
-/// is colored. System fonts only, and the graph is drawn once, with a few shapes.
+/// as the Apple Watch rectangular complication: BG; arrow, delta and the reading's time;
+/// the graph when it is on; then IOB, COB and basal. Text in system fonts, stacks and
+/// shapes in plain colors only: CarPlay drew nothing with the graph's gradients and
+/// masks. With Card color on, the card carries the BG color and the text and graph are
+/// white; with it off, BG and the graph are colored.
 struct SmallActivityView: View {
     let snapshot: GlucoseSnapshot
 
     var body: some View {
         let s = snapshot
-        let adjustments = SlimAdjustments(snapshot: s)
         // Read once; nil while the graph is off.
-        let readings = LAAppGroupSettings.lockScreenGraph() ? slimGraphReadings(s) : nil
+        let readings = LAAppGroupSettings.carPlayGraph() ? slimGraphReadings(s) : nil
+        let time = LAAppGroupSettings.carPlayTime()
+        let cardColor = LAAppGroupSettings.cardColor()
 
-        VStack(spacing: SmallMetrics.stripSpacing) {
-            HStack(alignment: .center, spacing: SmallMetrics.spacing) {
-                // Where the IOB, COB and basal column and the graph don't both fit, as on
-                // the watch, the graph keeps its room and the column goes.
-                ViewThatFits(in: .horizontal) {
-                    stats(s, treatments: true)
-                    stats(s, treatments: false)
-                }
-                .layoutPriority(1)
-
-                if let readings {
-                    LoopFollowSparkline(readings: readings, unit: s.unit, light: true)
-                        .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(maxHeight: .infinity)
-
-            if adjustments.isActive {
-                SlimAdjustmentsView(snapshot: s)
-                    .font(SmallMetrics.stripFont)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, SmallMetrics.stripHorizontalPadding)
-                    .padding(.vertical, SmallMetrics.stripVerticalPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
-                            .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
-                    )
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-
-    /// BG, the arrow, delta and minutes column and, with `treatments`, the IOB, COB
-    /// and basal column, at their natural width.
-    private func stats(_ s: GlucoseSnapshot, treatments: Bool) -> some View {
-        let bgColor: Color = LAAppGroupSettings.cardColor()
-            ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
-
-        return HStack(alignment: .lastTextBaseline, spacing: SmallMetrics.spacing) {
-            Text(LAFormat.glucose(s))
-                .font(SmallMetrics.glucoseFont)
-                .foregroundStyle(bgColor)
-                .trimmedToCaps(SmallMetrics.glucoseUIFont)
-
-            VStack(alignment: .leading, spacing: SmallMetrics.detailSpacing) {
-                Text(LAFormat.trendArrow(s))
-                Text(LAFormat.delta(s))
-                SlimFormat.minutes(.dateRange(startingAt: s.updatedAt))
-            }
-            .trimmedToCaps(SmallMetrics.detailUIFont)
-
-            if treatments {
-                VStack(alignment: .leading, spacing: SmallMetrics.detailSpacing) {
-                    Text(SlimFormat.metric(.iob, s, unitSpacing: " "))
-                    Text(SlimFormat.metric(.cob, s, unitSpacing: " "))
-                    Text(basalText(s))
-                }
-                .trimmedToCaps(SmallMetrics.detailUIFont)
-                // A wider gap, so "6m" and "0.6→0" read as separate columns.
-                .padding(.leading, SmallMetrics.columnExtraGap)
-            }
+        // Where IOB, COB and basal don't fit, as on the watch, they go.
+        ViewThatFits(in: .horizontal) {
+            row(s, readings: readings, time: time, cardColor: cardColor, treatments: true)
+            row(s, readings: readings, time: time, cardColor: cardColor, treatments: false)
         }
         .font(SmallMetrics.detailFont)
         .monospacedDigit()
         .foregroundStyle(.white)
         .lineLimit(1)
-        .fixedSize()
+        .minimumScaleFactor(SmallMetrics.detailMinimumScale)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, SmallMetrics.horizontalPadding)
+        .padding(.vertical, SmallMetrics.verticalPadding)
+    }
+
+    private func row(_ s: GlucoseSnapshot, readings: [LARecentReadings.Reading]?, time: CarPlayTimeStyle,
+                     cardColor: Bool, treatments: Bool) -> some View
+    {
+        let bgColor: Color = cardColor ? .white : LACardColor.loopFollowColor(s.glucose, unit: s.unit)
+
+        return HStack(alignment: .center, spacing: SmallMetrics.spacing) {
+            Text(LAFormat.glucose(s))
+                .font(SmallMetrics.glucoseFont)
+                .monospacedDigit()
+                .foregroundStyle(bgColor)
+                .minimumScaleFactor(SmallMetrics.glucoseMinimumScale)
+                .layoutPriority(2)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(LAFormat.trendArrow(s))
+                Text(LAFormat.delta(s))
+                SmallReadingTime(snapshot: s, style: time)
+            }
+            .layoutPriority(1)
+
+            if let readings {
+                SmallGraph(readings: readings, unit: s.unit, cardColor: cardColor)
+                    .frame(minWidth: SmallMetrics.graphMinWidth, maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+
+            if treatments {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(SlimFormat.metric(.iob, s, unitSpacing: " "))
+                    Text(SlimFormat.metric(.cob, s, unitSpacing: " "))
+                    Text(basalText(s))
+                }
+                .layoutPriority(1)
+            }
+        }
     }
 
     /// Scheduled basal, then the running temp basal when it differs: "0.6→0".
@@ -1339,40 +1260,137 @@ struct SmallActivityView: View {
     }
 }
 
-/// Sizes of the CarPlay and watch Smart Stack view. UIFont gives the fonts' real cap
-/// heights, so the column's line spacing can be worked out from them.
-private enum SmallMetrics {
-    static let spacing: CGFloat = 6
-    static let columnExtraGap: CGFloat = 4
-    static let graphMinWidth: CGFloat = 56
+/// When the reading came in, as chosen under CarPlay and Watch.
+private struct SmallReadingTime: View {
+    let snapshot: GlucoseSnapshot
+    let style: CarPlayTimeStyle
 
-    private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-        let base = UIFont.systemFont(ofSize: size, weight: weight)
-        guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
-        return UIFont(descriptor: descriptor, size: size)
+    var body: some View {
+        switch style {
+        case .clock:
+            Text(SlimFormat.clock(snapshot.updatedAt, clock24h: LAAppGroupSettings.slimClock24h()))
+        case .timer:
+            // A timer fills the width it is given; sized by "00:00" so the columns keep theirs.
+            SizedByTemplate(text: Text(snapshot.updatedAt, style: .timer),
+                            template: Text(SlimFormat.template(hours: overAnHour, reduced: false)),
+                            alignment: .leading)
+        case .minutes:
+            SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
+        }
     }
 
-    /// For the measurements; the views use the same fonts as system fonts.
-    static let glucoseUIFont = rounded(46, .medium)
-    static let detailUIFont = rounded(12, .semibold)
+    /// The timer shows hours from 1:00:00; sized for them from 50 minutes.
+    private var overAnHour: Bool {
+        Date().timeIntervalSince(snapshot.updatedAt) >= 50 * 60
+    }
+}
 
-    static let glucoseFont = Font.system(size: 46, weight: .medium, design: .rounded)
-    static let detailFont = Font.system(size: 12, weight: .semibold, design: .rounded)
+/// The CarPlay and watch Smart Stack graph: the watch complication's curve over the last
+/// 3 hours, thicker and brighter toward now, over a light fill, in plain colors.
+private struct SmallGraph: View {
+    let readings: [LARecentReadings.Reading]
+    let unit: GlucoseSnapshot.Unit
+    /// White on a BG-colored card; LoopFollow's BG colors on a dark one.
+    let cardColor: Bool
 
-    /// Baseline to baseline in the arrow, delta and minutes column: with its last
-    /// baseline on the BG's, its first line's cap top meets the BG's cap top.
-    static let detailPitch: CGFloat = (glucoseUIFont.capHeight - detailUIFont.capHeight) / 2
-    static let detailSpacing: CGFloat = detailPitch - detailUIFont.lineHeight
+    private static let window: TimeInterval = 3 * 3600
 
-    static let stripFont = Font.system(size: 11, weight: .semibold)
-    static let stripSpacing: CGFloat = 4
-    static let stripHorizontalPadding: CGFloat = 6
-    static let stripVerticalPadding: CGFloat = 2
+    var body: some View {
+        let shown = Self.recent(readings)
+        let points = Self.normalized(shown)
+        if points.count >= 2 {
+            ZStack {
+                SmallGraphShape(points: points)
+                    .fill(color(shown[shown.count - 1].mgdl).opacity(0.2))
+
+                ForEach(0 ..< (points.count - 1), id: \.self) { i in
+                    let t = Double(i) / Double(max(points.count - 2, 1))
+                    let opacity = 0.35 + 0.65 * min(t * 1.4, 1.0)
+
+                    SmallGraphShape(points: points, segment: i)
+                        .stroke(color((shown[i].mgdl + shown[i + 1].mgdl) / 2).opacity(opacity),
+                                style: StrokeStyle(lineWidth: 0.8 + t * 1.2, lineCap: .butt, lineJoin: .round))
+                }
+            }
+        }
+    }
+
+    private func color(_ mgdl: Double) -> Color {
+        cardColor ? .white : LACardColor.loopFollowColor(mgdl, unit: unit)
+    }
+
+    /// The readings in the last 3 hours, oldest first.
+    private static func recent(_ readings: [LARecentReadings.Reading]) -> [LARecentReadings.Reading] {
+        guard let newest = readings.last?.date else { return [] }
+        return readings.filter { $0.date >= newest - window }
+    }
+
+    /// Each reading from 0 to 1 across, oldest to newest, and down, highest to lowest,
+    /// with the BG range padded by 2 mg/dL. Under 3 hours of history still fills the width.
+    private static func normalized(_ shown: [LARecentReadings.Reading]) -> [CGPoint] {
+        guard let first = shown.first, let last = shown.last else { return [] }
+        let values = shown.map(\.mgdl)
+        let lo = (values.min() ?? 40) - 2
+        let hi = (values.max() ?? 300) + 2
+        let span = last.date - first.date
+        return shown.map { reading in
+            CGPoint(x: span > 0 ? (reading.date - first.date) / span : 1,
+                    y: hi > lo ? (hi - reading.mgdl) / (hi - lo) : 0.5)
+        }
+    }
+}
+
+/// Points from 0 to 1 across and down, drawn into the frame the shape is given: the
+/// whole curve closed down to the bottom for the fill, or one segment of it for the line.
+private struct SmallGraphShape: Shape {
+    let points: [CGPoint]
+    /// The segment from points[segment] to the next; nil for the fill.
+    var segment: Int?
+
+    /// Room above and below the curve, so the line is not cut off at the edges.
+    private static let inset: CGFloat = 2
+
+    func path(in rect: CGRect) -> Path {
+        let height = max(rect.height - 2 * Self.inset, 0)
+        let p = points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + Self.inset + $0.y * height) }
+        var path = Path()
+        guard p.count >= 2 else { return path }
+
+        if let i = segment {
+            guard i >= 0, i < p.count - 1 else { return path }
+            let (c1, c2) = catmullRomControls(p, i)
+            path.move(to: p[i])
+            path.addCurve(to: p[i + 1], control1: c1, control2: c2)
+        } else {
+            path.move(to: p[0])
+            for i in 0 ..< (p.count - 1) {
+                let (c1, c2) = catmullRomControls(p, i)
+                path.addCurve(to: p[i + 1], control1: c1, control2: c2)
+            }
+            path.addLine(to: CGPoint(x: p[p.count - 1].x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: p[0].x, y: rect.maxY))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// Sizes of the CarPlay and watch Smart Stack view.
+private enum SmallMetrics {
+    static let glucoseFont = Font.system(size: 44, weight: .medium, design: .rounded)
+    static let detailFont = Font.system(size: 13, weight: .semibold, design: .rounded)
+    /// How far BG, then the other text, may shrink where the card is small.
+    static let glucoseMinimumScale: CGFloat = 0.6
+    static let detailMinimumScale: CGFloat = 0.75
+    static let spacing: CGFloat = 6
+    static let graphMinWidth: CGFloat = 40
+    static let horizontalPadding: CGFloat = 10
+    static let verticalPadding: CGFloat = 6
 }
 
 private extension View {
     /// Leaves out the blank space above the cap height and below the baseline, so
-    /// the row is only as tall as its digits and the override strip fits beneath.
+    /// the text is only as tall as its digits.
     func trimmedToCaps(_ font: UIFont) -> some View {
         padding(.top, font.capHeight - font.ascender)
             .padding(.bottom, font.descender)

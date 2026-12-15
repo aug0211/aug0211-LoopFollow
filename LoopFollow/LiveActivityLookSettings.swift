@@ -9,7 +9,7 @@
 
     import SwiftUI
 
-    /// Style, card color and, for Slim, its slots, graphs and clock.
+    /// Style, card color, CarPlay and the watch Smart Stack, and, for Slim, its slots, graphs and clock.
     struct LiveActivityLookSections: View {
         @AppStorage(LAAppGroupSettings.SlimKeys.style, store: LAAppGroupSettings.slimStore)
         private var style: LiveActivityStyle = .standard
@@ -21,6 +21,8 @@
         @State private var lockScreenGraph: Bool = LAAppGroupSettings.lockScreenGraph()
         @State private var islandGraph: Bool = LAAppGroupSettings.islandGraph()
         @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
+        @State private var carPlayGraph: Bool = LAAppGroupSettings.carPlayGraph()
+        @State private var carPlayTime: CarPlayTimeStyle = LAAppGroupSettings.carPlayTime()
 
         private let slimLockScreenLabels = ["Next to arrow", "Far right, large", "Right, small top", "Right, small bottom"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
@@ -46,7 +48,7 @@
 
             Section(
                 header: Text("Lock Screen"),
-                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark. Graph is the watch complication's, over the last 3 hours, and shows on CarPlay and the watch Smart Stack too.")
+                footer: Text("BG color uses LoopFollow's colors: the Dynamic BG Color scale when it is on in General settings, otherwise green, yellow and red. Off keeps the card dark. Graph is the watch complication's, over the last 3 hours.")
             ) {
                 Picker("Card color", selection: setting($cardColor, LAAppGroupSettings.setCardColor, "card color changed")) {
                     Text("Off").tag(false)
@@ -98,7 +100,20 @@
                 }
             }
 
-            Section(footer: Text("Used by Time of last reading. Time until next reading counts down from 5:00 after each reading.")) {
+            Section(
+                header: Text("CarPlay and Watch"),
+                footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with either style."
+                    + " Time is when the reading came in: Clock shows its time, Timer and Minutes count up from it.")
+            ) {
+                Toggle("Graph", isOn: setting($carPlayGraph, LAAppGroupSettings.setCarPlayGraph, "carplay graph changed"))
+                Picker("Time", selection: setting($carPlayTime, LAAppGroupSettings.setCarPlayTime, "carplay time changed")) {
+                    ForEach(CarPlayTimeStyle.allCases, id: \.self) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                }
+            }
+
+            Section(footer: Text("Used by Time of last reading and the CarPlay Clock. Time until next reading counts down from 5:00 after each reading.")) {
                 Picker("Clock", selection: setting($slimClock24h, LAAppGroupSettings.setSlimClock24h, "slim clock changed")) {
                     Text("12-hour").tag(false)
                     Text("24-hour").tag(true)
