@@ -127,7 +127,7 @@ struct AnalyticsView: View {
         }
 
         if !report.basalSamples.isEmpty {
-            AnalyticsSectionHeader(title: "Basal check", subtitle: "What Trio delivered vs scheduled basal, by hour, \(AnalyticsBasalCheck.defaultGap)+ hours after food")
+            AnalyticsSectionHeader(title: "Basal check", subtitle: "What Trio gave vs scheduled basal, \(AnalyticsBasalCheck.defaultGap)+ hours after food")
             AnalyticsBasalCheckCard(report: report)
                 .padding(.horizontal)
         }

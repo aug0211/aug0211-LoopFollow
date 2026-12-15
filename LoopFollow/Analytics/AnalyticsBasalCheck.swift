@@ -36,7 +36,7 @@ struct AnalyticsBasalHour: Identifiable, Equatable {
     /// Median insulin Trio delivered in the hour (U, so also U/h).
     let medianDelivered: Double
 
-    /// Few days make a noisy median; the view shows these faintly.
+    /// Few days make a noisy median; the view shows these as not enough data.
     var isThin: Bool { days < AnalyticsBasalCheck.minimumDays }
 }
 
@@ -58,10 +58,9 @@ enum AnalyticsBasalCheck {
 
     static let gapChoices = [3, 4, 5]
     static let defaultGap = 4
-    static let minimumDays = 3
+    /// An hour needs this many days to count.
+    static let minimumDays = 4
     static let minimumReadings = 9
-    /// A run of hours needs this many days in each to be called out.
-    static let calloutDays = 4
     static let highRatio = 1.25
     static let lowRatio = 0.75
 
@@ -136,39 +135,59 @@ enum AnalyticsBasalCheck {
         }
     }
 
-    /// Runs of consecutive hours where Trio clearly delivered more (or less) than scheduled.
-    struct Run: Equatable {
-        let first: Int
-        let last: Int
-        let added: Bool
-        let ratio: Double
+    /// What Trio did in an hour against scheduled basal.
+    enum Verdict: Equatable {
+        case more, aboutRight, less, noData
     }
 
-    static func runs(_ hours: [AnalyticsBasalHour]) -> [Run] {
-        var runs: [Run] = []
-        var current: [AnalyticsBasalHour] = []
-        var added = false
+    static func verdict(_ hour: AnalyticsBasalHour?) -> Verdict {
+        guard let hour, !hour.isThin else { return .noData }
+        if hour.ratio >= highRatio { return .more }
+        if hour.ratio <= lowRatio { return .less }
+        return .aboutRight
+    }
+
+    /// Consecutive hours with the same verdict.
+    struct Block: Identifiable, Equatable {
+        var id: Int { first }
+        let first: Int
+        /// The block's last hour, included.
+        let last: Int
+        let verdict: Verdict
+        /// Median of the hours' delivered ÷ scheduled; nil without data.
+        let ratio: Double?
+        /// Median of the hours' median BG; nil without data.
+        let medianBG: Double?
+    }
+
+    /// All 24 hours from 12 AM, grouped into blocks.
+    static func blocks(_ hours: [AnalyticsBasalHour]) -> [Block] {
+        var byHour: [Int: AnalyticsBasalHour] = [:]
+        for hour in hours { byHour[hour.hour] = hour }
+
+        var blocks: [Block] = []
+        var group: [Int] = []
+        var current: Verdict = .noData
         func close() {
-            if let first = current.first, let last = current.last {
-                let ratio = AnalyticsEngine.medianDouble(current.map(\.ratio)) ?? 1
-                runs.append(Run(first: first.hour, last: last.hour, added: added, ratio: ratio))
-            }
-            current = []
+            guard let first = group.first, let last = group.last else { return }
+            let counted = group.compactMap { byHour[$0] }
+            let hasData = current != .noData
+            blocks.append(Block(
+                first: first,
+                last: last,
+                verdict: current,
+                ratio: hasData ? AnalyticsEngine.medianDouble(counted.map(\.ratio)) : nil,
+                medianBG: hasData ? AnalyticsEngine.medianDouble(counted.map(\.medianBG)) : nil
+            ))
+            group = []
         }
-        for hour in hours.sorted(by: { $0.hour < $1.hour }) {
-            let direction: Bool? = hour.days < calloutDays ? nil
-                : hour.ratio >= highRatio ? true
-                : hour.ratio <= lowRatio ? false
-                : nil
-            guard let direction else {
-                close()
-                continue
-            }
-            if !current.isEmpty, direction != added || hour.hour != (current.last?.hour ?? -2) + 1 { close() }
-            added = direction
-            current.append(hour)
+        for hour in 0 ..< 24 {
+            let next = Self.verdict(byHour[hour])
+            if next != current { close() }
+            current = next
+            group.append(hour)
         }
         close()
-        return runs
+        return blocks
     }
 }

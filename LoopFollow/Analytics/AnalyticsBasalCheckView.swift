@@ -1,38 +1,31 @@
 // LoopFollow
 // AnalyticsBasalCheckView.swift
 
-import Charts
 import SwiftUI
 
-/// The Analytics card: what Trio delivered against scheduled basal, hour by hour, away from food.
+/// The Analytics card: a strip across the day, then one line for each block of time.
 struct AnalyticsBasalCheckCard: View {
     let report: AnalyticsReport
 
-    private var hours: [AnalyticsBasalHour] {
-        AnalyticsBasalCheck.hours(report.basalSamples, gap: AnalyticsBasalCheck.defaultGap, days: .all)
+    private var blocks: [AnalyticsBasalCheck.Block] {
+        AnalyticsBasalCheck.blocks(AnalyticsBasalCheck.hours(report.basalSamples, gap: AnalyticsBasalCheck.defaultGap, days: .all))
     }
 
     var body: some View {
+        let blocks = blocks
         NavigationLink(destination: AnalyticsBasalCheckView(report: report)) {
-            VStack(alignment: .leading, spacing: 10) {
-                AnalyticsBasalChart(hours: hours, compact: true)
-                    .frame(height: 110)
-                HStack {
-                    Text(AnalyticsBasalCheckView.headline(AnalyticsBasalCheck.runs(hours)))
-                        .font(.footnote)
-                        .foregroundColor(.primary)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(.secondary)
-                }
+            HStack(alignment: .center, spacing: 8) {
+                AnalyticsBasalDay(blocks: blocks, gap: AnalyticsBasalCheck.defaultGap)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(.secondary)
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Basal check. \(AnalyticsBasalCheckView.headline(AnalyticsBasalCheck.runs(hours)))")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Basal check. " + blocks.map(AnalyticsBasalDay.spoken).joined(separator: ". "))
     }
 }
 
@@ -47,7 +40,6 @@ struct AnalyticsBasalCheckView: View {
 
     var body: some View {
         let hours = hours
-        let runs = AnalyticsBasalCheck.runs(hours)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -61,23 +53,11 @@ struct AnalyticsBasalCheckView: View {
                     .pickerStyle(.segmented)
                 }
 
-                card(title: "Delivered vs scheduled", subtitle: Self.headline(runs)) {
-                    AnalyticsBasalChart(hours: hours, compact: false)
-                        .frame(height: 190)
-                    HStack(spacing: 14) {
-                        legend(.indigo, "More than scheduled")
-                        legend(.cyan, "Less than scheduled")
-                        legend(.secondary.opacity(0.35), "Under \(AnalyticsBasalCheck.minimumDays) days")
-                    }
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+                card(title: "Through the day", subtitle: nil) {
+                    AnalyticsBasalDay(blocks: AnalyticsBasalCheck.blocks(hours), gap: gap)
                 }
 
                 if !hours.isEmpty {
-                    card(title: "BG in those hours", subtitle: "Median BG, and how much it moved within the hour") {
-                        AnalyticsBasalBGChart(hours: hours)
-                            .frame(height: 150)
-                    }
                     card(title: "By hour", subtitle: "Scheduled is the current profile; delivered is Trio's median, temp basal plus SMBs") {
                         table(hours)
                     }
@@ -87,7 +67,8 @@ struct AnalyticsBasalCheckView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Only hours with no carbs, fat or protein, no manual bolus and no override count, starting the chosen time after the last food or bolus. Each counted hour is one day's sample.")
                         Text("Trio fills a basal gap with temp basals and SMBs, so a flat BG doesn't show whether basal is right on its own. When Trio has to deliver well over scheduled to hold BG, and BG still sits above target or creeps up, that points at basal for that time of day. When it keeps delivering under scheduled, the reverse.")
-                        Text("Basal follows the clock and food doesn't. If a run of hours stays the same at 5h after food, on weekends and weekdays, it's less likely to be the tail of a meal.")
+                        Text("More or less means at least \(Self.percentOff(AnalyticsBasalCheck.highRatio)) over or \(Self.percentOff(AnalyticsBasalCheck.lowRatio)) under scheduled, as the median of the days.")
+                        Text("Basal follows the clock and food doesn't. If a block of hours stays the same at 5h after food, on weekends and weekdays, it's less likely to be the tail of a meal.")
                         Text("These are observations to take to your care team, not recommendations.")
                             .foregroundColor(.secondary)
                     }
@@ -101,13 +82,9 @@ struct AnalyticsBasalCheckView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    static func headline(_ runs: [AnalyticsBasalCheck.Run]) -> String {
-        guard !runs.isEmpty else {
-            return "No run of hours where Trio clearly delivered more or less than scheduled on \(AnalyticsBasalCheck.calloutDays)+ days."
-        }
-        return runs.map { run in
-            "\(run.added ? "More" : "Less") than scheduled \(AnalyticsEngine.hourText(run.first))–\(AnalyticsEngine.hourText(run.last + 1)) (median \(AnalyticsEngine.percent(run.ratio)))"
-        }.joined(separator: ". ") + "."
+    /// How far a ratio is from scheduled, as a percent: 1.25 and 0.75 both give "25%".
+    static func percentOff(_ ratio: Double) -> String {
+        "\(Int((abs(ratio - 1) * 100).rounded()))%"
     }
 
     private func table(_ hours: [AnalyticsBasalHour]) -> some View {
@@ -125,7 +102,7 @@ struct AnalyticsBasalCheckView: View {
                 ], header: false)
                 .opacity(hour.isThin ? 0.45 : 1)
             }
-            Text("Sched and Deliv are U/h. Drift is the median change in BG from the start of the hour to its end.")
+            Text("Sched and Deliv are U/h. Drift is the median change in BG from the start of the hour to its end. Faded rows have under \(AnalyticsBasalCheck.minimumDays) days.")
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,13 +132,6 @@ struct AnalyticsBasalCheckView: View {
         return (value > 0 ? "+" : "−") + Localizer.toDisplayUnits(String(abs(value)))
     }
 
-    private func legend(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text)
-        }
-    }
-
     private func card<Content: View>(title: String, subtitle: String?, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
@@ -179,134 +149,115 @@ struct AnalyticsBasalCheckView: View {
     }
 }
 
-/// The 24 clock hours on a number axis, labeled every 6 hours. Labeling
-/// each hour by name crowded all 24 names under the bars.
-private enum AnalyticsHourAxis {
-    static let domain = -0.5 ... 23.5
-    static let labeledHours: [Double] = [0, 6, 12, 18]
-    /// Half of a bar's width, in hours.
-    static let barHalfWidth = 0.35
-
-    /// A grid line and the hour's name at 12 AM, 6 AM, 12 PM and 6 PM.
-    static func marks() -> some AxisContent {
-        AxisMarks(values: labeledHours) { value in
-            AxisGridLine()
-            AxisValueLabel {
-                if let hour = value.as(Double.self) { Text(AnalyticsEngine.hourText(Int(hour))) }
-            }
-        }
-    }
-}
-
-/// Delivered ÷ scheduled for each clock hour, with all 24 hours on the axis.
-private struct AnalyticsBasalChart: View {
-    let hours: [AnalyticsBasalHour]
-    let compact: Bool
-
-    private var top: Double {
-        max(200, (hours.map(\.ratio).max() ?? 0) * 100 * 1.15)
-    }
+/// The day as a strip of 24 hours, then one line for each block: its time, what Trio did and the BG.
+/// The dot on each line matches its color in the strip, so the lines are the key.
+private struct AnalyticsBasalDay: View {
+    let blocks: [AnalyticsBasalCheck.Block]
+    let gap: Int
 
     var body: some View {
-        Chart {
-            ForEach(hours) { hour in
-                bar(hour)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                strip
+                hourLabels
             }
-            RuleMark(y: .value("Scheduled", 100))
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                .foregroundStyle(Color.secondary)
-        }
-        .chartXScale(domain: AnalyticsHourAxis.domain)
-        .chartYScale(domain: 0 ... top)
-        .chartPlotStyle { $0.clipped() }
-        .chartXAxis { AnalyticsHourAxis.marks() }
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let number = value.as(Double.self) { Text("\(Int(number))%") }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                ForEach(blocks) { block in
+                    GridRow {
+                        Circle()
+                            .fill(Self.color(block.verdict))
+                            .frame(width: 8, height: 8)
+                        Text(Self.range(block))
+                            .monospacedDigit()
+                        Text(Self.words(block.verdict, ratio: block.ratio))
+                            .foregroundColor(block.verdict == .noData ? .secondary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(Self.bgText(block.medianBG))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .gridColumnAlignment(.trailing)
+                    }
                 }
             }
-        }
-        .chartYAxis(compact ? .hidden : .automatic)
-        .overlay {
-            if hours.isEmpty {
-                Text("No hours clear of food yet")
-                    .font(.footnote)
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            if blocks.contains(where: { $0.verdict == .noData }) {
+                Text("An hour counts on days it starts \(gap)h+ after food or a bolus, with no override. It needs \(AnalyticsBasalCheck.minimumDays) days.")
+                    .font(.caption2)
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    /// One hour's bar, its values typed up front so the compiler checks it quickly.
-    @ChartContentBuilder
-    private func bar(_ hour: AnalyticsBasalHour) -> some ChartContent {
-        let center = Double(hour.hour)
-        let start: Double = center - AnalyticsHourAxis.barHalfWidth
-        let end: Double = center + AnalyticsHourAxis.barHalfWidth
-        let base: Double = 0
-        let delivered: Double = hour.ratio * 100
-        let fill: AnyGradient = hour.ratio >= 1 ? Color.indigo.gradient : Color.cyan.gradient
-        let opacity: Double = hour.isThin ? 0.35 : 1
-        // A rectangle from zero to the value, with both x ends and both y ends given.
-        RectangleMark(
-            xStart: .value("Hour", start),
-            xEnd: .value("Hour", end),
-            yStart: .value("Base", base),
-            yEnd: .value("Delivered", delivered)
-        )
-        .foregroundStyle(fill)
-        .opacity(opacity)
-        .cornerRadius(3)
-    }
-}
-
-/// Median BG per clock hour, with the hour's drift as a short tick.
-private struct AnalyticsBasalBGChart: View {
-    let hours: [AnalyticsBasalHour]
-
-    var body: some View {
-        let isMmol = UnitSettingsStore.shared.glucoseUnit != .mgdL
-        let scale: Double = isMmol ? 1 / 18.0182 : 1
-        let values = hours.flatMap { [$0.medianBG, $0.medianBG + $0.medianDrift] }
-        let low = ((values.min() ?? 80) - 15) * scale
-        let high = ((values.max() ?? 180) + 15) * scale
-        Chart {
-            ForEach(hours) { hour in
-                marks(hour, scale: scale)
+    private var strip: some View {
+        HStack(spacing: 1) {
+            ForEach(0 ..< 24, id: \.self) { hour in
+                Rectangle()
+                    .fill(Self.color(verdict(at: hour)))
+                    .frame(maxWidth: .infinity)
             }
         }
-        .chartXScale(domain: AnalyticsHourAxis.domain)
-        .chartYScale(domain: low ... max(high, low + 1))
-        .chartPlotStyle { $0.clipped() }
-        .chartXAxis { AnalyticsHourAxis.marks() }
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 4))
+        .frame(height: 18)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+
+    private func verdict(at hour: Int) -> AnalyticsBasalCheck.Verdict {
+        blocks.first { $0.first <= hour && hour <= $0.last }?.verdict ?? .noData
+    }
+
+    /// 12 AM, 6 AM, 12 PM and 6 PM, each starting where its hour starts in the strip.
+    private var hourLabels: some View {
+        HStack(spacing: 0) {
+            ForEach([0, 6, 12, 18], id: \.self) { hour in
+                Text(AnalyticsEngine.hourText(hour))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.caption2)
+        .foregroundColor(.secondary)
+    }
+
+    static func color(_ verdict: AnalyticsBasalCheck.Verdict) -> Color {
+        switch verdict {
+        case .more: return .indigo
+        case .less: return .cyan
+        case .aboutRight: return .green
+        case .noData: return Color(.systemFill)
         }
     }
 
-    /// One hour's median BG and drift, its values typed up front so the compiler checks it quickly.
-    @ChartContentBuilder
-    private func marks(_ hour: AnalyticsBasalHour, scale: Double) -> some ChartContent {
-        let x = Double(hour.hour)
-        let bg: Double = hour.medianBG * scale
-        let drifted: Double = (hour.medianBG + hour.medianDrift) * scale
-        let driftColor: Color = hour.medianDrift > 0 ? .orange : .teal
-        let opacity: Double = hour.isThin ? 0.35 : 1
-        RuleMark(
-            x: .value("Hour", x),
-            yStart: .value("Start", bg),
-            yEnd: .value("End", drifted)
-        )
-        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-        .foregroundStyle(driftColor)
-        .opacity(opacity)
-        PointMark(
-            x: .value("Hour", x),
-            y: .value("BG", bg)
-        )
-        .symbolSize(30)
-        .foregroundStyle(Color.green)
-        .opacity(opacity)
+    static func words(_ verdict: AnalyticsBasalCheck.Verdict, ratio: Double?) -> String {
+        let off = ratio.map { AnalyticsBasalCheckView.percentOff($0) + " " } ?? ""
+        switch verdict {
+        case .more: return "Trio gave \(off)more"
+        case .less: return "Trio gave \(off)less"
+        case .aboutRight: return "About as scheduled"
+        case .noData: return "Not enough data"
+        }
+    }
+
+    static func bgText(_ mgdl: Double?) -> String {
+        guard let mgdl else { return "" }
+        return "BG " + Localizer.toDisplayUnits(String(Int(mgdl.rounded())))
+    }
+
+    /// "12–6 AM", "7 AM–9 PM", or "All day".
+    static func range(_ block: AnalyticsBasalCheck.Block) -> String {
+        let end = block.last + 1
+        if block.first == 0, end == 24 { return "All day" }
+        let start = AnalyticsEngine.hourText(block.first)
+        let finish = AnalyticsEngine.hourText(end)
+        let startParts = start.split(separator: " ")
+        let finishParts = finish.split(separator: " ")
+        if startParts.count == 2, finishParts.count == 2, startParts[1] == finishParts[1] {
+            return "\(startParts[0])–\(finish)"
+        }
+        return "\(start)–\(finish)"
+    }
+
+    static func spoken(_ block: AnalyticsBasalCheck.Block) -> String {
+        range(block) + ", " + words(block.verdict, ratio: block.ratio)
     }
 }

@@ -58,18 +58,23 @@ struct AnalyticsBasalCheckTests {
         #expect(abs((sample?.ratio ?? 0) - 2) < 0.0001)
     }
 
-    @Test("Runs need enough days and consecutive hours in one direction")
-    func runs() {
+    @Test("Blocks cover the whole day and need enough days for each hour")
+    func blocks() {
         func hour(_ h: Int, _ ratio: Double, days: Int = 5) -> AnalyticsBasalHour {
             AnalyticsBasalHour(hour: h, days: days, ratio: ratio, pooledRatio: ratio, medianBG: 120, medianDrift: 0, medianDelivered: 0.6 * ratio)
         }
-        let runs = AnalyticsBasalCheck.runs([
+        let blocks = AnalyticsBasalCheck.blocks([
             hour(10, 1.3), hour(11, 1.5), hour(12, 1.4), hour(13, 1.0), hour(14, 0.6), hour(15, 1.6, days: 2), hour(17, 1.3),
         ])
-        #expect(runs == [
-            AnalyticsBasalCheck.Run(first: 10, last: 12, added: true, ratio: 1.4),
-            AnalyticsBasalCheck.Run(first: 14, last: 14, added: false, ratio: 0.6),
-            AnalyticsBasalCheck.Run(first: 17, last: 17, added: true, ratio: 1.3),
+        typealias Block = AnalyticsBasalCheck.Block
+        #expect(blocks == [
+            Block(first: 0, last: 9, verdict: .noData, ratio: nil, medianBG: nil),
+            Block(first: 10, last: 12, verdict: .more, ratio: 1.4, medianBG: 120),
+            Block(first: 13, last: 13, verdict: .aboutRight, ratio: 1.0, medianBG: 120),
+            Block(first: 14, last: 14, verdict: .less, ratio: 0.6, medianBG: 120),
+            Block(first: 15, last: 16, verdict: .noData, ratio: nil, medianBG: nil),
+            Block(first: 17, last: 17, verdict: .more, ratio: 1.3, medianBG: 120),
+            Block(first: 18, last: 23, verdict: .noData, ratio: nil, medianBG: nil),
         ])
     }
 
