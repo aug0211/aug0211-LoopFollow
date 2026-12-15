@@ -238,7 +238,8 @@ class AlarmManager {
         content.subtitle += Observable.shared.bgText.value + " "
         content.subtitle += Observable.shared.directionText.value + " "
         content.subtitle += Observable.shared.deltaText.value
-        if let body {
+        // Fork: the BG in words above any body, "BG low, slightly increasing".
+        if let body = BGWords.body(subtitle: content.subtitle, adding: body) {
             content.body = body
         }
         content.categoryIdentifier = "category"

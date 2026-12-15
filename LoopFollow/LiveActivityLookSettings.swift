@@ -28,9 +28,10 @@
         var body: some View {
             Section(
                 header: Text("Style"),
-                footer: Text(style == .slim
-                    ? "One row on the lock screen. Pick the data for each spot below."
-                    : "Large BG with a grid of four values.")
+                footer: Text((style == .slim
+                        ? "One row on the lock screen. Pick the data for each spot below."
+                        : "Large BG with a grid of four values.")
+                    + " The Dynamic Island is the same with either style.")
             ) {
                 Picker("Style", selection: $style) {
                     ForEach(LiveActivityStyle.allCases, id: \.self) { option in
@@ -54,55 +55,53 @@
                 Toggle("Graph", isOn: setting($lockScreenGraph, LAAppGroupSettings.setLockScreenGraph, "graph changed"))
             }
 
-            if style == .slim {
-                Section(
-                    header: Text("Slim Slots - Lock Screen"),
-                    footer: Text("The expanded Dynamic Island (long-press) shows the same data: the top row, then the bottom bar.")
-                ) {
-                    ForEach(0 ..< slimLockScreenSlots.count, id: \.self) { index in
-                        slimPicker(slimLockScreenLabels[index], selection: Binding(
-                            get: { slimLockScreenSlots[index] },
-                            set: { newValue in
-                                slimLockScreenSlots[index] = newValue
-                                LAAppGroupSettings.setSlimLockScreenSlots(slimLockScreenSlots)
-                                refresh("slim slots changed")
-                            }
-                        ))
-                    }
+            Section(
+                header: Text(style == .slim ? "Slim Slots - Lock Screen" : "Slots - Expanded Dynamic Island"),
+                footer: Text(style == .slim
+                    ? "The expanded Dynamic Island (long-press) shows the same data: the top row, then the bottom bar."
+                    : "Long-press the island to see it: the top row, then the bottom bar. The Slim lock screen uses these too.")
+            ) {
+                ForEach(0 ..< slimLockScreenSlots.count, id: \.self) { index in
+                    slimPicker(slimLockScreenLabels[index], selection: Binding(
+                        get: { slimLockScreenSlots[index] },
+                        set: { newValue in
+                            slimLockScreenSlots[index] = newValue
+                            LAAppGroupSettings.setSlimLockScreenSlots(slimLockScreenSlots)
+                            refresh("slim slots changed")
+                        }
+                    ))
                 }
             }
 
             Section(
                 header: Text("Expanded Dynamic Island"),
                 footer: Text("Long-press the island to see it. Graph is the watch complication's, over the last 3 hours."
-                    + (style == .slim ? " The bottom bar shows the profile name, or the override in purple while one is on." : ""))
+                    + " The bottom bar shows the profile name, or the override in purple while one is on.")
             ) {
                 Toggle("Graph", isOn: setting($islandGraph, LAAppGroupSettings.setIslandGraph, "island graph changed"))
             }
 
-            if style == .slim {
-                Section(
-                    header: Text("Slim Slots - Dynamic Island"),
-                    footer: Text("Shown when LoopFollow is the only Live Activity running. The arrow is hidden when BG, arrow and value don't fit.")
-                ) {
-                    Toggle("Arrow after BG", isOn: setting($slimCompactArrow, LAAppGroupSettings.setSlimCompactArrow, "slim arrow changed"))
-                    ForEach(0 ..< slimDynamicIslandSlots.count, id: \.self) { index in
-                        slimPicker(slimDynamicIslandLabels[index], selection: Binding(
-                            get: { slimDynamicIslandSlots[index] },
-                            set: { newValue in
-                                slimDynamicIslandSlots[index] = newValue
-                                LAAppGroupSettings.setSlimDynamicIslandSlots(slimDynamicIslandSlots)
-                                refresh("slim slots changed")
-                            }
-                        ))
-                    }
+            Section(
+                header: Text("Slots - Dynamic Island"),
+                footer: Text("Shown when LoopFollow is the only Live Activity running. The arrow is hidden when BG, arrow and value don't fit.")
+            ) {
+                Toggle("Arrow after BG", isOn: setting($slimCompactArrow, LAAppGroupSettings.setSlimCompactArrow, "slim arrow changed"))
+                ForEach(0 ..< slimDynamicIslandSlots.count, id: \.self) { index in
+                    slimPicker(slimDynamicIslandLabels[index], selection: Binding(
+                        get: { slimDynamicIslandSlots[index] },
+                        set: { newValue in
+                            slimDynamicIslandSlots[index] = newValue
+                            LAAppGroupSettings.setSlimDynamicIslandSlots(slimDynamicIslandSlots)
+                            refresh("slim slots changed")
+                        }
+                    ))
                 }
+            }
 
-                Section(footer: Text("Used by Time of last reading. Time until next reading counts down from 5:00 after each reading.")) {
-                    Picker("Clock", selection: setting($slimClock24h, LAAppGroupSettings.setSlimClock24h, "slim clock changed")) {
-                        Text("12-hour").tag(false)
-                        Text("24-hour").tag(true)
-                    }
+            Section(footer: Text("Used by Time of last reading. Time until next reading counts down from 5:00 after each reading.")) {
+                Picker("Clock", selection: setting($slimClock24h, LAAppGroupSettings.setSlimClock24h, "slim clock changed")) {
+                    Text("12-hour").tag(false)
+                    Text("24-hour").tag(true)
                 }
             }
         }

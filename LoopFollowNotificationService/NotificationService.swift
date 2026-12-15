@@ -82,7 +82,7 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
 
-        // Fork: each delivery shows the current BG, not the one from when the alarm fired.
+        // Fork: each delivery shows the current BG, also in words, not the one from when the alarm fired.
         HubAlarmSubtitle.refresh(content, alarmID: alarmID)
         let receipt = userInfo["lfhubReceipt"] as? String
         let ringsSystemAlarm = delivery == .systemAlarm

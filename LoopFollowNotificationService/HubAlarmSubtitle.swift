@@ -9,6 +9,7 @@ import UserNotifications
 /// LF Hub sends a repeating alarm again every minute with the subtitle it had when it
 /// fired, "61 → +1". Each delivery shows the newest reading the Live Activity has
 /// (`LALatestReading`) instead, once that reading is at least as new as the alarm.
+/// The hub stops sending once the alarm's condition clears on a new reading.
 enum HubAlarmSubtitle {
     /// A delivery this soon after the last one of the same alarm is a repeat of it.
     private static let repeatGap: TimeInterval = 3 * 60
@@ -24,12 +25,15 @@ enum HubAlarmSubtitle {
 
     private static let episodeKey = "nse.hubAlarmEpisode"
 
+    /// Also puts the BG in words above the body, "BG low, slightly increasing".
     static func refresh(_ content: UNMutableNotificationContent, alarmID: UUID, now: Date = Date()) {
         let firstDelivery = recordDelivery(alarmID, now: now.timeIntervalSince1970)
-        guard let latest = LALatestReading.load(), latest.date > firstDelivery - earlierReading,
-              latest.text != content.subtitle
-        else { return }
-        content.subtitle = latest.text
+        if let latest = LALatestReading.load(), latest.date > firstDelivery - earlierReading {
+            content.subtitle = latest.text
+        }
+        if let body = BGWords.body(subtitle: content.subtitle, adding: content.body) {
+            content.body = body
+        }
     }
 
     /// When this alarm's run of deliveries began.

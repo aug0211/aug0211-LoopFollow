@@ -63,7 +63,8 @@ struct LoopFollowLiveActivityWidget: Widget {
                 .contentMargins(.all, 0)
                 .widgetURL(URL(string: "\(AppGroupID.urlScheme)://la-tap")!)
         } dynamicIsland: { context in
-            LAAppGroupSettings.style() == .slim ? makeSlimDynamicIsland(context: context) : makeDynamicIsland(context: context)
+            // Fork: the Dynamic Island keeps its own layout whichever lock screen style is chosen.
+            makeSlimDynamicIsland(context: context)
         }
         .supplementalActivityFamilies([.small])
     }
