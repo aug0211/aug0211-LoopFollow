@@ -84,8 +84,6 @@ private struct LockScreenFamilyAdaptiveView: View {
     @Environment(\.activityFamily) private var activityFamily
 
     var body: some View {
-        // Fork: saved for LF Hub alarm notifications.
-        let _ = saveLatestReading(state.snapshot)
         if activityFamily == .small, LAAppGroupSettings.style() == .slim {
             SlimSmallView(snapshot: state.snapshot)
                 .overlay(alignment: .bottom) { if hubStopped { NotUpdatingBadge(compact: true) } }

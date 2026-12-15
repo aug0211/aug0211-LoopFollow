@@ -82,8 +82,6 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
 
-        // Fork: the current BG and treatments. Every delivery alerts, as the hub sent it.
-        Self.log("alarm \(alarmID.uuidString.prefix(8)) \(HubAlarmSubtitle.refresh(content, alarmID: alarmID))")
         let receipt = userInfo["lfhubReceipt"] as? String
         let ringsSystemAlarm = delivery == .systemAlarm
         let named = userInfo["lfhubSound"] as? String
