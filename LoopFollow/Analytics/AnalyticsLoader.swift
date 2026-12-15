@@ -83,14 +83,14 @@ final class AnalyticsStore: ObservableObject {
             progress = 0.9
             state = .loading("Looking for patterns…")
 
-            var dataset = AnalyticsLoader.dataset(treatments: treatments, start: start, end: end)
-            dataset.readings = AnalyticsLoader.deduplicated(readings)
-            dataset.profiles = profiles.profiles
-            dataset.timeZone = profiles.timeZone ?? dateTimeUtils.displayTimeZone()
+            let timeZone = profiles.timeZone ?? dateTimeUtils.displayTimeZone()
             let thresholds = UnitSettingsStore.shared.effectiveThresholds()
-            let snapshot = dataset
-            let result = await Task.detached(priority: .userInitiated) {
-                AnalyticsEngine.analyze(snapshot, lowLine: thresholds.low, highLine: thresholds.high)
+            // A long period has tens of thousands of treatments, so parse them off the main thread too.
+            let result = await Task.detached(priority: .userInitiated) { [treatments, readings] in
+                var dataset = AnalyticsLoader.dataset(treatments: treatments, start: start, end: end, timeZone: timeZone)
+                dataset.readings = AnalyticsLoader.deduplicated(readings)
+                dataset.profiles = profiles.profiles
+                return AnalyticsEngine.analyze(dataset, lowLine: thresholds.low, highLine: thresholds.high)
             }.value
             try Task.checkCancellation()
             report = result
@@ -229,7 +229,7 @@ enum AnalyticsLoader {
     }
 
     /// Turns Nightscout treatments into carbs, doses, temp basals, overrides and site changes.
-    static func dataset(treatments: [[String: Any]], start: Date, end: Date) -> AnalyticsDataset {
+    static func dataset(treatments: [[String: Any]], start: Date, end: Date, timeZone: TimeZone) -> AnalyticsDataset {
         var carbs: [AnalyticsCarb] = []
         var doses: [AnalyticsDose] = []
         var temps: [AnalyticsTempBasal] = []
@@ -241,7 +241,7 @@ enum AnalyticsLoader {
             if let id = treatment["_id"] as? String {
                 guard seen.insert(id).inserted else { continue }
             }
-            guard let text = treatment["created_at"] as? String, let date = NightscoutUtils.parseDate(text) else { continue }
+            guard let text = treatment["created_at"] as? String, let date = parseDate(text) else { continue }
             let event = treatment["eventType"] as? String ?? ""
             let carbAmount = number(treatment["carbs"]) ?? 0
             let fat = number(treatment["fat"]) ?? 0
@@ -279,8 +279,32 @@ enum AnalyticsLoader {
             overrides: overrides.sorted { $0.start < $1.start },
             siteChanges: sites.sorted(),
             profiles: [],
-            timeZone: dateTimeUtils.displayTimeZone()
+            timeZone: timeZone
         )
+    }
+
+    private static let offsetPattern = try! NSRegularExpression(pattern: "[\\+\\-]\\d{2}:\\d{2}$")
+    private static let fractionPattern = try! NSRegularExpression(pattern: "\\.\\d+")
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = TimeZone(abbreviation: "UTC")
+        return formatter
+    }()
+
+    /// Reads a date the same way as NightscoutValues.date, but with the formatter and patterns made once.
+    private static func parseDate(_ rawString: String) -> Date? {
+        var text = rawString
+        if text.hasSuffix("Z") {
+            text = String(text.dropLast())
+        } else if let match = offsetPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let offset = Range(match.range, in: text)
+        {
+            text.removeSubrange(offset)
+        }
+        text = fractionPattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        return dateFormatter.date(from: text)
     }
 
     /// One reading per minute (several uploaders can send the same one).
