@@ -206,7 +206,7 @@ struct SlimLockScreenView: View {
                         .font(SlimMetrics.glucoseFont)
                         .layoutPriority(2)
 
-                    SlimSlots([slots[0]], s, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
+                    SlimSlots([slots[0]], s, unitSpacing: "", prefix: "(", suffix: ")", alignment: .leading)
                         .font(SlimMetrics.smallValueFont)
                 }
                 .foregroundStyle(.white)
@@ -223,11 +223,11 @@ struct SlimLockScreenView: View {
                 }
 
                 VStack(alignment: .trailing, spacing: 0) {
-                    SlimSlots([slots[1]], s, unitSpacing: " ", alignment: .trailing)
+                    SlimSlots([slots[1]], s, unitSpacing: "", alignment: .trailing)
                         .font(SlimMetrics.topRightFont)
                         .foregroundStyle(.white)
                     SlimSlots([slots[2], slots[3]], s, separator: SlimMetrics.detailSeparator,
-                              unitSpacing: " ", alignment: .trailing)
+                              unitSpacing: "", alignment: .trailing)
                         .font(SlimMetrics.detailFont)
                         .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                 }
@@ -457,7 +457,7 @@ private struct SlimExpandedLeadingView: View {
                 Text(LAFormat.trendArrow(snapshot))
             }
             if !snapshot.isNotLooping {
-                SlimSlots([slot], snapshot, unitSpacing: " ", prefix: "(", suffix: ")", alignment: .leading)
+                SlimSlots([slot], snapshot, unitSpacing: "", prefix: "(", suffix: ")", alignment: .leading)
             }
         }
         .font(SlimMetrics.expandedFont)
@@ -476,7 +476,7 @@ private struct SlimExpandedTrailingView: View {
         let slot = snapshot.isNotLooping ? SlimSlotOption.empty : LAAppGroupSettings.slimLockScreenSlots()[1]
 
         HStack(alignment: .center, spacing: SlimMetrics.expandedIconSpacing) {
-            SlimSlots([slot], snapshot, unitSpacing: " ", alignment: .trailing)
+            SlimSlots([slot], snapshot, unitSpacing: "", alignment: .trailing)
                 .foregroundStyle(.white)
             if slot.ticks {
                 Image(systemName: "timer")
@@ -490,9 +490,9 @@ private struct SlimExpandedTrailingView: View {
     }
 }
 
-/// Graph above a rounded bar: "Default ... 2.4 U · 80 g", the profile name on
+/// Graph above a rounded bar: "Default ... 2.4U · 80g", the profile name on
 /// the left. An active override takes its place and turns the bar purple:
-/// "Exercise 0:45 ... 2.4 U · 80 g". A temp target follows either.
+/// "Exercise 0:45 ... 2.4U · 80g". A temp target follows either.
 private struct SlimExpandedBottomView: View {
     let snapshot: GlucoseSnapshot
 
@@ -518,7 +518,7 @@ private struct SlimExpandedBottomView: View {
                     Spacer(minLength: 0)
                     if looping {
                         SlimSlots(slots, snapshot, separator: SlimMetrics.detailSeparator,
-                                  unitSpacing: " ", alignment: .trailing)
+                                  unitSpacing: "", alignment: .trailing)
                             .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Text("Loop has not reported in 15+ minutes")
@@ -756,7 +756,7 @@ private struct LoopFollowSparkline: View {
 // MARK: - Slim formatting
 
 /// Text for one Slim slot. Reading-time slots tick on their own between updates.
-/// - Parameter unitSpacing: " " on the lock screen ("2.7 U"), "" in the Dynamic Island ("2.4U").
+/// - Parameter unitSpacing: "" everywhere today ("2.4U", "15g"); " " would give "2.4 U".
 /// - Parameter reduced: the dimmed Always-On screen, where timers read "5m" instead of "4:59".
 /// - Parameter template: true gives ticking slots a fixed stand-in ("00:00") to size them by.
 private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool,
