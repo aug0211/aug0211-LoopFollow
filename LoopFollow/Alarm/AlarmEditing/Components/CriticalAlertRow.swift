@@ -20,7 +20,7 @@ struct CriticalAlertRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             Toggle("Critical Alert", isOn: Binding(
                 get: { isOn },
                 set: { newValue in
@@ -43,7 +43,7 @@ struct CriticalAlertRow: View {
     private var note: String? {
         switch permission {
         case .enabled:
-            "Comes through Do Not Disturb, Focus and the silent switch with the iOS critical alert sound, so the alarm has no tone of its own. Without LF Hub it alerts once. In LF Hub mode the hub repeats it as set."
+            "Comes through Do Not Disturb, Focus and the silent switch with the iOS critical alert sound, so the alarm has no tone of its own. Without LF Hub it alerts once. With LF Hub and Repeat on, it alerts again on each new reading that still meets it."
         case .disabled:
             "Critical alerts are off for LoopFollow. Turn on Critical Alerts in Settings > Notifications > LoopFollow."
         case .notSupported:
