@@ -261,9 +261,9 @@ private struct LockScreenLiveActivityView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            Text(LAAppGroupSettings.showDisplayName()
-                ? "\(LAAppGroupSettings.displayName()) — \(LAFormat.updated(s))"
-                : "Last Update: \(LAFormat.updated(s))")
+            // Fork: time since the reading, ticking as in Slim.
+            StandardReadingAge(snapshot: s, label: LAAppGroupSettings.showDisplayName()
+                ? "\(LAAppGroupSettings.displayName()) ·" : "Last reading")
                 .font(.system(size: 11, weight: .regular, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.65))
@@ -583,7 +583,8 @@ private struct DynamicIslandBottomView: View {
                 StandardIslandGraphRow(snapshot: snapshot)
                 ActiveAdjustmentsView(snapshot: snapshot)
                 sensorStateText
-                Text("Updated at: \(LAFormat.updated(snapshot))")
+                // Fork: time since the reading, ticking as in Slim.
+                StandardReadingAge(snapshot: snapshot, label: "Updated")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)

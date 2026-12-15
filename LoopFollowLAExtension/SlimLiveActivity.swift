@@ -974,6 +974,28 @@ private enum SlimFormat {
     }
 }
 
+// MARK: - Standard style reading time
+
+/// The Standard style's update line: the time since the reading, ticking as Slim's
+/// "Time since reading" slot does. "Last reading 2:05 ago", or "Last reading 5m ago"
+/// on the dimmed Always-On screen.
+struct StandardReadingAge: View {
+    let snapshot: GlucoseSnapshot
+    /// Words before the time, such as "Last reading" or the display name.
+    let label: String
+
+    @Environment(\.isLuminanceReduced) private var reduced
+
+    var body: some View {
+        let age = reduced ? SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
+            : Text(snapshot.updatedAt, style: .timer)
+        (Text(label + " ") + age + Text(" ago"))
+            .monospacedDigit()
+            // A timer fills its whole line; this keeps the words centered on it.
+            .multilineTextAlignment(.center)
+    }
+}
+
 // MARK: - CarPlay and watch Smart Stack
 
 /// CarPlay Dashboard and the watch Smart Stack while the style is Slim, laid out as
