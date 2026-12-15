@@ -514,8 +514,12 @@ private enum SlimIslandFit {
     /// The widest left side for now and the next 15 minutes.
     static func leadingLimit(now: Date = Date()) -> CGFloat {
         let screen = UIScreen.main.bounds
-        let measured = width("47 \u{2198}\u{FE0E} (-5)") - width("2:20", clockFont)
-        return measured - widestClock(now) + (min(screen.width, screen.height) - 402) / 2 - 0.5
+        let screenWidth = min(screen.width, screen.height)
+        // Less room while the clock is wider than "2:20", more while it is narrower.
+        let clockSlack = width("2:20", clockFont) - widestClock(now)
+        // A screen size that can't be right counts as the measured phone's.
+        let extraWidth = screenWidth >= 320 ? (screenWidth - 402) / 2 : 0
+        return width("47 \u{2198}\u{FE0E} (-5)") + clockSlack + extraWidth - 0.5
     }
 
     /// The clock at its widest this hour, and next hour when it is near.
