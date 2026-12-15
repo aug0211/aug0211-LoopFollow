@@ -1194,13 +1194,21 @@ private struct StandardGrid: View {
                 Text(option.gridLabel)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.78))
-                Text(slotFormattedValue(option: option, snapshot: snapshot))
+                Text(Self.value(option, snapshot))
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
             }
             .lineLimit(1)
         }
+    }
+
+    /// The slot's value, Rec. without its "U", as IOB and COB go without theirs.
+    private static func value(_ option: LiveActivitySlotOption, _ s: GlucoseSnapshot) -> String {
+        if option == .recBolus, let v = s.recBolus {
+            return String(format: "%.2f", v)
+        }
+        return slotFormattedValue(option: option, snapshot: s)
     }
 }
 
