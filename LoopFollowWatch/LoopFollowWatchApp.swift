@@ -11,7 +11,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.startSession()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories([WatchMealReminderAlerts.category])
+        center.setNotificationCategories(Set([WatchMealReminderAlerts.category] + WatchHubAlarms.categories))
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
 
         // Trio replies to the commands this watch sends at its own push address too, so the
@@ -26,6 +26,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         // Opening the app answers a meal reminder's alarm, and lets it withdraw stale ones.
         WatchMealReminderAlarm.shared.appBecameActive()
         WatchSessionManager.shared.sendWidgetPushIfNeeded()
+        Task { @MainActor in WatchHub.shared.sync() }
     }
 
     /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.
@@ -35,6 +36,8 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
 
     func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
         WatchPushToken.save(deviceToken)
+        // LF Hub sends the watch's own device its alarms at this address.
+        Task { @MainActor in WatchHub.shared.sync() }
     }
 
     func didFailToRegisterForRemoteNotificationsWithError(_ error: Error) {
@@ -55,6 +58,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
                 // regardless of whether the app was cold-launched by the
                 // system or brought to the foreground by the user.
                 WatchSessionManager.shared.sendWidgetPushIfNeeded()
+                Task { @MainActor in WatchHub.shared.sync() }
                 if let config = WatchSessionManager.shared.config,
                    config.hasAnySource
                 {
@@ -132,6 +136,14 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchProfileCommandSender.shared.receiveTrioReply(response.notification.request.content.userInfo)
         if let commandID = response.notification.request.content.userInfo[WatchMealReminderAlerts.commandIDKey] as? String {
             WatchMealReminderAlerts.removeAlerts(forCommandID: commandID)
+        }
+        // Snooze or Acknowledge on an LF Hub alarm: the hub and the iPhone are told before the app is suspended.
+        if let answer = WatchHubAlarms.answer(response) {
+            Task { @MainActor in
+                await WatchHub.shared.handled(alarmID: answer.alarmID, snooze: answer.snooze)
+                completionHandler()
+            }
+            return
         }
         completionHandler()
     }

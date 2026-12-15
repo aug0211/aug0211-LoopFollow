@@ -1,0 +1,42 @@
+// LoopFollow
+// WatchHubAppGroup.swift
+
+import Foundation
+
+/// What the watch app shares with its notification extension about LoopFollow Hub, as
+/// HubAppGroup does on the iPhone. The watch's device key stays in the app: the
+/// extension's one hub call, the delivery receipt, needs no key.
+enum WatchHubAppGroup {
+    private static let hubURLKey = "watchHubURL"
+
+    private static var defaults: UserDefaults? {
+        UserDefaults(suiteName: AppGroupID.current())
+    }
+
+    /// The hub's address while the watch is a device of it; nil otherwise.
+    static var hubURL: String? {
+        get {
+            guard let url = defaults?.string(forKey: hubURLKey), !url.isEmpty else { return nil }
+            return url
+        }
+        set {
+            if let newValue {
+                defaults?.set(newValue, forKey: hubURLKey)
+            } else {
+                defaults?.removeObject(forKey: hubURLKey)
+            }
+        }
+    }
+
+    /// Tells the hub an alarm push reached the watch, so it stops sending it again. The
+    /// receipt token is the credential; the request carries no key and no body. The alarm
+    /// shows once this returns, so it waits only a few seconds.
+    static func sendReceipt(for userInfo: [AnyHashable: Any]) async {
+        guard let token = userInfo["lfhubReceipt"] as? String, token.count == 32, token.allSatisfy(\.isHexDigit),
+              let base = hubURL, let url = URL(string: "\(base)/v1/receipt/\(token)")
+        else { return }
+        var request = URLRequest(url: url, timeoutInterval: 6)
+        request.httpMethod = "POST"
+        _ = try? await URLSession.shared.data(for: request)
+    }
+}

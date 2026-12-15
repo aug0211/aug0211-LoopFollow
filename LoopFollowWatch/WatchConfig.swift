@@ -71,6 +71,17 @@ struct WatchConfig: Equatable {
     /// LF Hub pushes the complication each new reading (the iPhone uploaded its push token).
     var hubWatchPush: Bool
 
+    /// LF Hub as the iPhone offers it for the watch's own device (`WatchHub`): its address while
+    /// the iPhone is connected to a hub that sends a phone's alarms to its watch, empty while
+    /// not, and nil while the iPhone has not said.
+    var hubURL: String?
+    /// The iPhone is a hub admin, so it can make the watch's invite.
+    var hubAdmin: Bool
+    /// The iPhone's hub client settings as JSON, which the watch's device uploads as its own.
+    var hubClientSettings: Data?
+    /// The watch's hub device as the iPhone knows it.
+    var hubWatchDeviceID: String?
+
     /// Remote profiles, as the iPhone sent them; nil when profile commands aren't available.
     var therapyProfilesSource: NSDictionary?
     var therapyProfiles: WatchProfileSet?
@@ -98,6 +109,10 @@ struct WatchConfig: Equatable {
               !lfApnsKey.isEmpty, !lfKeyId.isEmpty, !lfTeamId.isEmpty
         else { return false }
         return WatchPushToken.current != nil || (!lfDeviceToken.isEmpty && !lfBundleId.isEmpty)
+    }
+
+    var hubClientSettingsObject: [String: Any]? {
+        hubClientSettings.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
     var dexServerURL: String {
@@ -150,6 +165,10 @@ struct WatchConfig: Equatable {
         if let therapyProfilesSource {
             dict["therapyProfiles"] = therapyProfilesSource
         }
+        if let hubURL { dict["hubURL"] = hubURL }
+        dict["hubAdmin"] = hubAdmin
+        if let hubClientSettings { dict["hubClientSettings"] = hubClientSettings }
+        if let hubWatchDeviceID { dict["hubWatchDeviceID"] = hubWatchDeviceID }
         return dict
     }
 
@@ -198,6 +217,10 @@ struct WatchConfig: Equatable {
             (dict["mealReminderPresets"] as? [NSNumber])?.map(\.intValue) ?? MealReminder.defaultPresets
         )
         hubWatchPush = dict["hubWatchPush"] as? Bool ?? false
+        hubURL = dict["hubURL"] as? String
+        hubAdmin = dict["hubAdmin"] as? Bool ?? false
+        hubClientSettings = dict["hubClientSettings"] as? Data
+        hubWatchDeviceID = dict["hubWatchDeviceID"] as? String
         let profiles = dict["therapyProfiles"] as? [String: Any]
         therapyProfilesSource = profiles.map { $0 as NSDictionary }
         therapyProfiles = WatchProfileSet(profiles)

@@ -1,0 +1,540 @@
+// LoopFollow
+// WatchHub.swift
+
+import CryptoKit
+import Foundation
+import Security
+import UserNotifications
+import WatchConnectivity
+
+/// The notification categories and actions of LoopFollow Hub's alarms on the watch; the hub
+/// names the categories. Acknowledge stops the alarm without snoozing it, as on the iPhone.
+enum WatchHubAlarms {
+    static let category = "lfhub-watch"
+    static let acknowledgeCategory = "lfhub-watch-ack"
+    static let snoozeAction = "lfhub.snooze"
+    static let acknowledgeAction = "lfhub.acknowledge"
+
+    static var categories: [UNNotificationCategory] {
+        let snooze = UNNotificationAction(identifier: snoozeAction, title: "Snooze", options: [])
+        let acknowledge = UNNotificationAction(identifier: acknowledgeAction, title: "Acknowledge", options: [])
+        return [
+            UNNotificationCategory(identifier: category, actions: [snooze, acknowledge], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: acknowledgeCategory, actions: [acknowledge], intentIdentifiers: [], options: []),
+        ]
+    }
+
+    /// The hub alarm a Snooze or Acknowledge answers; nil for any other response.
+    static func answer(_ response: UNNotificationResponse) -> (alarmID: UUID, snooze: Bool)? {
+        let snooze: Bool
+        switch response.actionIdentifier {
+        case snoozeAction: snooze = true
+        case acknowledgeAction: snooze = false
+        default: return nil
+        }
+        guard let id = response.notification.request.content.userInfo["lfhubAlarmId"] as? String,
+              let alarmID = UUID(uuidString: id)
+        else { return nil }
+        return (alarmID, snooze)
+    }
+}
+
+/// The watch's hub device key in the Keychain: readable after the first unlock, and kept on
+/// this watch only.
+enum WatchHubKeychain {
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "LoopFollowHub",
+            kSecAttrAccount as String: "watchDeviceKey",
+        ]
+    }
+
+    /// The key, and whether the Keychain cannot be read yet: before the watch's first unlock.
+    static func read() -> (key: String?, locked: Bool) {
+        var search = query
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(search as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data,
+              let key = String(data: data, encoding: .utf8), !key.isEmpty
+        else { return (nil, status == errSecInteractionNotAllowed) }
+        return (key, false)
+    }
+
+    static func load() -> String? {
+        read().key
+    }
+
+    static func save(_ key: String) -> Bool {
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(key.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
+        }
+        return status == errSecSuccess
+    }
+
+    static func delete() {
+        _ = SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// What the watch sends the iPhone for its hub device.
+enum WatchHubPhone {
+    /// Asks the iPhone for an invite: at once while it is in reach, and otherwise when it next is.
+    static func requestInvite() {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let request: [String: Any] = [WatchHubMessage.inviteRequest: true]
+        guard session.isReachable else {
+            session.transferUserInfo(request)
+            return
+        }
+        session.sendMessage(request, replyHandler: { reply in
+            Task { @MainActor in WatchHub.shared.receive(reply) }
+        }, errorHandler: { _ in
+            WCSession.default.transferUserInfo(request)
+        })
+    }
+
+    /// The watch's device, or an empty one once the watch left the hub. Replaces one not sent yet.
+    static func sendDevice(_ device: [String: Any]) {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        for transfer in session.outstandingUserInfoTransfers where transfer.userInfo[WatchHubMessage.watchDevice] != nil {
+            transfer.cancel()
+        }
+        session.transferUserInfo([WatchHubMessage.watchDevice: device])
+    }
+
+    static func sendHandled(alarmID: UUID, snooze: Bool, at: Date) {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let report: [String: Any] = [
+            "alarmID": alarmID.uuidString,
+            "snooze": snooze,
+            "at": at.timeIntervalSince1970,
+        ]
+        session.transferUserInfo([WatchHubMessage.alarmHandled: report])
+    }
+}
+
+/// The watch as its own device at LoopFollow Hub, so the hub's alarms and the complication's
+/// pushes reach it without the iPhone. The iPhone, connected as an admin, makes the watch an
+/// invite; the watch joins with it, with its own alarms off, registers its own push address
+/// and complication token, and tells the iPhone which device it is. The iPhone names it to the
+/// hub, which then sends the watch the iPhone's alarms; Snooze or Acknowledge on either one
+/// handles both. The watch leaves when the iPhone leaves the hub.
+@MainActor
+final class WatchHub: ObservableObject {
+    static let shared = WatchHub()
+
+    enum Status: Equatable {
+        /// The iPhone is not connected to a hub that sends a phone's alarms to its watch.
+        case off
+        /// Only an admin iPhone can make the watch's invite.
+        case needsAdmin
+        /// The hub's pushes to the watch need LoopFollow's own APNs key, set on the iPhone.
+        case needsPushKey
+        /// watchOS has not given the watch its push address yet.
+        case waitingForPush
+        case joining
+        case linked
+        /// The hub no longer knows the watch: it was removed from the hub's devices.
+        case removed
+        case failed(String)
+
+        /// In a word or two, for the status screen.
+        var label: String {
+            switch self {
+            case .off: return "Off"
+            case .needsAdmin: return "Needs admin"
+            case .needsPushKey: return "Needs APNs key"
+            case .waitingForPush: return "Waiting"
+            case .joining: return "Joining…"
+            case .linked: return "Linked"
+            case .removed: return "Removed"
+            case .failed: return "Error"
+            }
+        }
+
+        /// What to do about it, when there is something to do.
+        var detail: String? {
+            switch self {
+            case .needsAdmin: return "An admin iPhone makes the watch's invite."
+            case .needsPushKey: return "Set LoopFollow's own APNs key on the iPhone."
+            case .waitingForPush: return "watchOS has not given the watch a push address yet."
+            case .removed: return "The hub removed this watch."
+            case let .failed(problem): return problem
+            case .off, .joining, .linked: return nil
+            }
+        }
+    }
+
+    @Published private(set) var status: Status = .off
+
+    /// The device the watch is at a hub.
+    private struct Joined: Codable, Equatable {
+        var hubURL: String
+        var deviceID: UUID
+    }
+
+    /// Snooze or Acknowledge on the watch, until the hub takes it.
+    private struct Handled: Codable, Equatable {
+        var alarmID: UUID
+        var snooze: Bool
+        var at: Date
+    }
+
+    private struct Claim: Decodable {
+        let deviceId: String
+        let deviceKey: String
+    }
+
+    private enum Key {
+        static let joined = "watchHubJoined"
+        static let removedURL = "watchHubRemovedURL"
+        static let inviteAskedAt = "watchHubInviteAskedAt"
+        static let sent = "watchHubSent"
+        static let sentAt = "watchHubSentAt"
+        static let toldPhoneAt = "watchHubToldPhoneAt"
+        static let pending = "watchHubPendingHandled"
+    }
+
+    /// A handled alarm the hub has not taken is sent again for this long.
+    private static let pendingFor: TimeInterval = 3600
+
+    private let defaults = UserDefaults.standard
+    private var running = false
+    private var runAgain = false
+    private var joining = false
+
+    private init() {}
+
+    private var joined: Joined? {
+        get { defaults.data(forKey: Key.joined).flatMap { try? JSONDecoder().decode(Joined.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.joined)
+            } else {
+                defaults.removeObject(forKey: Key.joined)
+            }
+        }
+    }
+
+    private var pending: [Handled] {
+        get { defaults.data(forKey: Key.pending).flatMap { try? JSONDecoder().decode([Handled].self, from: $0) } ?? [] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.pending) }
+    }
+
+    /// A digest of each registration call the hub last took.
+    private var sent: [String: String] {
+        get { defaults.dictionary(forKey: Key.sent) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: Key.sent) }
+    }
+
+    /// Brings the watch's hub device in line with what the iPhone last said: joins, registers
+    /// what changed, sends handled alarms the hub has not taken, or leaves. Safe to call often.
+    func sync() {
+        guard !running else {
+            runAgain = true
+            return
+        }
+        running = true
+        Task {
+            await run()
+            running = false
+            if runAgain {
+                runAgain = false
+                sync()
+            }
+        }
+    }
+
+    /// Joins the hub again after it removed the watch.
+    func joinAgain() {
+        defaults.removeObject(forKey: Key.removedURL)
+        defaults.removeObject(forKey: Key.inviteAskedAt)
+        sync()
+    }
+
+    private func run() async {
+        // An iPhone whose LoopFollow does not say anything of the hub leaves things as they are.
+        guard let config = WatchSessionManager.shared.config, let offered = config.hubURL else { return }
+        if let joined, !WatchHubMessage.sameHub(joined.hubURL, offered) {
+            await leave(joined)
+        }
+        guard !offered.isEmpty else {
+            status = .off
+            return
+        }
+        if let removedFrom = defaults.string(forKey: Key.removedURL), WatchHubMessage.sameHub(removedFrom, offered) {
+            status = .removed
+            return
+        }
+        guard !config.lfApnsKey.isEmpty, !config.lfKeyId.isEmpty, !config.lfTeamId.isEmpty else {
+            status = .needsPushKey
+            return
+        }
+        guard let pushToken = WatchPushToken.current else {
+            status = .waitingForPush
+            return
+        }
+        // Before the first unlock the key cannot be read: that is no reason to join again.
+        let stored = WatchHubKeychain.read()
+        guard !stored.locked else { return }
+        guard let joined, let key = stored.key else {
+            guard config.hubAdmin else {
+                status = .needsAdmin
+                return
+            }
+            // A problem with the last invite stays shown until the next answer.
+            if case .failed = status {} else { status = .joining }
+            askForInvite()
+            return
+        }
+        guard await register(joined, key: key, config: config, pushToken: pushToken) else { return }
+        await sendPending(joined, key: key)
+        // Unless the hub answered meanwhile that it removed the watch.
+        guard self.joined == joined else { return }
+        tellPhoneIfNeeded(joined, config: config)
+    }
+
+    // MARK: - Joining and leaving
+
+    private func askForInvite() {
+        let now = Date().timeIntervalSince1970
+        guard now - defaults.double(forKey: Key.inviteAskedAt) > 60 else { return }
+        defaults.set(now, forKey: Key.inviteAskedAt)
+        WatchHubPhone.requestInvite()
+    }
+
+    /// The iPhone's answer to the watch's request for an invite.
+    func receive(_ message: [String: Any]) {
+        guard let answer = message[WatchHubMessage.invite] as? [String: Any] else { return }
+        if let problem = answer["error"] as? String {
+            if joined == nil { status = .failed(problem) }
+            return
+        }
+        guard let hubURL = answer["hubURL"] as? String, let code = answer["code"] as? String else { return }
+        Task { await join(hubURL: hubURL, code: code) }
+    }
+
+    private func join(hubURL: String, code inviteCode: String) async {
+        let stored = WatchHubKeychain.read()
+        guard !joining, !stored.locked, joined == nil || stored.key == nil,
+              let offered = WatchSessionManager.shared.config?.hubURL, WatchHubMessage.sameHub(offered, hubURL)
+        else { return }
+        joining = true
+        defer { joining = false }
+        status = .joining
+        do {
+            let (data, code) = try await Self.call("POST", "/v1/join", hubURL: hubURL, key: nil,
+                                                   body: ["code": inviteCode, "deviceName": "Apple Watch"])
+            guard (200 ..< 300).contains(code) else {
+                status = .failed(Self.problem(code, data))
+                return
+            }
+            let claim = try JSONDecoder().decode(Claim.self, from: data)
+            guard let deviceID = UUID(uuidString: claim.deviceId), WatchHubKeychain.save(claim.deviceKey) else {
+                status = .failed("The watch could not keep its hub key.")
+                return
+            }
+            joined = Joined(hubURL: hubURL, deviceID: deviceID)
+            WatchHubAppGroup.hubURL = hubURL
+            sent = [:]
+            defaults.removeObject(forKey: Key.sentAt)
+            defaults.removeObject(forKey: Key.toldPhoneAt)
+        } catch {
+            status = .failed(error.localizedDescription)
+            return
+        }
+        sync()
+    }
+
+    /// Leaves a hub the iPhone left, or a hub other than the iPhone's.
+    private func leave(_ joined: Joined) async {
+        if let key = WatchHubKeychain.load() {
+            _ = try? await Self.call("DELETE", "/v1/device", hubURL: joined.hubURL, key: key)
+        }
+        forget()
+        WatchHubPhone.sendDevice([:])
+    }
+
+    /// The hub answered that it does not know the watch: an admin removed it. It joins again
+    /// only when asked to.
+    private func removed(_ joined: Joined) {
+        defaults.set(joined.hubURL, forKey: Key.removedURL)
+        forget()
+        WatchHubPhone.sendDevice([:])
+        status = .removed
+    }
+
+    private func forget() {
+        WatchHubKeychain.delete()
+        joined = nil
+        WatchHubAppGroup.hubURL = nil
+        sent = [:]
+        pending = []
+        defaults.removeObject(forKey: Key.sentAt)
+        defaults.removeObject(forKey: Key.toldPhoneAt)
+    }
+
+    /// Tells the iPhone which device the watch is, until the iPhone's config shows it knows; at
+    /// most once a minute.
+    private func tellPhoneIfNeeded(_ joined: Joined, config: WatchConfig) {
+        if config.hubWatchDeviceID.flatMap(UUID.init(uuidString:)) == joined.deviceID { return }
+        let now = Date().timeIntervalSince1970
+        guard now - defaults.double(forKey: Key.toldPhoneAt) > 60 else { return }
+        defaults.set(now, forKey: Key.toldPhoneAt)
+        WatchHubPhone.sendDevice(["deviceID": joined.deviceID.uuidString, "hubURL": joined.hubURL])
+    }
+
+    // MARK: - Registration
+
+    /// Sends the hub what changed since it last took it, and all of it once a day, which also
+    /// shows the hub the watch is still in use. False when the hub refused or was not reached.
+    /// The watch's own alarms stay off: the hub sends it the iPhone's.
+    private func register(_ joined: Joined, key: String, config: WatchConfig, pushToken: String) async -> Bool {
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let apns: [String: Any] = [
+            "token": pushToken,
+            "environment": config.lfProductionEnv ? "production" : "sandbox",
+            "bundleId": bundleID,
+            "teamId": config.lfTeamId,
+            "keyId": config.lfKeyId,
+            "key": config.lfApnsKey,
+        ]
+        var settings: [String: Any] = ["alarms": false, "badge": false, "liveActivity": false, "criticalAlerts": false]
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           !version.isEmpty
+        {
+            settings["appVersion"] = String(version.prefix(32))
+        }
+        // The iPhone's client settings, so the hub's fetches cover what they covered, with the
+        // watch's own time zone and complication token.
+        var client = config.hubClientSettingsObject ?? [:]
+        client["timeZone"] = TimeZone.current.identifier
+        if var push = WatchWidgetPush.loadFromAppGroup() {
+            push.appBundleId = bundleID
+            client[WatchWidgetPush.clientSettingKey] = push.dictionary
+        }
+        let calls: [(name: String, path: String, body: [String: Any])] = [
+            ("apns", "/v1/device/apns", apns),
+            ("settings", "/v1/device/settings", settings),
+            ("clientsettings", "/v1/device/clientsettings", client),
+        ]
+        let daily = Date().timeIntervalSince1970 - defaults.double(forKey: Key.sentAt) > 24 * 3600
+        var taken = daily ? [:] : sent
+        defer { sent = taken }
+        do {
+            for step in calls {
+                let digest = Self.digest(step.body)
+                guard taken[step.name] != digest else { continue }
+                let (data, code) = try await Self.call("PUT", step.path, hubURL: joined.hubURL, key: key, body: step.body)
+                if code == 401 {
+                    taken = [:]
+                    removed(joined)
+                    return false
+                }
+                guard (200 ..< 300).contains(code) else {
+                    status = .failed(Self.problem(code, data))
+                    return false
+                }
+                taken[step.name] = digest
+            }
+        } catch {
+            status = .failed(error.localizedDescription)
+            return false
+        }
+        if daily { defaults.set(Date().timeIntervalSince1970, forKey: Key.sentAt) }
+        status = .linked
+        return true
+    }
+
+    // MARK: - Handled alarms
+
+    /// Snooze or Acknowledge on one of the hub's alarms: the hub is told, which handles it on
+    /// the iPhone too, and so is the iPhone, which keeps the snooze. Returns once the hub took
+    /// it or could not be reached; what it did not take is sent again later.
+    func handled(alarmID: UUID, snooze: Bool) async {
+        let report = Handled(alarmID: alarmID, snooze: snooze, at: Date())
+        WatchHubPhone.sendHandled(alarmID: alarmID, snooze: snooze, at: report.at)
+        pending = pending.filter { $0.alarmID != alarmID } + [report]
+        guard let joined, let key = WatchHubKeychain.load() else { return }
+        await sendPending(joined, key: key)
+    }
+
+    private func sendPending(_ joined: Joined, key: String) async {
+        let reports = pending
+        guard !reports.isEmpty else { return }
+        var left: [Handled] = []
+        var reachable = true
+        for report in reports where Date().timeIntervalSince(report.at) < Self.pendingFor {
+            guard reachable else {
+                left.append(report)
+                continue
+            }
+            let action = report.snooze ? "snooze" : "acknowledge"
+            let at = Int(report.at.timeIntervalSince1970)
+            let path = "/v1/device/alarm/\(report.alarmID.uuidString)/handled?action=\(action)&at=\(at)"
+            do {
+                let (_, code) = try await Self.call("POST", path, hubURL: joined.hubURL, key: key)
+                if code == 401 {
+                    removed(joined)
+                    return
+                }
+                if code == 429 || code >= 500 { left.append(report) }
+            } catch {
+                reachable = false
+                left.append(report)
+            }
+        }
+        // Keep what was handled meanwhile.
+        pending = left + pending.filter { !reports.contains($0) }
+    }
+
+    // MARK: - Calls
+
+    /// The response body and status code of a call to the hub; `key` nil sends no key.
+    private static func call(_ method: String, _ path: String, hubURL: String, key: String?,
+                             body: [String: Any]? = nil) async throws -> (Data, Int)
+    {
+        guard let url = URL(string: hubURL + path), url.scheme == "https" || url.scheme == "http" else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            guard JSONSerialization.isValidJSONObject(body) else { throw URLError(.cannotDecodeContentData) }
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// The hub's reason for refusing a call, or the status code's.
+    private static func problem(_ code: Int, _ data: Data) -> String {
+        if let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String {
+            return detail
+        }
+        return HTTPURLResponse.localizedString(forStatusCode: code)
+    }
+
+    private static func digest(_ body: [String: Any]) -> String {
+        guard JSONSerialization.isValidJSONObject(body),
+              let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        else {
+            return UUID().uuidString
+        }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}

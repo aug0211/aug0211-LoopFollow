@@ -81,6 +81,7 @@ struct FollowStatusView: View {
 private struct DeviceStatusTab: View {
     @ObservedObject var bgFetcher: BGFetcher
     @ObservedObject var sessionManager: WatchSessionManager
+    @ObservedObject private var hub = WatchHub.shared
 
     private var units: String {
         sessionManager.config?.units ?? "mg/dL"
@@ -88,6 +89,7 @@ private struct DeviceStatusTab: View {
 
     var body: some View {
         updatedSection
+        hubSection
         loopSection
         overrideSection
         devicesSection
@@ -228,6 +230,27 @@ private struct DeviceStatusTab: View {
                 }
                 if let tdd = tdd {
                     StatusRow("TDD", String(format: "%.1f U", tdd))
+                }
+            }
+        }
+    }
+
+    /// The watch as its own LF Hub device, which gets the iPhone's alarms from the hub.
+    @ViewBuilder
+    private var hubSection: some View {
+        if hub.status != .off {
+            VStack(alignment: .leading, spacing: 4) {
+                SectionHeader("LF Hub")
+                StatusRow("This watch", hub.status.label)
+                if let detail = hub.status.detail {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if hub.status == .removed {
+                    Button("Join Again") { hub.joinAgain() }
+                        .font(.system(size: 13, weight: .semibold))
                 }
             }
         }

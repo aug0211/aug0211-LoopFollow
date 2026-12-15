@@ -67,6 +67,10 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             s.loopRemoteCommands.$value.map { _ in () }.eraseToAnyPublisher(),
             // Whether LF Hub pushes the watch complication follows the hub connection.
             s.hubURL.$value.map { _ in () }.eraseToAnyPublisher(),
+            // The watch's own LF Hub device follows the hub's features and this phone's role.
+            HubClient.shared.deviceKey.$value.map { _ in () }.eraseToAnyPublisher(),
+            HubClient.shared.role.$value.map { _ in () }.eraseToAnyPublisher(),
+            HubClient.shared.hubInfo.$value.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes.map { $0.dropFirst() })
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
@@ -132,6 +136,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         }
         // LF Hub pushes the complication each new reading, so the watch's own reloads are the fallback.
         config["hubWatchPush"] = WatchWidgetPush.hubPushes
+        // The watch joins LF Hub as its own device.
+        WatchHubLink.addConfig(to: &config)
         return config
     }
 
@@ -192,6 +198,11 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
     func session(_: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         if let request = message["profileCommand"] as? [String: Any] {
             WatchProfileBridge.handle(request, reply: replyHandler)
+        } else if message[WatchHubMessage.inviteRequest] != nil {
+            Task { @MainActor in
+                let answer = await WatchHubLink.invite()
+                replyHandler(answer)
+            }
         } else if message["requestConfig"] != nil {
             refreshProfileIfAsked(message)
             let config = buildConfig()
@@ -230,6 +241,24 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         }
         if let commandID = userInfo["mealReminderCancel"] as? String {
             Task { @MainActor in MealReminderCenter.shared.cancel(commandID: commandID, on: "the watch") }
+            return
+        }
+        // The watch as its own LF Hub device: its invite, the device it is, and alarms handled on it.
+        if userInfo[WatchHubMessage.inviteRequest] != nil {
+            Task { @MainActor in
+                let answer = await WatchHubLink.invite()
+                WatchHubLink.sendToWatch(answer)
+            }
+            return
+        }
+        if let device = userInfo[WatchHubMessage.watchDevice] as? [String: Any] {
+            if WatchHubLink.save(device) {
+                DispatchQueue.main.async { self.sendConfig() }
+            }
+            return
+        }
+        if let handled = userInfo[WatchHubMessage.alarmHandled] as? [String: Any] {
+            Task { @MainActor in WatchHubLink.handledOnWatch(handled) }
             return
         }
         if let reminder = userInfo["mealReminderSet"] as? [String: Any],

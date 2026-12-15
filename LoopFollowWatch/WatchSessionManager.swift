@@ -63,6 +63,7 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
             requestConfigFromPhone()
         }
         sendWidgetPushIfNeeded()
+        Task { @MainActor in WatchHub.shared.sync() }
     }
 
     func session(_: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -87,6 +88,11 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
             WatchProfileCommandSender.shared.receive(result)
             return
         }
+        // The iPhone's answer to the watch's request for an LF Hub invite.
+        if dict[WatchHubMessage.invite] != nil {
+            Task { @MainActor in WatchHub.shared.receive(dict) }
+            return
+        }
         // Ignore if this is a requestConfig message from Watch itself
         guard dict["requestConfig"] == nil else { return }
         // Ignore if it doesn't look like a config (needs at least one data source key)
@@ -103,6 +109,8 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
             }
             newConfig.saveToDefaults()
             self.config = newConfig
+            // The watch's own LF Hub device follows the iPhone's hub.
+            Task { @MainActor in WatchHub.shared.sync() }
         }
     }
 

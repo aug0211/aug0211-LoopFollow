@@ -8,7 +8,8 @@ import UserNotifications
 /// `mutable-content` and sends to the watch as well as to the iPhone. A reply to a meal or
 /// bolus sent with a meal reminder starts or cancels the reminder the watch rings, also
 /// when the app is not running and the iPhone is not with the watch, and says so in the
-/// reply's text. Other notifications are left as they are.
+/// reply's text. It also tells LF Hub that each of its alarms reached the watch. Other
+/// notifications are left as they are.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var contentHandler: ((UNNotificationContent) -> Void)?
@@ -34,6 +35,23 @@ final class NotificationService: UNNotificationServiceExtension {
         lock.withLock {
             self.contentHandler = contentHandler
             self.content = content
+        }
+
+        // An LF Hub alarm: the hub is told it arrived, so it stops sending it again. A watch that
+        // has left the hub keeps it in the list quietly, as the iPhone does.
+        if request.content.userInfo["lfhubAlarmId"] != nil {
+            guard WatchHubAppGroup.hubURL != nil else {
+                content.sound = nil
+                content.interruptionLevel = .passive
+                deliver(content)
+                return
+            }
+            let userInfo = request.content.userInfo
+            Task {
+                await WatchHubAppGroup.sendReceipt(for: userInfo)
+                self.deliver(content)
+            }
+            return
         }
 
         guard let reply = MealReminderReplyInfo(userInfo: request.content.userInfo) else {
