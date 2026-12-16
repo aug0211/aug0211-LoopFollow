@@ -1391,9 +1391,10 @@ struct SmallActivityView: View {
                 Group {
                     SmallMetrics.base
                     if cardColor {
-                        Rectangle().fill(LACardColor.wash(for: s))
+                        Rectangle().fill(LACardColor.fullWash(for: s))
                     }
                     Rectangle().fill(SmallMetrics.sheen)
+                    Rectangle().fill(SmallMetrics.gloss)
                 }
                 .padding(-SmallMetrics.bleed)
 
@@ -1434,8 +1435,24 @@ private struct SmallCard: View {
                     .foregroundStyle(.white.opacity(SmallMetrics.secondaryOpacity))
                     .trimmedToCaps(sizes.time)
             }
+            adjustments
             Spacer(minLength: sizes.rowSpacing)
             pill
+        }
+    }
+
+    /// The override and temp target on a glass pill under the BG, while one is on.
+    @ViewBuilder
+    private var adjustments: some View {
+        if let text = SmallMetrics.adjustmentsText(snapshot) {
+            Text(text)
+                .font(Font(sizes.detail as CTFont))
+                .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
+                .trimmedToCaps(sizes.detail)
+                .padding(.horizontal, sizes.pillHorizontalPadding)
+                .padding(.vertical, sizes.pillVerticalPadding)
+                .background { SmallGlass() }
+                .padding(.top, sizes.rowSpacing)
         }
     }
 
@@ -1484,12 +1501,7 @@ private struct SmallCard: View {
                 .trimmedToCaps(sizes.detail)
                 .padding(.horizontal, sizes.pillHorizontalPadding)
                 .padding(.vertical, sizes.pillVerticalPadding)
-                .background {
-                    ZStack {
-                        Capsule().fill(SmallMetrics.glassFill)
-                        Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
-                    }
-                }
+                .background { SmallGlass() }
         }
     }
 }
@@ -1714,11 +1726,19 @@ private enum SmallMetrics {
     static let verticalPadding: CGFloat = 10
     /// How far the smallest size may still shrink where even it does not fit.
     static let minimumScale: CGFloat = 0.8
-    /// Under everything: CarPlay draws the activity on its own gray, whatever tint it sets.
-    static let base = Color(red: 0.045, green: 0.045, blue: 0.055)
+    /// Under everything: a deep frosted gray rather than black, which stood out on CarPlay's light
+    /// dashboard. CarPlay draws the activity on its own gray, whatever tint it sets.
+    static let base = Color(red: 0.243, green: 0.243, blue: 0.267)
     /// Light from above across the card, as on glass.
-    static let sheen = LinearGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0)],
-                                      startPoint: .top, endPoint: .center)
+    static let sheen = LinearGradient(stops: [.init(color: .white.opacity(0.26), location: 0),
+                                              .init(color: .white.opacity(0.08), location: 0.25),
+                                              .init(color: .white.opacity(0), location: 0.5)],
+                                      startPoint: .top, endPoint: .bottom)
+    /// A soft reflection across the upper left, as on a glass face.
+    static let gloss = LinearGradient(stops: [.init(color: .white.opacity(0), location: 0.18),
+                                              .init(color: .white.opacity(0.12), location: 0.3),
+                                              .init(color: .white.opacity(0), location: 0.42)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing)
     /// How far the card's colors reach past the view, to the edges of the system's card.
     static let bleed: CGFloat = 24
     /// The delta and the time beside the BG.
@@ -1733,9 +1753,43 @@ private enum SmallMetrics {
     static let dotCenterRadius: CGFloat = 1.5
     /// The pill under the small slots, made to look like glass: a light frosted fill and a
     /// brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
-    static let glassFill = Color.white.opacity(0.12)
-    static let glassEdge = Color.white.opacity(0.25)
+    static let glassFill = Color.white.opacity(0.14)
+    static let glassEdge = Color.white.opacity(0.3)
     static let glassEdgeWidth: CGFloat = 0.75
+    /// Light across the top of a pill, as on the card.
+    static let glassShine = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0)],
+                                           startPoint: .top, endPoint: .center)
+
+    /// The override and temp target, for their pill under the BG: "Exercise · ends 1:30". Their ends
+    /// are times rather than countdowns, which stay right between the activity's updates without
+    /// a ticking timer. Nil while neither is on.
+    static func adjustmentsText(_ s: GlucoseSnapshot) -> String? {
+        let a = SlimAdjustments(snapshot: s)
+        var parts: [String] = []
+        if let name = a.overrideName { parts.append(name + ends(a.overrideEnd)) }
+        if let target = a.tempTargetText { parts.append("TT \(target)" + ends(a.tempTargetEnd)) }
+        return parts.isEmpty ? nil : parts.joined(separator: SlimMetrics.detailSeparator)
+    }
+
+    /// " · ends 1:30" for an end within two hours, as the other cards count down only then.
+    private static func ends(_ end: Date?) -> String {
+        guard let end, end.timeIntervalSinceNow <= SlimAdjustments.countdownMaxRemaining else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = LAAppGroupSettings.slimClock24h() ? "HH:mm" : "h:mm"
+        return SlimMetrics.detailSeparator + "ends " + formatter.string(from: end)
+    }
+}
+
+/// The glass under the CarPlay card's pills: a light frosted fill, a shine across the top and a
+/// brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
+private struct SmallGlass: View {
+    var body: some View {
+        ZStack {
+            Capsule().fill(SmallMetrics.glassFill)
+            Capsule().fill(SmallMetrics.glassShine)
+            Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
+        }
+    }
 }
 
 private extension View {
@@ -1767,6 +1821,15 @@ enum LACardColor {
         let strength = min(opacity(for: snapshot) + 0.1, 0.9)
         return LinearGradient(stops: [.init(color: color.opacity(0), location: 0.25),
                                       .init(color: color.opacity(strength), location: 1)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// The CarPlay and Smart Stack card's wash: the BG color across the whole card, lighter at the
+    /// top left and fullest at the bottom right, so no part of the card is the plain gray under it.
+    static func fullWash(for snapshot: GlucoseSnapshot) -> LinearGradient {
+        let color = loopFollowColor(snapshot.glucose, unit: snapshot.unit)
+        let strength = min(opacity(for: snapshot) + 0.1, 0.9)
+        return LinearGradient(colors: [color.opacity(strength * 0.36), color.opacity(strength)],
                               startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
