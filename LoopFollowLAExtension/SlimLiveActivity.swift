@@ -817,28 +817,22 @@ private struct LoopFollowSparkline: View {
                 }
 
                 if screen.count >= 2 {
-                    ForEach(0 ..< (screen.count - 1), id: \.self) { i in
-                        let t = Double(i) / Double(max(screen.count - 2, 1))
-                        let lineWidth = CGFloat(1.0 + t * 1.8)
-                        let opacity = 0.35 + 0.65 * min(t * 1.4, 1.0)
-                        // The glow comes in over the newer part of the line.
-                        let glow = min(max((t - 0.2) / 0.5, 0), 1)
-                        let color = LACardColor.loopFollowColor((pts[i].mgdl + pts[i + 1].mgdl) / 2, unit: unit)
+                    // One curve, its colors and strength changing along it, so nothing overlaps
+                    // itself: the fill, the glow over the newer part, a thin line all along and
+                    // a bold line coming in toward now.
+                    let curve = Self.curve(screen)
+                    let full = geo.size.width
+                    let fill = Self.alongLine(screen, pts, width: full, unit: unit) { _ in 0.6 }
+                    let glow = Self.alongLine(screen, pts, width: full, unit: unit) { 0.22 * min(max(($0 - 0.2) / 0.5, 0), 1) }
+                    let thin = Self.alongLine(screen, pts, width: full, unit: unit) { 0.35 + 0.65 * min($0 * 1.4, 1) }
+                    let bold = Self.alongLine(screen, pts, width: full, unit: unit) { min(max(($0 - 0.15) / 0.6, 0), 1) }
 
-                        Self.segmentFill(screen, i, bottom: Self.topInset + chartH)
-                            .fill(LinearGradient(colors: [color.opacity(0.60), color.opacity(0.05)],
-                                                 startPoint: .top, endPoint: .bottom))
-
-                        if glow > 0 {
-                            Self.segment(screen, i)
-                                .stroke(color.opacity(0.22 * glow),
-                                        style: StrokeStyle(lineWidth: lineWidth * 3.2, lineCap: .round, lineJoin: .round))
-                        }
-
-                        Self.segment(screen, i)
-                            .stroke(color.opacity(opacity),
-                                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round))
-                    }
+                    Self.area(screen, bottom: Self.topInset + chartH)
+                        .fill(fill)
+                        .mask(LinearGradient(colors: [.white, .white.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                    curve.stroke(glow, style: StrokeStyle(lineWidth: 8.5, lineCap: .round, lineJoin: .round))
+                    curve.stroke(thin, style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round))
+                    curve.stroke(bold, style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
 
                     // The light on the newest reading: a soft glow, a halo, the dot and a bright center.
                     if let tip = screen.last, let newest = pts.last {
@@ -879,30 +873,44 @@ private struct LoopFollowSparkline: View {
         return height * (1 - CGFloat((clamped - lo) / (hi - lo)))
     }
 
-    /// The curve from points[i] to points[i + 1] and its control points.
-    private static func controls(_ p: [CGPoint], _ i: Int) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
-        let (c1, c2) = catmullRomControls(p, i)
-        return (p[i], p[min(i + 1, p.count - 1)], c1, c2)
+
+
+    /// The whole line as one Catmull-Rom curve through the points.
+    private static func curve(_ p: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = p.first else { return path }
+        path.move(to: first)
+        for i in 0 ..< max(p.count - 1, 0) {
+            let (c1, c2) = catmullRomControls(p, i)
+            path.addCurve(to: p[i + 1], control1: c1, control2: c2)
+        }
+        return path
     }
 
-    private static func segment(_ p: [CGPoint], _ i: Int) -> Path {
-        Path { path in
-            let (p1, p2, c1, c2) = controls(p, i)
-            path.move(to: p1)
-            path.addCurve(to: p2, control1: c1, control2: c2)
-        }
+    /// The curve closed down to `bottom`: the area under the whole line.
+    private static func area(_ p: [CGPoint], bottom: CGFloat) -> Path {
+        var path = curve(p)
+        guard let first = p.first, let last = p.last else { return path }
+        path.addLine(to: CGPoint(x: last.x, y: bottom))
+        path.addLine(to: CGPoint(x: first.x, y: bottom))
+        path.closeSubpath()
+        return path
     }
 
-    private static func segmentFill(_ p: [CGPoint], _ i: Int, bottom: CGFloat) -> Path {
-        Path { path in
-            let (p1, p2, c1, c2) = controls(p, i)
-            path.move(to: p1)
-            path.addCurve(to: p2, control1: c1, control2: c2)
-            path.addLine(to: CGPoint(x: p2.x, y: bottom))
-            path.addLine(to: CGPoint(x: p1.x, y: bottom))
-            path.closeSubpath()
+    /// Left to right across `width`, each reading's BG color at its place on the line, at the
+    /// strength `strength` gives for how far along it is, from 0 (oldest) to 1 (newest).
+    private static func alongLine(_ p: [CGPoint], _ readings: [LARecentReadings.Reading], width: CGFloat,
+                                  unit: GlucoseSnapshot.Unit, strength: (Double) -> Double) -> LinearGradient
+    {
+        let n = min(p.count, readings.count)
+        let stops: [Gradient.Stop] = (0 ..< n).map { i in
+            let t = Double(i) / Double(max(n - 1, 1))
+            let color = LACardColor.loopFollowColor(readings[i].mgdl, unit: unit)
+            return .init(color: color.opacity(strength(t)), location: width > 0 ? min(max(p[i].x / width, 0), 1) : 0)
         }
+        return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
     }
+
 }
 
 // MARK: - Slim formatting
@@ -1138,8 +1146,26 @@ enum StandardMetrics {
     static let timerUIFont = rounded(37, .regular)
     /// Between the BG's baseline and the time's cap height.
     static let timerGap: CGFloat = 12
-    /// The time's digits start a little left of the BG's, which are bolder and larger.
-    static let timerIndent: CGFloat = 1.5
+    /// How far right of the BG's box to set the time's, so its digits start where the BG's do:
+    /// each digit sits at its own place inside its box, a "1" well in from the left. The time's
+    /// first digit changes as it ticks, so it is lined up as a "0".
+    static func timerIndent(_ s: GlucoseSnapshot) -> CGFloat {
+        inkStart(LAFormat.glucose(s), glucoseUIFont) - inkStart("0", timerUIFont)
+    }
+
+    /// Where the first character's ink starts inside its box, in `font` with tabular digits.
+    private static func inkStart(_ text: String, _ font: UIFont) -> CGFloat {
+        guard let first = text.first else { return 0 }
+        let tabular = font.fontDescriptor.addingAttributes([
+            .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                                UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]],
+        ])
+        let line = CTLineCreateWithAttributedString(
+            NSAttributedString(string: String(first), attributes: [.font: UIFont(descriptor: tabular, size: font.pointSize)])
+        )
+        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return bounds.isEmpty || !bounds.minX.isFinite ? 0 : bounds.minX
+    }
 
     /// 60 pt, a little to spare; 27 less while the override strip shows, and 22 less while
     /// the CGM line shows.
@@ -1323,7 +1349,7 @@ private struct StandardTimer: View {
             .foregroundStyle(.white.opacity(0.9))
             .lineLimit(1)
             .trimmedToCaps(StandardMetrics.timerUIFont)
-            .padding(.leading, StandardMetrics.timerIndent)
+            .offset(x: StandardMetrics.timerIndent(snapshot))
     }
 }
 
@@ -1548,11 +1574,12 @@ private struct SmallGraph: View {
                         .fill(LinearGradient(colors: [color.opacity(0.4 * fade), color.opacity(0)],
                                              startPoint: .top, endPoint: .bottom))
 
-                    // The glow: a wide, faint stroke under the line.
+                    // The glow: a wide, faint stroke under the line. Flat ends, as rounded ones
+                    // overlap at each reading and show as dots along it.
                     if fade > 0 {
                         SmallGraphShape(points: plot.points, segment: i)
                             .stroke(color.opacity(SmallMetrics.glowOpacity * fade),
-                                    style: StrokeStyle(lineWidth: width * SmallMetrics.glowWidth, lineCap: .round, lineJoin: .round))
+                                    style: StrokeStyle(lineWidth: width * SmallMetrics.glowWidth, lineCap: .butt, lineJoin: .round))
                     }
 
                     SmallGraphShape(points: plot.points, segment: i)

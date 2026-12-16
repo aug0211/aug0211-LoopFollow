@@ -166,41 +166,25 @@ private struct SparklineView: View {
                 if screenPoints.count >= 2 {
                     let colorSettings = BGColorSettings.current
                     Group {
-                        // Per-segment fill + stroke — each colored by midpoint BG value
-                        ForEach(0 ..< (screenPoints.count - 1), id: \.self) { i in
-                            let t = Double(i) / Double(max(screenPoints.count - 2, 1))
-                            let lineWidth = 0.5 + t * 2.0
-                            let opacity = min(t * 1.4, 1.0)
-                            // A soft glow around the newer part of the line, as on the Live Activity.
-                            let glow = min(max((t - 0.2) / 0.5, 0), 1)
-                            let midBG = Double(sorted[i].value + sorted[i + 1].value) / 2.0
-                            let segColor = colorSettings.pointColor(midBG)
-
-                            // Fill slice under this segment
-                            buildSegmentFill(points: screenPoints, index: i, height: topInset + chartH)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [segColor.opacity(0.60), segColor.opacity(0.05)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-
-                            if glow > 0 {
-                                buildSingleSegment(points: screenPoints, index: i)
-                                    .stroke(
-                                        segColor.opacity(0.22 * glow),
-                                        style: StrokeStyle(lineWidth: lineWidth * 3, lineCap: .round, lineJoin: .round)
-                                    )
-                            }
-
-                            // Stroke with progressive width + opacity
-                            buildSingleSegment(points: screenPoints, index: i)
-                                .stroke(
-                                    segColor.opacity(opacity),
-                                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round)
-                                )
+                        // One curve, its colors and strength changing along it, so nothing
+                        // overlaps itself: the fill, a glow over the newer part, a thin line all
+                        // along and a bold line coming in toward now.
+                        let curve = buildCurve(points: screenPoints)
+                        let fill = alongLine(screenPoints, sorted, width: w, colors: colorSettings) { _ in 0.6 }
+                        let glow = alongLine(screenPoints, sorted, width: w, colors: colorSettings) {
+                            0.22 * min(max(($0 - 0.2) / 0.5, 0), 1)
                         }
+                        let thin = alongLine(screenPoints, sorted, width: w, colors: colorSettings) { min($0 * 1.4, 1) }
+                        let bold = alongLine(screenPoints, sorted, width: w, colors: colorSettings) {
+                            min(max(($0 - 0.15) / 0.6, 0), 1)
+                        }
+
+                        buildArea(points: screenPoints, bottom: topInset + chartH)
+                            .fill(fill)
+                            .mask(LinearGradient(colors: [.white, .white.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                        curve.stroke(glow, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        curve.stroke(thin, style: StrokeStyle(lineWidth: 0.8, lineCap: .round, lineJoin: .round))
+                        curve.stroke(bold, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
 
                         // A light on the newest reading: a soft glow, a halo, the dot and a bright center.
                         if let tip = screenPoints.last, let newest = sorted.last {
@@ -219,53 +203,45 @@ private struct SparklineView: View {
 
     // MARK: - Path builders
 
-    /// Builds a single Catmull-Rom curve segment from points[index] to points[index+1].
-    private func buildSingleSegment(points: [CGPoint], index: Int) -> Path {
+    /// The whole line as one Catmull-Rom curve through the points, one unbroken path.
+    private func buildCurve(points: [CGPoint]) -> Path {
         Path { path in
-            let i = index
-            let p0 = points[max(i - 1, 0)]
-            let p1 = points[i]
-            let p2 = points[min(i + 1, points.count - 1)]
-            let p3 = points[min(i + 2, points.count - 1)]
-
-            let cp1 = CGPoint(
-                x: p1.x + (p2.x - p0.x) / 6.0,
-                y: p1.y + (p2.y - p0.y) / 6.0
-            )
-            let cp2 = CGPoint(
-                x: p2.x - (p3.x - p1.x) / 6.0,
-                y: p2.y - (p3.y - p1.y) / 6.0
-            )
-
-            path.move(to: p1)
-            path.addCurve(to: p2, control1: cp1, control2: cp2)
+            guard let first = points.first else { return }
+            path.move(to: first)
+            for i in 0 ..< max(points.count - 1, 0) {
+                let p0 = points[max(i - 1, 0)]
+                let p1 = points[i]
+                let p2 = points[min(i + 1, points.count - 1)]
+                let p3 = points[min(i + 2, points.count - 1)]
+                path.addCurve(to: p2,
+                              control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6.0, y: p1.y + (p2.y - p0.y) / 6.0),
+                              control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6.0, y: p2.y - (p3.y - p1.y) / 6.0))
+            }
         }
     }
 
-    /// Builds a single segment's fill slice: Catmull-Rom curve closed down to the bottom edge.
-    private func buildSegmentFill(points: [CGPoint], index: Int, height: Double) -> Path {
-        Path { path in
-            let i = index
-            let p0 = points[max(i - 1, 0)]
-            let p1 = points[i]
-            let p2 = points[min(i + 1, points.count - 1)]
-            let p3 = points[min(i + 2, points.count - 1)]
+    /// The curve closed down to `bottom`: the area under the whole line.
+    private func buildArea(points: [CGPoint], bottom: CGFloat) -> Path {
+        var path = buildCurve(points: points)
+        guard let first = points.first, let last = points.last else { return path }
+        path.addLine(to: CGPoint(x: last.x, y: bottom))
+        path.addLine(to: CGPoint(x: first.x, y: bottom))
+        path.closeSubpath()
+        return path
+    }
 
-            let cp1 = CGPoint(
-                x: p1.x + (p2.x - p0.x) / 6.0,
-                y: p1.y + (p2.y - p0.y) / 6.0
-            )
-            let cp2 = CGPoint(
-                x: p2.x - (p3.x - p1.x) / 6.0,
-                y: p2.y - (p3.y - p1.y) / 6.0
-            )
-
-            path.move(to: p1)
-            path.addCurve(to: p2, control1: cp1, control2: cp2)
-            path.addLine(to: CGPoint(x: p2.x, y: height))
-            path.addLine(to: CGPoint(x: p1.x, y: height))
-            path.closeSubpath()
+    /// Left to right across `width`, each reading's BG color at its place on the line, at the
+    /// strength `strength` gives for how far along it is, from 0 (oldest) to 1 (newest).
+    private func alongLine(_ points: [CGPoint], _ readings: [WidgetBGPoint], width: CGFloat,
+                           colors: BGColorSettings, strength: (Double) -> Double) -> LinearGradient
+    {
+        let n = min(points.count, readings.count)
+        let stops: [Gradient.Stop] = (0 ..< n).map { i in
+            let t = Double(i) / Double(max(n - 1, 1))
+            let color = colors.pointColor(Double(readings[i].value))
+            return .init(color: color.opacity(strength(t)), location: width > 0 ? min(max(points[i].x / width, 0), 1) : 0)
         }
+        return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
     }
 
     /// Builds the filled area: Catmull-Rom curve closed down to the bottom edge.
