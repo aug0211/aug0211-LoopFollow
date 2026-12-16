@@ -202,6 +202,7 @@ final class WatchHub: ObservableObject {
         static let sentAt = "watchHubSentAt"
         static let toldPhoneAt = "watchHubToldPhoneAt"
         static let pending = "watchHubPendingHandled"
+        static let sentName = "watchHubSentName"
     }
 
     /// The APN key the hub pushes to the watch with, as the iPhone said: LoopFollow's own, which
@@ -348,7 +349,7 @@ final class WatchHub: ObservableObject {
         status = .joining
         do {
             let (data, code) = try await Self.call("POST", "/v1/join/watch", hubURL: hubURL, key: nil,
-                                                   body: ["code": inviteCode, "deviceName": "Apple Watch"])
+                                                   body: ["code": inviteCode, "deviceName": Self.deviceName])
             guard (200 ..< 300).contains(code) else {
                 status = .failed(Self.problem(code, data))
                 return
@@ -471,8 +472,33 @@ final class WatchHub: ObservableObject {
             return false
         }
         if daily { defaults.set(Date().timeIntervalSince1970, forKey: Key.sentAt) }
+        await sendName(hubURL: joined.hubURL, key: key)
         status = .linked
         return true
+    }
+
+    // MARK: - Name
+
+    /// The name the watch gives itself on the hub: whose it is, as the iPhone's name there says,
+    /// and which watch, as "Dad’s Apple Watch Ultra 3"; the watch alone until the iPhone says whose.
+    static var deviceName: String {
+        let model = WatchModel.name
+        guard let owner = WatchSessionManager.shared.config?.hubWatchOwner?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !owner.isEmpty
+        else { return model }
+        return "\(owner)’s \(model)"
+    }
+
+    /// Names the watch on the hub when its name changed: a watch that joined as "Apple Watch", or
+    /// whose iPhone was renamed. A hub that cannot rename devices leaves the name as it is.
+    private func sendName(hubURL: String, key: String) async {
+        let name = Self.deviceName
+        guard defaults.string(forKey: Key.sentName) != name,
+              let response = try? await Self.call("PUT", "/v1/device/name", hubURL: hubURL, key: key,
+                                                  body: ["name": name])
+        else { return }
+        let code = response.1
+        if (200 ..< 300).contains(code) || code == 404 || code == 405 { defaults.set(name, forKey: Key.sentName) }
     }
 
     /// Whether the watch delivers critical alerts, so the hub's copy of an alarm the iPhone sounds
@@ -608,5 +634,49 @@ final class WatchHub: ObservableObject {
             return UUID().uuidString
         }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Fork: the watch's model as Apple sells it, from its hardware identifier ("Watch7,12" is an
+/// Apple Watch Ultra 3), for the name it gives itself on LF Hub. A model newer than this list is
+/// "Apple Watch".
+enum WatchModel {
+    static var name: String {
+        name(for: identifier)
+    }
+
+    /// The hardware identifier, as "Watch7,12"; in the simulator, the simulated watch's.
+    static var identifier: String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return simulated }
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }
+
+    static func name(for identifier: String) -> String {
+        let parts = identifier.replacingOccurrences(of: "Watch", with: "").split(separator: ",").compactMap { Int($0) }
+        guard identifier.hasPrefix("Watch"), parts.count == 2 else { return "Apple Watch" }
+        let models: [(major: Int, minors: ClosedRange<Int>, name: String)] = [
+            (4, 1 ... 4, "Series 4"),
+            (5, 1 ... 4, "Series 5"),
+            (5, 9 ... 12, "SE"),
+            (6, 1 ... 4, "Series 6"),
+            (6, 6 ... 9, "Series 7"),
+            (6, 10 ... 13, "SE"),
+            (6, 14 ... 17, "Series 8"),
+            (6, 18 ... 18, "Ultra"),
+            (7, 1 ... 4, "Series 9"),
+            (7, 5 ... 5, "Ultra 2"),
+            (7, 8 ... 11, "Series 10"),
+            (7, 12 ... 12, "Ultra 3"),
+            (7, 13 ... 16, "SE 3"),
+            (7, 17 ... 20, "Series 11"),
+        ]
+        guard let model = models.first(where: { $0.major == parts[0] && $0.minors.contains(parts[1]) }) else {
+            return "Apple Watch"
+        }
+        return "Apple Watch " + model.name
     }
 }
