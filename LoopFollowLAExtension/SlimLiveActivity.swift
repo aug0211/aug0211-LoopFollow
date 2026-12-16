@@ -1090,8 +1090,8 @@ private enum SlimFormat {
 
 // MARK: - Standard style
 
-/// The Standard card's measurements. It may be at most 160 pt tall: 8 top, 75 for
-/// the grid, 6, the graph, 6, 13 for the last line and 8 bottom leave 41 for the graph.
+/// The Standard card's measurements. It may be at most 160 pt tall: 8 top, 75 for the grid
+/// (the BG and the time under it take less), 6, the graph and 8 bottom leave 63 for the graph.
 enum StandardMetrics {
     static let topPadding: CGFloat = 8
     static let gridRowSpacing: CGFloat = 4
@@ -1110,11 +1110,16 @@ enum StandardMetrics {
     static let deltaRaise = (glucoseUIFont.capHeight - deltaUIFont.capHeight) / 2
     static let stripFont = Font.system(size: 12, weight: .semibold, design: .rounded)
 
-    /// 41 pt; 8 less while the override strip takes the last line, which is that much
-    /// taller, and 22 less while the CGM line shows.
+    /// The time since the reading under the BG: about four fifths of its size, and lighter.
+    static let timerUIFont = rounded(37, .regular)
+    /// Between the BG's baseline and the time's cap height.
+    static let timerGap: CGFloat = 9
+
+    /// 60 pt, a little to spare; 27 less while the override strip shows, and 22 less while
+    /// the CGM line shows.
     static func graphHeight(_ s: GlucoseSnapshot) -> CGFloat {
-        var height: CGFloat = 41
-        if SlimAdjustments(snapshot: s).isActive { height -= 8 }
+        var height: CGFloat = 60
+        if SlimAdjustments(snapshot: s).isActive { height -= 27 }
         if s.cgmSensorState != nil { height -= 22 }
         return max(height, 20)
     }
@@ -1144,25 +1149,31 @@ struct StandardTopRow: View {
 
     private func row(parentheses: Bool) -> some View {
         HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(LAFormat.glucose(snapshot))
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-                    .allowsTightening(true)
-                    .layoutPriority(3)
+            VStack(alignment: .leading, spacing: StandardMetrics.timerGap) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(LAFormat.glucose(snapshot))
+                        .font(.system(size: 46, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
+                        .layoutPriority(3)
 
-                Text(LAFormat.trendArrow(snapshot))
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    // Raised so its middle is level with the BG's.
-                    .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
+                    Text(LAFormat.trendArrow(snapshot))
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        // Raised so its middle is level with the BG's.
+                        .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + StandardMetrics.arrowRaise }
 
-                StandardDeltaText(snapshot: snapshot, parentheses: parentheses)
+                    StandardDeltaText(snapshot: snapshot, parentheses: parentheses)
+                }
+                .trimmedToCaps(StandardMetrics.glucoseUIFont)
+
+                // The time since the reading, under the BG.
+                StandardTimer(snapshot: snapshot)
             }
             // Ahead of the spacers, which keep only their least while the delta needs room.
             .layoutPriority(1)
@@ -1247,70 +1258,45 @@ struct StandardDeltaText: View {
     }
 }
 
-/// The Standard card's last line: the time since the reading. While an override or
-/// temp target is on, Slim's strip instead, with them on the left and the time on the
-/// right, purple while an override is on.
+/// The Standard card's last line, while an override or temp target is on: Slim's strip, purple
+/// while an override is on. The time since the reading is under the BG (StandardTimer).
 struct StandardFooter: View {
     let snapshot: GlucoseSnapshot
 
+    static func isShown(_ s: GlucoseSnapshot) -> Bool {
+        SlimAdjustments(snapshot: s).isActive
+    }
+
     var body: some View {
-        let label = LAAppGroupSettings.showDisplayName() ? "\(LAAppGroupSettings.displayName()) ·" : "Last reading"
         let adjustments = SlimAdjustments(snapshot: snapshot)
-        if adjustments.isActive {
-            HStack(spacing: 8) {
-                SlimAdjustmentsView(snapshot: snapshot)
-                Spacer(minLength: 0)
-                StandardReadingAge(snapshot: snapshot, label: label, alignment: .trailing)
-                    .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
-                    .fixedSize()
-            }
-            .font(StandardMetrics.stripFont)
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .padding(.horizontal, SlimMetrics.stripHorizontalPadding)
-            .padding(.vertical, SlimMetrics.stripVerticalPadding)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
-                    .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
-            )
-        } else {
-            StandardReadingAge(snapshot: snapshot, label: label)
+        HStack(spacing: 8) {
+            SlimAdjustmentsView(snapshot: snapshot)
+            Spacer(minLength: 0)
         }
+        .font(StandardMetrics.stripFont)
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .padding(.horizontal, SlimMetrics.stripHorizontalPadding)
+        .padding(.vertical, SlimMetrics.stripVerticalPadding)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
+                .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
+        )
     }
 }
 
-/// The time since the reading, ticking as Slim's "Time since reading" slot does.
-/// "Last reading 2:05 ago", or "Last reading 5m ago" on the dimmed Always-On screen.
-struct StandardReadingAge: View {
+/// The time since the reading under the Standard card's BG, ticking as Slim's large time does,
+/// in minutes on the dimmed Always-On screen.
+private struct StandardTimer: View {
     let snapshot: GlucoseSnapshot
-    /// Words before the time, such as "Last reading" or the display name.
-    let label: String
-    /// nil fills the line, centered. Otherwise sized by "00:00" and aligned so, to sit
-    /// beside other text.
-    var alignment: Alignment?
-
-    @Environment(\.isLuminanceReduced) private var reduced
 
     var body: some View {
-        let text = (Text(label + " ") + age(template: false) + Text(" ago")).monospacedDigit()
-        if let alignment {
-            SizedByTemplate(text: text,
-                            template: (Text(label + " ") + age(template: true) + Text(" ago")).monospacedDigit(),
-                            alignment: alignment)
-        } else {
-            // A timer fills its whole line; this keeps the words centered on it.
-            text.multilineTextAlignment(.center)
-        }
-    }
-
-    private func age(template: Bool) -> Text {
-        if template {
-            let hours = Date().timeIntervalSince(snapshot.updatedAt) >= 50 * 60
-            return Text(SlimFormat.template(hours: hours, reduced: reduced))
-        }
-        return reduced ? SlimFormat.minutes(.dateRange(startingAt: snapshot.updatedAt))
-            : Text(snapshot.updatedAt, style: .timer)
+        SlimSlots([.timeSinceReading], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
+            .font(Font(StandardMetrics.timerUIFont as CTFont))
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
+            .trimmedToCaps(StandardMetrics.timerUIFont)
     }
 }
 

@@ -220,12 +220,10 @@ private struct LockScreenLiveActivityView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            // Fork: time since the reading, ticking as in Slim, in the override strip when one is on.
-            StandardFooter(snapshot: s)
-                .font(.system(size: 11, weight: .regular, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(maxWidth: .infinity, alignment: .center)
+            // Fork: the override and temp target strip, while one is on. The time since the reading is under the BG.
+            if StandardFooter.isShown(s) {
+                StandardFooter(snapshot: s)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
