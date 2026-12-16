@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Fork: Settings → Pager. How long a Pager button is held on the watch, and the watch's buttons:
 /// whom each pages, what it says and its color. They stay on this phone and its watch; anyone can
@@ -12,6 +13,8 @@ struct PagerSettingsView: View {
     @State private var people: [PagerPerson] = []
     @State private var loaded = false
     @State private var problem: String?
+    @State private var critical: UNNotificationSetting?
+    @State private var askedCritical = false
 
     var body: some View {
         Form {
@@ -20,6 +23,13 @@ struct PagerSettingsView: View {
                     Text("Pager pages through LF Hub. Connect under Settings → LF Hub.")
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section(
+                header: Text("Ring Through Silent Mode"),
+                footer: Text("Pages to this phone, and to its watch, which follows the phone's notification settings, come as critical alerts: they sound through silent mode, Do Not Disturb and Focus.")
+            ) {
+                criticalRow
             }
 
             Section(
@@ -68,7 +78,14 @@ struct PagerSettingsView: View {
         }
         .navigationTitle("Pager")
         .toolbar { EditButton() }
-        .task { await loadPeople() }
+        .task {
+            await readCritical()
+            await loadPeople()
+        }
+        // Back from iPhone Settings, where critical alerts may have been turned on.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await readCritical() }
+        }
         .onChange(of: stored.value) { _, _ in
             PhoneSessionManager.shared.sendConfig()
         }
@@ -90,6 +107,47 @@ struct PagerSettingsView: View {
             Label("Add Button", systemImage: "plus.circle.fill")
         }
         .disabled(others.isEmpty && !everyoneFree)
+    }
+
+    @ViewBuilder
+    private var criticalRow: some View {
+        switch critical {
+        case .enabled:
+            Label("Critical alerts are on", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .notSupported:
+            Text("This build of LoopFollow can't send critical alerts.")
+                .foregroundStyle(.secondary)
+        default:
+            if askedCritical {
+                Text("Critical alerts are off for LoopFollow. Turn on Critical Alerts in iPhone Settings → Notifications → LoopFollow.")
+                    .foregroundStyle(.secondary)
+                Button("Open iPhone Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            } else {
+                Button("Allow Critical Alerts") {
+                    Task { await askCritical() }
+                }
+            }
+        }
+    }
+
+    /// iOS shows its critical alert prompt the first time an app asks, and adds the Critical
+    /// Alerts switch to Settings → Notifications from then on.
+    private func askCritical() async {
+        _ = try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound, .badge, .criticalAlert])
+        askedCritical = true
+        await readCritical()
+    }
+
+    private func readCritical() async {
+        let setting = await UNUserNotificationCenter.current().notificationSettings().criticalAlertSetting
+        critical = setting
+        HubCriticalAlerts.note(allowed: setting == .enabled) // LF Hub sends pages to this phone as critical alerts.
     }
 
     /// Why Add Button offers nothing, once the people are loaded.
