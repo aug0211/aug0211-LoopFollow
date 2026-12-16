@@ -253,8 +253,8 @@ struct PagerView: View {
         }
     }
 
-    /// Under the button: why a page did not go out, or a voice message not yet played, for five
-    /// minutes after its page.
+    /// Under the button: why a page did not go out, or, on the sender's button, a voice message not
+    /// yet played, for five minutes after its page.
     @ViewBuilder
     private var footer: some View {
         if case let .failed(why) = phase {
@@ -265,7 +265,9 @@ struct PagerView: View {
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, 12)
                 .allowsHitTesting(false)
-        } else if let page = pager.lastVoice, recordStart == nil {
+        } else if let page = pager.lastVoice, recordStart == nil, let current,
+                  voiceButton(for: page)?.target == current.target
+        {
             TimelineView(.periodic(from: .now, by: 5)) { _ in
                 if PagerVoiceFiles.playable(page) {
                     Button {
@@ -296,6 +298,12 @@ struct PagerView: View {
             }
             .padding(.trailing, 1)
         }
+    }
+
+    /// The button a voice message shows on: the one that pages its sender, else the one that pages
+    /// everyone.
+    private func voiceButton(for page: PagePayload) -> PagerButton? {
+        buttons.first { !$0.pagesEveryone && $0.pages(page.from) } ?? buttons.first { $0.pagesEveryone }
     }
 
     /// Moves to the button for the person whose voice message is playing, so holding it answers

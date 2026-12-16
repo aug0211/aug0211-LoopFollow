@@ -278,7 +278,6 @@ final class PagerVoiceRecorder {
         guard recorder == nil, let url = PagerVoiceFiles.saved(for: pageID),
               let clip = try? Data(contentsOf: url)
         else { return false }
-        PagerVoiceFiles.remove(pageID: pageID)
         stopPlaying()
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
@@ -286,6 +285,8 @@ final class PagerVoiceRecorder {
         guard let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue) else { return false }
         player.volume = 1
         guard player.play() else { return false }
+        // Heard: the file goes as the message starts playing.
+        PagerVoiceFiles.remove(pageID: pageID)
         self.player = player
         playingPage = pageID
         return true
