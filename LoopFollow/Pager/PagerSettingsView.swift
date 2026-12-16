@@ -10,6 +10,7 @@ import UIKit
 struct PagerSettingsView: View {
     @ObservedObject private var stored = Storage.shared.pagerSettings
     @State private var people: [PagerPerson] = []
+    @State private var loaded = false
     @State private var problem: String?
 
     var body: some View {
@@ -54,6 +55,11 @@ struct PagerSettingsView: View {
                 .onDelete { stored.value.buttons.remove(atOffsets: $0) }
 
                 addMenu
+                if let addHint {
+                    Text(addHint)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if let problem {
@@ -84,6 +90,20 @@ struct PagerSettingsView: View {
             Label("Add Button", systemImage: "plus.circle.fill")
         }
         .disabled(others.isEmpty && !everyoneFree)
+    }
+
+    /// Why Add Button offers nothing, once the people are loaded.
+    private var addHint: String? {
+        guard loaded else { return nil }
+        let taken = Set(stored.value.buttons.map(\.target))
+        let others = people.filter { !$0.me }
+        if others.isEmpty {
+            return "No one else is on LF Hub yet. Invite family under Settings → LF Hub, and each person you can page shows up here."
+        }
+        if others.allSatisfy({ taken.contains($0.target) }), taken.contains(PagerButton.everyone) {
+            return "Everyone on LF Hub has a button."
+        }
+        return nil
     }
 
     private func add(target: String, label: String) {
@@ -123,6 +143,7 @@ struct PagerSettingsView: View {
         guard HubClient.shared.isHubMode else { return }
         do {
             people = try PagerPerson.list(from: await HubClient.shared.pagerPeople())
+            loaded = true
             problem = nil
         } catch {
             problem = "Couldn't load the people on LF Hub: \(error.localizedDescription)"
