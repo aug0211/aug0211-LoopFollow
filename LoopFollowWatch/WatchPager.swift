@@ -47,6 +47,19 @@ final class WatchPager: ObservableObject {
         reply = PagerAppGroup.reply
     }
 
+    /// Tap, tap, then a long buzz, while the app is open. The watch has no long haptic, so a quick
+    /// run of strong taps makes the buzz; with the app closed, a page gets the system's own tap.
+    static func playPageHaptic() {
+        let device = WKInterfaceDevice.current()
+        let rhythm: [(TimeInterval, WKHapticType)] = [
+            (0, .click), (0.3, .click),
+            (0.75, .notification), (0.95, .notification), (1.15, .notification), (1.35, .notification),
+        ]
+        for (at, haptic) in rhythm {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) { device.play(haptic) }
+        }
+    }
+
     /// A page's alert was opened.
     func opened(_ page: PagePayload) {
         received(page)

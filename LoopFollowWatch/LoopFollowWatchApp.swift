@@ -126,7 +126,12 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
             let receivedAt = notification.date
             Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
         }
-        if let page = PagePayload(userInfo: userInfo) { Task { @MainActor in WatchPager.shared.received(page) } } // Fork: Pager
+        if let page = PagePayload(userInfo: userInfo) { // Fork: Pager, with its rhythm while the app is open
+            Task { @MainActor in
+                WatchPager.shared.received(page)
+                WatchPager.playPageHaptic()
+            }
+        }
         completionHandler([.banner, .sound])
     }
 
