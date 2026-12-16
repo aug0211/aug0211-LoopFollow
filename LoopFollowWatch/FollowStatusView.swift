@@ -242,6 +242,7 @@ private struct DeviceStatusTab: View {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHeader("LF Hub")
                 StatusRow("This watch", hub.status.label)
+                complicationRows
                 if let detail = hub.status.detail {
                     Text(detail)
                         .font(.system(size: 11))
@@ -254,6 +255,18 @@ private struct DeviceStatusTab: View {
                 }
             }
         }
+    }
+
+    /// Where the complication's reload pushes stand: whether watchOS gave it a push token, and
+    /// whether the watch sent it to the hub, which pushes it a reload on each new reading.
+    @ViewBuilder
+    private var complicationRows: some View {
+        let push = WatchWidgetPush.loadFromAppGroup()
+        StatusRow("Complication", push == nil ? "No push token yet" : push?.active == true ? "Push token" : "Not on a face")
+        if let saved = push?.savedAt {
+            StatusRow("Token from", "\(FollowStatusFormat.clock(saved)) (\(FollowStatusFormat.relative(saved)))")
+        }
+        StatusRow("Sent to hub", hub.complicationSentAt.map { FollowStatusFormat.clock($0) } ?? "Not yet")
     }
 
     private var updatedSection: some View {

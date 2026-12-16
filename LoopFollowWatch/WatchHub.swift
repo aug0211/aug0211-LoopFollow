@@ -203,6 +203,7 @@ final class WatchHub: ObservableObject {
         static let toldPhoneAt = "watchHubToldPhoneAt"
         static let pending = "watchHubPendingHandled"
         static let sentName = "watchHubSentName"
+        static let complicationSentAt = "watchHubComplicationSentAt"
     }
 
     /// The APN key the hub pushes to the watch with, as the iPhone said: LoopFollow's own, which
@@ -466,6 +467,9 @@ final class WatchHub: ObservableObject {
                     return false
                 }
                 taken[step.name] = digest
+                if step.name == "clientsettings", step.body[WatchWidgetPush.clientSettingKey] != nil {
+                    defaults.set(Date().timeIntervalSince1970, forKey: Key.complicationSentAt)
+                }
             }
         } catch {
             status = .failed(error.localizedDescription)
@@ -475,6 +479,13 @@ final class WatchHub: ObservableObject {
         await sendName(hubURL: joined.hubURL, key: key)
         status = .linked
         return true
+    }
+
+    /// When the watch last sent the hub its complication's push token; nil before it ever did. For the
+    /// status page, which shows where a complication that is not pushed stops.
+    var complicationSentAt: Date? {
+        let at = defaults.double(forKey: Key.complicationSentAt)
+        return at > 0 ? Date(timeIntervalSince1970: at) : nil
     }
 
     // MARK: - Name
