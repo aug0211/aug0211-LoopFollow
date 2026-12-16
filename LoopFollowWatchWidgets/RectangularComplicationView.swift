@@ -122,9 +122,9 @@ private struct SparklineView: View {
             // Keep sparkline clear of y-axis labels. Labels sit at
             // x = w - 16 in a 28pt trailing-aligned frame, so a
             // 3-digit label like "140" (~17pt wide at 10pt medium)
-            // extends left to ~w - 19. A 22pt inset gives ~3pt
-            // clearance without a visible dead zone.
-            let rightInset: CGFloat = 22
+            // extends left to ~w - 19. A 25pt inset gives the light
+            // on the newest reading room clear of the labels.
+            let rightInset: CGFloat = 25
             let sparkW = w - rightInset
             let sorted = history.sorted { $0.timestamp < $1.timestamp }
             // End the x-axis at the most recent reading (not displayDate)
@@ -169,8 +169,10 @@ private struct SparklineView: View {
                         // Per-segment fill + stroke — each colored by midpoint BG value
                         ForEach(0 ..< (screenPoints.count - 1), id: \.self) { i in
                             let t = Double(i) / Double(max(screenPoints.count - 2, 1))
-                            let lineWidth = 0.3 + t * 1.7
+                            let lineWidth = 0.5 + t * 2.0
                             let opacity = min(t * 1.4, 1.0)
+                            // A soft glow around the newer part of the line, as on the Live Activity.
+                            let glow = min(max((t - 0.2) / 0.5, 0), 1)
                             let midBG = Double(sorted[i].value + sorted[i + 1].value) / 2.0
                             let segColor = colorSettings.pointColor(midBG)
 
@@ -184,12 +186,29 @@ private struct SparklineView: View {
                                     )
                                 )
 
+                            if glow > 0 {
+                                buildSingleSegment(points: screenPoints, index: i)
+                                    .stroke(
+                                        segColor.opacity(0.22 * glow),
+                                        style: StrokeStyle(lineWidth: lineWidth * 3, lineCap: .round, lineJoin: .round)
+                                    )
+                            }
+
                             // Stroke with progressive width + opacity
                             buildSingleSegment(points: screenPoints, index: i)
                                 .stroke(
                                     segColor.opacity(opacity),
                                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round)
                                 )
+                        }
+
+                        // A light on the newest reading: a soft glow, a halo, the dot and a bright center.
+                        if let tip = screenPoints.last, let newest = sorted.last {
+                            let tipColor = colorSettings.pointColor(Double(newest.value))
+                            Circle().fill(tipColor.opacity(0.14)).frame(width: 15, height: 15).position(tip)
+                            Circle().fill(tipColor.opacity(0.32)).frame(width: 9, height: 9).position(tip)
+                            Circle().fill(tipColor).frame(width: 5, height: 5).position(tip)
+                            Circle().fill(Color.white).frame(width: 2.2, height: 2.2).position(tip)
                         }
                     }
                     .widgetAccentable()
