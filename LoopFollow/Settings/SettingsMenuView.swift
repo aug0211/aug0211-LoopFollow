@@ -73,6 +73,7 @@ enum SettingsRoute: Hashable, Identifiable {
     case calendar, contact
     case advanced
     case aggregatedStats
+    case pager // Fork: Pager
 
     var id: Self { self }
 
@@ -93,6 +94,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .tabSettings: return "Tabs"
         case .backgroundRefresh: return "Background Refresh"
         case .hub: return "LF Hub"
+        case .pager: return "Pager" // Fork
         case .importExport: return "Import/Export"
         case .apn: return "APN"
         #if !targetEnvironment(macCatalyst)
@@ -119,6 +121,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .tabSettings: return "rectangle.3.group"
         case .backgroundRefresh: return "arrow.clockwise"
         case .hub: return "server.rack"
+        case .pager: return "dot.radiowaves.right" // Fork
         case .importExport: return "square.and.arrow.down"
         case .apn: return "bell.and.waves.left.and.right"
         #if !targetEnvironment(macCatalyst)
@@ -142,6 +145,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .infoDisplay: return ["info"]
         case .apn: return ["push", "notification"]
         case .hub: return ["server", "hub", "alarm"]
+        case .pager: return ["page", "walkie talkie", "watch"] // Fork
         #if !targetEnvironment(macCatalyst)
             case .liveActivity: return ["dynamic island", "lock screen"]
         #endif
@@ -283,6 +287,7 @@ enum SettingsRoute: Hashable, Identifiable {
                 SettingsLeaf("BG Update Delay", ["delay"]),
                 SettingsLeaf("Debug Log Level", ["logging"]),
             ]
+        case .pager: return [SettingsLeaf("Hold for", ["hold"]), SettingsLeaf("Buttons", ["color"])] // Fork
         case .tabSettings, .settings, .aggregatedStats: return []
         }
     }
@@ -308,6 +313,7 @@ enum SettingsRoute: Hashable, Identifiable {
         var data: [SettingsRoute] = [.nightscout, .dexcom]
         if HubClient.isSupported {
             data.append(.hub)
+            app.append(.pager) // Fork: Pager
         }
 
         return [
@@ -330,6 +336,7 @@ enum SettingsRoute: Hashable, Identifiable {
         case .backgroundRefresh: BackgroundRefreshSettingsView(viewModel: .init())
         case .bolusCalculator: BolusCalculatorSettingsView()
         case .hub: HubSettingsView()
+        case .pager: PagerSettingsView() // Fork: Pager
         case .general: GeneralSettingsView()
         case .graph: GraphSettingsView()
         case .tabSettings: TabCustomizationModal()

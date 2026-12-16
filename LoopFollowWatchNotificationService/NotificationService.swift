@@ -37,6 +37,15 @@ final class NotificationService: UNNotificationServiceExtension {
             self.content = content
         }
 
+        // Pager: a page, named as this watch's Pager names the sender, and kept so Pager opens on
+        // the button that pages them back.
+        if let page = PagePayload(userInfo: request.content.userInfo) {
+            PagerAppGroup.received(page)
+            content.title = PagerAppGroup.title(for: page)
+            deliver(content)
+            return
+        }
+
         // An LF Hub alarm: the hub is told it arrived, so it stops sending it again. A watch that
         // has left the hub keeps it in the list quietly, as the iPhone does.
         if request.content.userInfo["lfhubAlarmId"] != nil {

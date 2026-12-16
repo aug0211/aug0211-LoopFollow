@@ -8,7 +8,7 @@ enum DeepLinkDestination: Hashable {
 }
 
 class NavigationRouter: ObservableObject {
-    /// 0 = ContentView (BG display), 1 = RemoteControlView, 2 = StatsView
+    /// -1 = Pager (WatchPager.tab), 0 = ContentView (BG display), 1 = RemoteControlView, 2 = StatsView
     @Published var activeTab: Int = 0
 
     /// The currently presented (or about-to-be-presented) destination inside RemoteControlView's NavigationStack.

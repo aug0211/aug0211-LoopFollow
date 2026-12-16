@@ -786,6 +786,11 @@ final class HubClient {
         try Self.decoder.decode(DeviceList.self, from: await send("GET", "/v1/devices")).devices
     }
 
+    /// Fork: the people Pager can page (PagerSettingsView).
+    func pagerPeople() async throws -> Data {
+        try await send("GET", "/v1/pager/people")
+    }
+
     /// Removes another device of the patient from the hub; its key stops working. Admins only.
     func deleteDevice(_ id: UUID) async throws {
         _ = try await send("DELETE", "/v1/devices/\(id.uuidString.lowercased())")

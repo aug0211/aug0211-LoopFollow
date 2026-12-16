@@ -11,7 +11,8 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.startSession()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories(Set([WatchMealReminderAlerts.category] + WatchHubAlarms.categories))
+        center.setNotificationCategories(Set([WatchMealReminderAlerts.category, WatchPagerAlerts.category] // Fork: Pager
+            + WatchHubAlarms.categories))
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
 
         // Trio replies to the commands this watch sends at its own push address too, so the
@@ -27,6 +28,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchMealReminderAlarm.shared.appBecameActive()
         WatchSessionManager.shared.sendWidgetPushIfNeeded()
         Task { @MainActor in WatchHub.shared.sync() }
+        Task { @MainActor in WatchPager.shared.refresh() } // Fork: Pager, for pages that came in while closed
     }
 
     /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.
@@ -124,6 +126,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
             let receivedAt = notification.date
             Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
         }
+        if let page = PagePayload(userInfo: userInfo) { Task { @MainActor in WatchPager.shared.received(page) } } // Fork: Pager
         completionHandler([.banner, .sound])
     }
 
@@ -136,6 +139,10 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchProfileCommandSender.shared.receiveTrioReply(response.notification.request.content.userInfo)
         if let commandID = response.notification.request.content.userInfo[WatchMealReminderAlerts.commandIDKey] as? String {
             WatchMealReminderAlerts.removeAlerts(forCommandID: commandID)
+        }
+        // Fork: Pager. Opening a page's alert shows Pager, on the button that pages the sender back.
+        if let page = WatchPagerAlerts.opened(response) {
+            Task { @MainActor in WatchPager.shared.opened(page) }
         }
         // Snooze or Acknowledge on an LF Hub alarm: the hub and the iPhone are told before the app is suspended.
         if let answer = WatchHubAlarms.answer(response) {
@@ -156,11 +163,17 @@ struct LoopFollowWatchApp: App {
     @StateObject private var sessionManager = WatchSessionManager.shared
     @StateObject private var bgFetcher = BGFetcher.shared
     @StateObject private var router = NavigationRouter()
+    @StateObject private var pager = WatchPager.shared // Fork: Pager
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             TabView(selection: $router.activeTab) {
+                // Fork: Pager, left of the main graph, while the iPhone uses LF Hub.
+                if sessionManager.config?.hubURL?.isEmpty == false {
+                    PagerView().tag(WatchPager.tab)
+                }
+
                 ContentView(sessionManager: sessionManager, bgFetcher: bgFetcher)
                     .edgesIgnoringSafeArea(.vertical)
                     .tag(0)
@@ -179,6 +192,11 @@ struct LoopFollowWatchApp: App {
             .tabViewStyle(.page)
             .onOpenURL { url in
                 router.handle(url)
+            }
+            .onReceive(pager.$openPending) { pending in // Fork: Pager, from a page's alert
+                guard pending else { return }
+                pager.openPending = false
+                router.activeTab = WatchPager.tab
             }
             .onChange(of: sessionManager.config) { newConfig in
                 if let config = newConfig, config.hasAnySource {

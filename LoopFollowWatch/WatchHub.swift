@@ -528,6 +528,36 @@ final class WatchHub: ObservableObject {
         pending = left + pending.filter { !reports.contains($0) }
     }
 
+    // MARK: - Pager
+
+    /// Fork: how a page went.
+    enum PageResult: Equatable {
+        /// LF Hub reached this many of the people it went to.
+        case sent(reached: Int, people: Int)
+        case failed(String)
+    }
+
+    /// Fork: Pager. Pages a person, by their hub id, or everyone (`PagerButton.everyone`).
+    func page(to target: String) async -> PageResult {
+        guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
+        do {
+            let (data, code) = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key,
+                                                   body: ["to": target])
+            if code == 401 {
+                removed(joined)
+                return .failed("Not on LF Hub")
+            }
+            guard code == 200 else { return .failed(Self.problem(code, data)) }
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let reached = (body?["reached"] as? NSNumber)?.intValue ?? 0
+            let people = (body?["people"] as? NSNumber)?.intValue ?? 0
+            guard reached > 0 else { return .failed(people == 0 ? "No one to page" : "No one reached") }
+            return .sent(reached: reached, people: people)
+        } catch {
+            return .failed("No connection to LF Hub")
+        }
+    }
+
     // MARK: - Calls
 
     /// The response body and status code of a call to the hub; `key` nil sends no key.

@@ -138,6 +138,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         config["hubWatchPush"] = WatchWidgetPush.hubPushes
         // The watch joins LF Hub as its own device.
         WatchHubLink.addConfig(to: &config)
+        // Pager's hold time and buttons.
+        config["pager"] = Storage.shared.pagerSettings.value.data
         return config
     }
 

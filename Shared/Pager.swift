@@ -1,0 +1,160 @@
+// LoopFollow
+// Pager.swift
+
+import Foundation
+
+// Fork: Pager. A family member pages one person, or everyone, from the watch's Pager page, through
+// LF Hub (POST /v1/pager/page). Each phone sets its own buttons and hold time; its watch gets them
+// with the rest of its settings. Compiled into the iPhone app, the watch app and their extensions.
+
+/// One button on the watch's Pager page: whom it pages, what it says and its color.
+struct PagerButton: Codable, Equatable, Hashable, Identifiable {
+    /// `PagerButton.everyone`, or the hub id of the person it pages, uppercased.
+    var target: String
+    var label: String
+    /// "#RRGGBB".
+    var color: String
+
+    var id: String { target }
+    var pagesEveryone: Bool { target == Self.everyone }
+
+    static let everyone = "all"
+
+    /// Whether a page from the person `personID` is answered by this button: it pages them.
+    func pages(_ personID: String) -> Bool {
+        pagesEveryone || target == PagerID.normalized(personID)
+    }
+}
+
+/// Pager on one phone and its watch: how long a button is held to page, and the buttons, the
+/// first being where Pager starts.
+struct PagerSettings: Codable, Equatable {
+    var holdSeconds: Int = 3
+    var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "All", color: PagerColors.purple)]
+
+    static let holdRange = 1 ... 10
+
+    var hold: Int { min(max(holdSeconds, Self.holdRange.lowerBound), Self.holdRange.upperBound) }
+
+    /// The label this phone gives the person, for "Dad paged you"; nil without a button for them.
+    func label(for personID: String) -> String? {
+        let id = PagerID.normalized(personID)
+        return buttons.first { $0.target == id }?.label
+    }
+
+    /// For the watch's settings, which travel as a property list.
+    var data: Data? { try? JSONEncoder().encode(self) }
+
+    init() {}
+
+    init?(data: Data?) {
+        guard let data, let settings = try? JSONDecoder().decode(PagerSettings.self, from: data) else { return nil }
+        self = settings
+    }
+}
+
+enum PagerColors {
+    static let yellow = "#FFD60A"
+    static let purple = "#BF5AF2"
+    static let blue = "#0A84FF"
+    static let pink = "#FF4F9A"
+    static let green = "#30D158"
+    static let orange = "#FF9F0A"
+    static let teal = "#40C8E0"
+
+    /// The colors new buttons for people take, in turn.
+    static let people = [yellow, blue, pink, green, orange, teal]
+
+    /// The red, green and blue of "#RRGGBB", from 0 to 1; nil for anything else.
+    static func components(_ hex: String) -> (red: Double, green: Double, blue: Double)? {
+        let digits = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        return (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
+    }
+
+    /// "#RRGGBB" for color components from 0 to 1.
+    static func hex(red: Double, green: Double, blue: Double) -> String {
+        func byte(_ value: Double) -> String {
+            let text = String(Int((min(max(value, 0), 1) * 255).rounded()), radix: 16, uppercase: true)
+            return text.count < 2 ? "0" + text : text
+        }
+        return "#" + byte(red) + byte(green) + byte(blue)
+    }
+
+    /// Dark text reads better than white on this color.
+    static func isLight(_ hex: String) -> Bool {
+        guard let c = components(hex) else { return false }
+        return 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue > 0.62
+    }
+}
+
+enum PagerID {
+    /// A hub id as Pager keeps it: uppercased, as the hub sends it in pages.
+    static func normalized(_ id: String) -> String {
+        UUID(uuidString: id)?.uuidString ?? id.uppercased()
+    }
+}
+
+/// A page as it arrives in a push from LF Hub (`lfPage`).
+struct PagePayload: Codable, Equatable {
+    let id: String
+    /// The person who paged: the hub id of their phone.
+    let from: String
+    /// Their phone's name on the hub.
+    let fromName: String
+    /// The page went to everyone.
+    let all: Bool
+    let at: Date
+
+    init?(userInfo: [AnyHashable: Any]) {
+        guard let page = userInfo["lfPage"] as? [String: Any], let id = page["id"] as? String,
+              let from = page["from"] as? String
+        else { return nil }
+        self.id = id
+        self.from = PagerID.normalized(from)
+        fromName = page["fromName"] as? String ?? "Someone"
+        all = page["all"] as? Bool ?? false
+        at = (page["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
+    }
+
+    static let category = "lfhub-page"
+}
+
+/// What the watch app shares with its notification extension about Pager: its settings, for the
+/// names in a page's alert, and the page waiting to be answered, for the button Pager opens on.
+enum PagerAppGroup {
+    private static let settingsKey = "pagerSettings"
+    private static let replyKey = "pagerReply"
+
+    private static var defaults: UserDefaults? {
+        UserDefaults(suiteName: AppGroupID.current())
+    }
+
+    static var settings: PagerSettings {
+        get { PagerSettings(data: defaults?.data(forKey: settingsKey)) ?? PagerSettings() }
+        set { defaults?.set(newValue.data, forKey: settingsKey) }
+    }
+
+    /// The last page that came in, until it is paged back.
+    static var reply: PagePayload? {
+        get { defaults?.data(forKey: replyKey).flatMap { try? JSONDecoder().decode(PagePayload.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults?.set(data, forKey: replyKey)
+            } else {
+                defaults?.removeObject(forKey: replyKey)
+            }
+        }
+    }
+
+    /// Keeps `page` as the one to page back, unless a later one is kept already.
+    static func received(_ page: PagePayload) {
+        if let current = reply, current.at > page.at { return }
+        reply = page
+    }
+
+    /// The alert's title, with the name this watch gives the sender.
+    static func title(for page: PagePayload) -> String {
+        "\(settings.label(for: page.from) ?? page.fromName) paged you"
+    }
+}

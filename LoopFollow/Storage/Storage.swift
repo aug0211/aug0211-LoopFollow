@@ -46,6 +46,8 @@ class Storage {
     var mealWithFatProtein = StorageValue<Bool>(key: "mealWithFatProtein", defaultValue: false)
     /// Offers "Remind me to eat" on the Meal screen and on the watch (Trio only).
     var mealReminderEnabled = StorageValue<Bool>(key: "mealReminderEnabled", defaultValue: false)
+    /// Fork: Pager's hold time and buttons, for this phone's watch.
+    var pagerSettings = StorageValue<PagerSettings>(key: "pagerSettings", defaultValue: PagerSettings())
     /// The reminder's quick times in minutes, at most `MealReminder.maxPresets`.
     var mealReminderPresets = StorageValue<[Int]>(key: "mealReminderPresets", defaultValue: MealReminder.defaultPresets)
     /// Lets the Apple Watch app send remote commands through this phone.

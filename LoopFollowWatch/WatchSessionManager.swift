@@ -98,6 +98,10 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
         // Ignore if it doesn't look like a config (needs at least one data source key)
         guard dict["nsURL"] != nil || dict["dexUsername"] != nil else { return }
 
+        // Pager's hold time and buttons, set on the iPhone.
+        let pagerSettings = PagerSettings(data: dict["pager"] as? Data)
+        Task { @MainActor in WatchPager.shared.receive(settings: pagerSettings) }
+
         DispatchQueue.main.async {
             var newConfig = WatchConfig(from: dict)
             // Keep profiles the watch loaded from Nightscout itself when they are from a newer upload.
