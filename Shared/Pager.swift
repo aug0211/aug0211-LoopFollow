@@ -96,7 +96,7 @@ enum PagerID {
     }
 }
 
-/// The Pager beep: a two-way radio's roger beep, in the LoopFollow app and in its watch app.
+/// The Pager beep: four quick 2.5 kHz beeps, a walkie-talkie's call, in the LoopFollow app and in its watch app.
 enum PagerSound {
     static let name = "Pager_Beep.wav"
 }
