@@ -22,8 +22,13 @@ final class WatchPager: ObservableObject {
     @Published private(set) var lastPages: [String: Date]
     /// A page's alert was opened: the app shows Pager, on the button that pages the sender back.
     @Published var openPending = false
-    /// The last page with a voice message, to play it again.
+    /// The last page with a voice message, until it plays.
     @Published private(set) var lastVoice: PagePayload?
+    /// The person whose button Pager shows next: the sender of a voice message as it plays, so
+    /// holding the button answers them. Pager clears it once it has moved there.
+    @Published var focus: String?
+    /// Voice messages being fetched from the hub, by page, so each is fetched once.
+    private var fetching: Set<String> = []
 
     private static let lastPagesKey = "pagerLastPages"
 
@@ -51,14 +56,25 @@ final class WatchPager: ObservableObject {
         removeVoiceAlerts {
             PagerAppGroup.wasPlayed($0.pageID) || Date().timeIntervalSince($0.at) >= PagerVoiceFiles.lifetime
         }
+        // Opening the app with a voice message waiting: Pager shows on its sender and plays it.
+        if WKApplication.shared().applicationState == .active, let voice = lastVoice, PagerVoiceFiles.playable(voice) {
+            showAndPlay(voice)
+        }
     }
 
     func received(_ page: PagePayload) {
         PagerAppGroup.received(page)
         reply = PagerAppGroup.reply
         lastVoice = PagerAppGroup.lastVoice
-        // A voice message that comes in while Pager is on screen plays at once.
-        if page.voice != nil, WKApplication.shared().applicationState == .active { playVoice(page) }
+        // A voice message that comes in while the app is open plays at once, on Pager.
+        if page.voice != nil, WKApplication.shared().applicationState == .active { showAndPlay(page) }
+    }
+
+    /// Pager shows, on the sender's button, and plays their voice message.
+    private func showAndPlay(_ page: PagePayload) {
+        focus = page.from
+        openPending = true
+        playVoice(page)
     }
 
     /// Plays the page's voice message, once, within five minutes of the page, fetching it first if
@@ -73,8 +89,10 @@ final class WatchPager: ObservableObject {
             expireVoice(page)
             return
         }
-        guard let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL else { return }
+        guard let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL, !fetching.contains(page.id) else { return }
+        fetching.insert(page.id)
         Task {
+            defer { fetching.remove(page.id) }
             guard await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL) != nil,
                   PagerVoiceFiles.playable(page), PagerVoiceRecorder.shared.play(pageID: page.id)
             else { return }
@@ -114,9 +132,10 @@ final class WatchPager: ObservableObject {
         }
     }
 
-    /// A page's alert was opened: Pager shows, and plays its voice message.
+    /// A page's alert was opened: Pager shows, on the sender's button, and plays its voice message.
     func opened(_ page: PagePayload) {
         received(page)
+        focus = page.from
         openPending = true
         playVoice(page)
     }

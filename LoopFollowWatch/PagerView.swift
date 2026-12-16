@@ -89,6 +89,7 @@ struct PagerView: View {
             pager.refresh()
             phase = .ready
             selection = buttons.indices.contains(pager.startIndex) ? buttons[pager.startIndex].target : nil
+            showFocus()
             // Asks for the microphone the first time Pager shows, rather than in the middle of a hold.
             Task { _ = await PagerVoiceRecorder.shared.microphoneAllowed() }
         }
@@ -99,6 +100,9 @@ struct PagerView: View {
             guard holdStart == nil, recordStart == nil, phase != .sending,
                   buttons.indices.contains(pager.startIndex) else { return }
             withAnimation { selection = buttons[pager.startIndex].target }
+        }
+        .onChange(of: pager.focus) { _, _ in
+            showFocus()
         }
         .onChange(of: buttons) { _, _ in
             if !buttons.contains(where: { $0.target == selection }) { selection = buttons.first?.target }
@@ -292,6 +296,17 @@ struct PagerView: View {
             }
             .padding(.trailing, 1)
         }
+    }
+
+    /// Moves to the button for the person whose voice message is playing, so holding it answers
+    /// them, unless a hold or a page is under way.
+    private func showFocus() {
+        guard let person = pager.focus else { return }
+        pager.focus = nil
+        guard holdStart == nil, recordStart == nil, phase != .sending,
+              let button = buttons.first(where: { !$0.pagesEveryone && $0.pages(person) })
+        else { return }
+        withAnimation { selection = button.target }
     }
 
     /// The button's name, without spaces typed around it.

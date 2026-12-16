@@ -200,8 +200,6 @@ enum PagerSound {
             for (id, offset) in zip(ids(for: page.id), offsets) {
                 guard let followUp = content.mutableCopy() as? UNMutableNotificationContent else { continue }
                 if followUp.sound == nil { followUp.sound = .default }
-                // The page's alert keeps its voice message; scheduling a copy would take its file.
-                followUp.attachments = []
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: offset, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: id, content: followUp, trigger: trigger))
             }
@@ -345,7 +343,7 @@ enum PagerAppGroup {
 // page when it is let go. A voice message is for now: LF Hub keeps the clip five minutes, and the
 // watch plays it once, within five minutes of the page. The page's push names the clip, with a
 // token that fetches it. The watch's notification extension fetches it as the page comes in, keeps
-// it in the App Group for the app to play, and attaches it to the alert.
+// it in the App Group, and the app plays it as soon as it opens, on Pager, on the sender's button.
 
 /// The voice message a page carries (`lfPage.voice`).
 struct PageVoice: Codable, Equatable {
@@ -419,14 +417,6 @@ enum PagerVoiceFiles {
     /// Drops the page's voice message.
     static func remove(pageID: String) {
         if let url = url(for: pageID) { try? FileManager.default.removeItem(at: url) }
-    }
-
-    /// The clip as an alert's attachment. An attachment takes its file away, so it gets a copy.
-    static func attachment(for file: URL) -> UNNotificationAttachment? {
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
-        guard (try? FileManager.default.copyItem(at: file, to: copy)) != nil else { return nil }
-        return try? UNNotificationAttachment(identifier: "voice", url: copy,
-                                             options: [UNNotificationAttachmentOptionsTypeHintKey: "com.apple.m4a-audio"])
     }
 
     /// Drops the voice messages older than five minutes.
