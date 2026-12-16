@@ -55,7 +55,10 @@ struct PagerSettings: Codable, Equatable {
 }
 
 enum PagerColors {
-    static let yellow = "#FFD60A"
+    /// Walkie-Talkie's yellow.
+    static let yellow = "#FAE74D"
+    /// The yellow before Pager took Walkie-Talkie's; buttons saved with it show the new one.
+    private static let earlierYellow = "FFD60A"
     static let purple = "#BF5AF2"
     static let blue = "#0A84FF"
     static let pink = "#FF4F9A"
@@ -81,7 +84,8 @@ enum PagerColors {
 
     /// The red, green and blue of "#RRGGBB", from 0 to 1; nil for anything else.
     static func components(_ hex: String) -> (red: Double, green: Double, blue: Double)? {
-        let digits = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        var digits = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "").uppercased()
+        if digits == earlierYellow { digits = String(yellow.dropFirst()) }
         guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
         return (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
     }
@@ -93,6 +97,61 @@ enum PagerColors {
             return text.count < 2 ? "0" + text : text
         }
         return "#" + byte(red) + byte(green) + byte(blue)
+    }
+
+    /// The same "#RRGGBB" for colors that show the same, to tell which one a button has.
+    static func canonical(_ hex: String) -> String {
+        components(hex).map { Self.hex(red: $0.red, green: $0.green, blue: $0.blue) } ?? hex.uppercased()
+    }
+
+    /// A button's color as Walkie-Talkie shades its yellow: a little lighter and greener at the
+    /// bottom left of the button, a little deeper at its top right, and lighter still for the name
+    /// over it. The shifts are measured from Walkie-Talkie on an Apple Watch Ultra. Each "#RRGGBB".
+    static func shades(_ hex: String) -> (light: String, deep: String, name: String) {
+        guard let c = components(hex) else { return (hex, hex, hex) }
+        let (hue, saturation, brightness) = hsb(c.red, c.green, c.blue)
+        func shade(degrees: Double, saturationBy: Double, brightnessBy: Double) -> String {
+            var h = hue + degrees / 360
+            if h < 0 { h += 1 }
+            if h >= 1 { h -= 1 }
+            let rgb = Self.rgb(h, min(saturation * saturationBy, 1), min(brightness * brightnessBy, 1))
+            return Self.hex(red: rgb.0, green: rgb.1, blue: rgb.2)
+        }
+        return (shade(degrees: 6.2, saturationBy: 0.92, brightnessBy: 0.993),
+                shade(degrees: -4.9, saturationBy: 1.078, brightnessBy: 1.008),
+                shade(degrees: 8.5, saturationBy: 0.906, brightnessBy: 1.008))
+    }
+
+    /// Hue, saturation and brightness, from 0 to 1, of red, green and blue from 0 to 1.
+    private static func hsb(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
+        let top = max(r, g, b), spread = top - min(r, g, b)
+        var hue = 0.0
+        if spread > 0 {
+            if top == r {
+                hue = (g - b) / spread
+            } else if top == g {
+                hue = 2 + (b - r) / spread
+            } else {
+                hue = 4 + (r - g) / spread
+            }
+            hue /= 6
+            if hue < 0 { hue += 1 }
+        }
+        return (hue, top == 0 ? 0 : spread / top, top)
+    }
+
+    /// Red, green and blue, from 0 to 1, of a hue, saturation and brightness from 0 to 1.
+    private static func rgb(_ h: Double, _ s: Double, _ v: Double) -> (Double, Double, Double) {
+        let sector = (h * 6).rounded(.down), f = h * 6 - sector
+        let p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s)
+        switch Int(sector) % 6 {
+        case 0: return (v, t, p)
+        case 1: return (q, v, p)
+        case 2: return (p, v, t)
+        case 3: return (p, q, v)
+        case 4: return (t, p, v)
+        default: return (v, p, q)
+        }
     }
 
     /// Dark text reads better than white on this color.

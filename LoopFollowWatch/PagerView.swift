@@ -4,11 +4,11 @@
 import SwiftUI
 import WatchKit
 
-/// Fork: the Pager page, left of the main graph. The buttons set on the iPhone under Settings →
-/// Pager sit in a vertical carousel: dragging or turning the Crown rolls them past, the one in the
-/// middle large and the others turning away above and below it. Holding the middle one for the set
-/// time pages its person, or everyone, with a ring filling around it and a tap on the wrist each
-/// second; letting go sooner, or starting to drag, sends nothing.
+/// Fork: the Pager page, left of the main graph, laid out as Walkie-Talkie's. The buttons set on the
+/// iPhone under Settings → Pager sit in a vertical carousel, one at a time: dragging or turning the
+/// Crown rolls the next one in. Holding the button for the set time pages its person, or everyone,
+/// with a ring filling around it and a tap on the wrist each second; letting go sooner, or starting
+/// to drag, sends nothing.
 struct PagerView: View {
     @ObservedObject private var pager = WatchPager.shared
     /// The target of the button in the middle.
@@ -32,19 +32,11 @@ struct PagerView: View {
 
     private var hold: Int { pager.settings.hold }
 
-    /// The round button's largest diameter: about two thirds of the screen's width.
-    private static let maxDiameter: CGFloat = min(136, (WKInterfaceDevice.current().screenBounds.width * 0.66).rounded())
+    /// The round button, sized as Walkie-Talkie's: 113.5 pt across on a 205 pt wide screen.
+    private static let diameter: CGFloat = (WKInterfaceDevice.current().screenBounds.width * 0.554).rounded()
 
-    /// Room above and below the button for the name and the note, which sit over the carousel.
-    private static let textRoom: CGFloat = 20
-
-    /// How far the name rises toward the time, and the note sinks toward the page dots.
-    private static let textNudge: CGFloat = 8
-
-    /// The round button as large as the page's height leaves room for, between the name and the note.
-    private static func diameter(forHeight height: CGFloat) -> CGFloat {
-        min(maxDiameter, max((height - 2 * textRoom - 2 * ringRoom).rounded(.down), 64))
-    }
+    /// How far the name rises, to sit just under the time.
+    private static let nameNudge: CGFloat = 9
 
     /// Room around the button for the ring that fills while it is held.
     private static let ringRoom: CGFloat = 8
@@ -58,31 +50,22 @@ struct PagerView: View {
                     .multilineTextAlignment(.center)
                     .padding()
             } else {
-                // The carousel takes the whole page, the buttons rolling past under the name and
-                // the note rather than being cut off between them.
-                carousel
-                    .overlay(alignment: .trailing) { dots }
-                    .overlay {
-                        VStack(spacing: 0) {
-                            // The person the middle button pages, in its color, under the time.
-                            Text(current.map(name) ?? "")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(current.map { Color(pagerHex: $0.color) } ?? .yellow)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .padding(.trailing, 6)
-                                .offset(y: -Self.textNudge)
-                            Spacer(minLength: 0)
-                            Text(current.map(note) ?? "")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.horizontal, 8)
-                                .offset(y: Self.textNudge)
-                        }
+                // The carousel fills the screen, so the button sits in its middle, as on
+                // Walkie-Talkie; the name of the person it pages sits under the time.
+                ZStack(alignment: .topTrailing) {
+                    carousel
+                        .ignoresSafeArea()
+                    dots
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                         .allowsHitTesting(false)
-                    }
+                    Text(current.map(name) ?? "")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
+                        .lineLimit(1)
+                        .padding(.trailing, 6)
+                        .offset(y: -Self.nameNudge)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .onAppear {
@@ -107,7 +90,7 @@ struct PagerView: View {
 
     private var carousel: some View {
         GeometryReader { geometry in
-            let d = Self.diameter(forHeight: geometry.size.height)
+            let d = Self.diameter
             ScrollView(.vertical, showsIndicators: false) {
                 // One button a page, so only one shows at a time.
                 VStack(spacing: 0) {
@@ -151,31 +134,15 @@ struct PagerView: View {
         .frame(width: d + 2 * Self.ringRoom, height: d + 2 * Self.ringRoom)
     }
 
-    /// The round button: what it pages, or the hold's countdown, or how the page went, in the
+    /// The round button: a walkie-talkie, or the hold's countdown, or how the page went, in the
     /// middle, and what to do curved along the bottom.
     private func face(_ button: PagerButton, isCurrent: Bool, d: CGFloat) -> some View {
         let failed: Bool = if isCurrent, case .failed = phase { true } else { false }
-        let fill = failed ? Color(white: 0.36) : Color(pagerHex: button.color)
-        let ink: Color = !failed && PagerColors.isLight(button.color) ? Color(red: 0.1, green: 0.08, blue: 0) : .white
         let pressed = isCurrent && (holdStart != nil || phase == .sending)
 
-        return ZStack {
-            Circle().fill(fill)
-            // Light from the top left and a little shade below, for depth.
-            Circle().fill(RadialGradient(colors: [.white.opacity(0.24), .white.opacity(0)],
-                                         center: UnitPoint(x: 0.32, y: 0.26), startRadius: 0, endRadius: d * 0.75))
-            Circle().fill(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.14)], startPoint: .center,
-                                         endPoint: .bottom))
-
-            middle(button, isCurrent: isCurrent, ink: ink, d: d)
-                .foregroundStyle(ink)
-                .offset(y: -d * 0.07)
-            // The letters' middles sit a little more than half their size in from the edge.
-            CurvedLabel(text: curve(isCurrent: isCurrent), radius: d / 2 - labelSize(d) * 0.62 - d * 0.035,
-                        size: labelSize(d), tracking: d * 0.004)
-                .foregroundStyle(ink)
+        return PagerFace(hex: button.color, diameter: d, curve: curve(isCurrent: isCurrent), failed: failed) { ink in
+            middle(isCurrent: isCurrent, ink: ink, d: d)
         }
-        .frame(width: d, height: d)
         .scaleEffect(pressed ? 0.95 : 1)
         .brightness(pressed ? -0.08 : 0)
         .animation(.easeOut(duration: 0.15), value: pressed)
@@ -194,22 +161,22 @@ struct PagerView: View {
     }
 
     @ViewBuilder
-    private func middle(_ button: PagerButton, isCurrent: Bool, ink: Color, d: CGFloat) -> some View {
+    private func middle(isCurrent: Bool, ink: Color, d: CGFloat) -> some View {
         if isCurrent, let holdStart {
             TimelineView(.periodic(from: holdStart, by: 0.1)) { context in
                 let left = max(Double(hold) - context.date.timeIntervalSince(holdStart), 0)
                 Text("\(Int(left.rounded(.up)))")
-                    .font(.system(size: d * 0.42, weight: .heavy, design: .rounded))
+                    .font(.system(size: d * 0.34, weight: .heavy, design: .rounded))
                     .monospacedDigit()
             }
         } else if isCurrent, phase == .sending {
             ProgressView().tint(ink)
         } else if isCurrent, phase == .sent {
-            Image(systemName: "checkmark").font(.system(size: d * 0.36, weight: .heavy))
+            Image(systemName: "checkmark").font(.system(size: d * 0.28, weight: .heavy))
         } else if isCurrent, case .failed = phase {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.34, weight: .semibold))
+            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.26, weight: .semibold))
         } else {
-            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: d * 0.42, weight: .bold))
+            PagerWalkieTalkie(d: d)
         }
     }
 
@@ -247,27 +214,9 @@ struct PagerView: View {
         }
     }
 
-    /// The size of the curved label's letters.
-    private func labelSize(_ d: CGFloat) -> CGFloat {
-        (d * 0.14).rounded()
-    }
-
     /// The button's name, without spaces typed around it.
     private func name(_ button: PagerButton) -> String {
         button.label.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func note(for button: PagerButton) -> String {
-        if case let .failed(why) = phase { return why }
-        if let reply = pager.reply, !button.pagesEveryone, button.target == reply.from {
-            return "\(name(button)) paged \(Self.time(reply.at))"
-        }
-        if let last = pager.lastPages[button.target] { return "Last page \(Self.time(last))" }
-        return "Hold \(hold) s to page"
-    }
-
-    private static func time(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
     }
 
     // MARK: - Holding
@@ -334,49 +283,6 @@ private struct PressReporting: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
-        }
-    }
-}
-
-/// Text set along the bottom of a circle, reading left to right, each letter upright toward the
-/// middle, as on a round badge. Letters are spaced by their usual widths in the system font.
-private struct CurvedLabel: View {
-    let text: String
-    /// From the circle's center to the middle of the letters.
-    let radius: CGFloat
-    let size: CGFloat
-    let tracking: CGFloat
-
-    var body: some View {
-        let letters = Array(text)
-        // Condensed letters take about 85% of their usual width.
-        let widths = letters.map { Self.width(of: $0) * 0.85 * size + tracking }
-        let total = widths.reduce(0, +)
-        ZStack {
-            ForEach(letters.indices, id: \.self) { i in
-                // Radians from straight down, to the left for the letters before the middle.
-                let angle = (total / 2 - widths[..<i].reduce(0, +) - widths[i] / 2) / radius
-                Text(String(letters[i]))
-                    .font(.system(size: size, weight: .heavy))
-                    .fontWidth(.condensed)
-                    .fixedSize()
-                    .rotationEffect(.radians(angle))
-                    .offset(x: -radius * sin(angle), y: radius * cos(angle))
-            }
-        }
-    }
-
-    /// About how wide each capital, digit and space is in the bold system font, in ems.
-    private static func width(of letter: Character) -> CGFloat {
-        switch letter {
-        case " ": 0.28
-        case "I", "1": 0.32
-        case "J": 0.52
-        case "M": 0.84
-        case "W": 0.92
-        case "E", "F", "L", "T", "Z": 0.58
-        case "O", "Q", "G", "C", "D", "H", "N", "U": 0.72
-        default: 0.65
         }
     }
 }

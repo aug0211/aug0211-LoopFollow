@@ -260,7 +260,7 @@ private struct PagerButtonEditor: View {
     }
 
     private func swatch(_ option: PagerColor) -> some View {
-        let chosen = option.hex.caseInsensitiveCompare(button.color) == .orderedSame
+        let chosen = PagerColors.canonical(option.hex) == PagerColors.canonical(button.color)
         return Button {
             button.color = option.hex
         } label: {
@@ -284,20 +284,13 @@ private struct PagerButtonEditor: View {
 
     /// The button as the watch shows it: its color, with the name above it.
     private var preview: some View {
-        let ink: Color = PagerColors.isLight(button.color) ? Color(red: 0.1, green: 0.08, blue: 0) : .white
-        return VStack(alignment: .trailing, spacing: 8) {
+        VStack(alignment: .trailing, spacing: 8) {
             Text(button.label.isEmpty ? "Name" : button.label)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(PagerSettingsView.color(button.color))
-            ZStack {
-                Circle().fill(PagerSettingsView.color(button.color))
-                Circle().fill(RadialGradient(colors: [.white.opacity(0.22), .clear], center: UnitPoint(x: 0.3, y: 0.25),
-                                             startRadius: 0, endRadius: 80))
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(ink)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Color(pagerHex: PagerColors.shades(button.color).name))
+            PagerFace(hex: button.color, diameter: 110) { _ in
+                PagerWalkieTalkie(d: 110)
             }
-            .frame(width: 110, height: 110)
         }
         .frame(width: 150)
     }

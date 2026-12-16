@@ -107,11 +107,3 @@ enum WatchPagerAlerts {
         return PagePayload(userInfo: response.notification.request.content.userInfo)
     }
 }
-
-extension Color {
-    /// A Pager button's "#RRGGBB" color; yellow for anything else.
-    init(pagerHex hex: String) {
-        let c = PagerColors.components(hex) ?? (red: 1, green: 0.84, blue: 0.04)
-        self.init(red: c.red, green: c.green, blue: c.blue)
-    }
-}
