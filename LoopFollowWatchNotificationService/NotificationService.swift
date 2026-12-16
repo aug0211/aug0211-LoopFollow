@@ -42,6 +42,9 @@ final class NotificationService: UNNotificationServiceExtension {
         // and attached. A few more alerts follow, for more taps on the wrist.
         if let page = PagePayload(userInfo: request.content.userInfo) {
             PagerAppGroup.received(page)
+            if page.voice != nil {
+                PagerAppGroup.noteVoiceAlert(pageID: page.id, requestID: request.identifier, at: page.at)
+            }
             content.title = PagerAppGroup.title(for: page)
             Task {
                 if let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL,
