@@ -113,15 +113,14 @@ enum PagerSound {
             offsets.indices.map { "lfpage-\(pageID)-\($0 + 1)" }
         }
 
-        /// The page's alert again at each offset, a critical alert when the page is one.
+        /// The page's alert again at each offset, with the page's own sound and level, a critical
+        /// alert when the page is one. watchOS names no sound of an app's for a local alert, so the
+        /// copy keeps the sound the page came with.
         static func schedule(after content: UNNotificationContent, page: PagePayload) async {
             let center = UNUserNotificationCenter.current()
-            let sound = UNNotificationSoundName(PagerSound.name)
             for (id, offset) in zip(ids(for: page.id), offsets) {
                 guard let followUp = content.mutableCopy() as? UNMutableNotificationContent else { continue }
-                followUp.sound = content.interruptionLevel == .critical
-                    ? .criticalSoundNamed(sound, withAudioVolume: 1)
-                    : UNNotificationSound(named: sound)
+                if followUp.sound == nil { followUp.sound = .default }
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: offset, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: id, content: followUp, trigger: trigger))
             }
