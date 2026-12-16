@@ -39,8 +39,9 @@ struct PagerFace<Middle: View>: View {
             middle(ink)
                 .foregroundStyle(ink)
                 .offset(y: -d * 0.008)
-            // The letters, about 12 pt bold on a 113.5 pt button, have their middles at 71% of the radius.
-            PagerCurvedLabel(text: curve, radius: d * 0.356, size: (d * 0.106).rounded())
+            // The letters, 13.5 pt bold on a 114 pt button, a little larger than Walkie-Talkie's 12,
+            // have their middles at 71% of the radius.
+            PagerCurvedLabel(text: curve, radius: d * 0.356, size: d * 0.118)
                 .foregroundStyle(ink)
         }
         .frame(width: d, height: d)

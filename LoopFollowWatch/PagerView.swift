@@ -35,8 +35,10 @@ struct PagerView: View {
     /// The round button, sized as Walkie-Talkie's: 113.5 pt across on a 205 pt wide screen.
     private static let diameter: CGFloat = (WKInterfaceDevice.current().screenBounds.width * 0.554).rounded()
 
-    /// How far the name rises, to sit just under the time.
-    private static let nameNudge: CGFloat = 9
+    /// Where Walkie-Talkie puts the name, measured on a 205 x 251 pt Ultra: its right edge under the
+    /// time's, 17 pt in from the screen's edge, and its baseline 52.75 pt down, just under the time.
+    private static let nameRightInset: CGFloat = 17 / 205
+    private static let nameBaseline: CGFloat = 52.75 / 251
 
     /// Room around the button for the ring that fills while it is held.
     private static let ringRoom: CGFloat = 8
@@ -50,22 +52,27 @@ struct PagerView: View {
                     .multilineTextAlignment(.center)
                     .padding()
             } else {
-                // The carousel fills the screen, so the button sits in its middle, as on
-                // Walkie-Talkie; the name of the person it pages sits under the time.
-                ZStack(alignment: .topTrailing) {
-                    carousel
-                        .ignoresSafeArea()
-                    dots
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                        .allowsHitTesting(false)
-                    Text(current.map(name) ?? "")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
-                        .lineLimit(1)
-                        .padding(.trailing, 6)
-                        .offset(y: -Self.nameNudge)
-                        .allowsHitTesting(false)
+                // Laid out on the screen as Walkie-Talkie's: the button in the screen's middle and the
+                // name under the time, measured from the screen's edges, wherever the page starts.
+                GeometryReader { page in
+                    let frame = page.frame(in: .global)
+                    let screen = WKInterfaceDevice.current().screenBounds
+                    carousel(height: page.size.height, lift: screen.midY - frame.midY)
+                        .overlay(alignment: .trailing) {
+                            dots.allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            Text(current.map(name) ?? "")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
+                                .lineLimit(1)
+                                .alignmentGuide(.top) { $0[.firstTextBaseline] }
+                                .offset(x: -page.size.width * Self.nameRightInset,
+                                        y: screen.height * Self.nameBaseline - frame.minY)
+                                .allowsHitTesting(false)
+                        }
                 }
+                .ignoresSafeArea()
             }
         }
         .onAppear {
@@ -88,33 +95,33 @@ struct PagerView: View {
 
     // MARK: - The carousel
 
-    private var carousel: some View {
-        GeometryReader { geometry in
-            let d = Self.diameter
-            ScrollView(.vertical, showsIndicators: false) {
-                // One button a page, so only one shows at a time.
-                VStack(spacing: 0) {
-                    ForEach(buttons) { button in
-                        chip(button, d: d)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: geometry.size.height)
-                            .id(button.target)
-                            .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                                content
-                                    .scaleEffect(1 - 0.2 * abs(phase.value))
-                                    .opacity(1 - 0.55 * abs(phase.value))
-                                    .rotation3DEffect(.degrees(-35 * phase.value), axis: (x: 1, y: 0, z: 0),
-                                                      perspective: 0.5)
-                            }
-                    }
+    /// The buttons, one a page of `height`, each moved down by `lift` to sit in the screen's middle.
+    private func carousel(height: CGFloat, lift: CGFloat) -> some View {
+        let d = Self.diameter
+        return ScrollView(.vertical, showsIndicators: false) {
+            // One button a page, so only one shows at a time.
+            VStack(spacing: 0) {
+                ForEach(buttons) { button in
+                    chip(button, d: d)
+                        .offset(y: lift)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height)
+                        .id(button.target)
+                        .scrollTransition(.interactive, axis: .vertical) { content, phase in
+                            content
+                                .scaleEffect(1 - 0.2 * abs(phase.value))
+                                .opacity(1 - 0.55 * abs(phase.value))
+                                .rotation3DEffect(.degrees(-35 * phase.value), axis: (x: 1, y: 0, z: 0),
+                                                  perspective: 0.5)
+                        }
                 }
-                .frame(maxWidth: .infinity)
-                .scrollTargetLayout()
             }
-            // The first and last buttons can come to the middle too.
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $selection, anchor: .center)
+            .frame(maxWidth: .infinity)
+            .scrollTargetLayout()
         }
+        // The first and last buttons can come to the middle too.
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $selection, anchor: .center)
     }
 
     /// One button. The one in the middle pages when held; tapping another brings it to the middle.
