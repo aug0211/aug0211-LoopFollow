@@ -190,7 +190,7 @@ jobs:
   build:
     name: Build
     needs: [check_certs, check_status]
-    runs-on: macos-26-intel
+    runs-on: macos-26 # Fork: Apple Silicon Macs, which GitHub has many more of than Intel ones
     permissions:
       contents: write
     if:
