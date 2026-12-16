@@ -32,11 +32,14 @@ struct PagerView: View {
 
     private var hold: Int { pager.settings.hold }
 
-    /// The round button's largest diameter: a little over half the screen's width.
-    private static let maxDiameter: CGFloat = min(118, (WKInterfaceDevice.current().screenBounds.width * 0.57).rounded())
+    /// The round button's largest diameter: about two thirds of the screen's width.
+    private static let maxDiameter: CGFloat = min(136, (WKInterfaceDevice.current().screenBounds.width * 0.66).rounded())
 
-    /// Room above and below the middle button for the name and the note, which sit over the carousel.
-    private static let textRoom: CGFloat = 26
+    /// Room above and below the button for the name and the note, which sit over the carousel.
+    private static let textRoom: CGFloat = 20
+
+    /// How far the name rises toward the time, and the note sinks toward the page dots.
+    private static let textNudge: CGFloat = 8
 
     /// The round button as large as the page's height leaves room for, between the name and the note.
     private static func diameter(forHeight height: CGFloat) -> CGFloat {
@@ -63,11 +66,12 @@ struct PagerView: View {
                         VStack(spacing: 0) {
                             // The person the middle button pages, in its color, under the time.
                             Text(current.map(name) ?? "")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(current.map { Color(pagerHex: $0.color) } ?? .yellow)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .padding(.trailing, 6)
+                                .offset(y: -Self.textNudge)
                             Spacer(minLength: 0)
                             Text(current.map(note) ?? "")
                                 .font(.footnote)
@@ -75,6 +79,7 @@ struct PagerView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                                 .padding(.horizontal, 8)
+                                .offset(y: Self.textNudge)
                         }
                         .allowsHitTesting(false)
                     }
@@ -104,10 +109,12 @@ struct PagerView: View {
         GeometryReader { geometry in
             let d = Self.diameter(forHeight: geometry.size.height)
             ScrollView(.vertical, showsIndicators: false) {
-                // Far enough apart that the next button only peeks in under the name or note.
-                VStack(spacing: Self.textRoom) {
+                // One button a page, so only one shows at a time.
+                VStack(spacing: 0) {
                     ForEach(buttons) { button in
                         chip(button, d: d)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: geometry.size.height)
                             .id(button.target)
                             .scrollTransition(.interactive, axis: .vertical) { content, phase in
                                 content
@@ -122,8 +129,7 @@ struct PagerView: View {
                 .scrollTargetLayout()
             }
             // The first and last buttons can come to the middle too.
-            .contentMargins(.vertical, max((geometry.size.height - d - 2 * Self.ringRoom) / 2, 0), for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
+            .scrollTargetBehavior(.paging)
             .scrollPosition(id: $selection, anchor: .center)
         }
     }
@@ -177,13 +183,13 @@ struct PagerView: View {
 
     /// What the bottom of the button says.
     private func curve(isCurrent: Bool) -> String {
-        guard isCurrent else { return "HOLD \(hold)S TO PAGE" }
+        guard isCurrent else { return "HOLD TO PAGE" }
         if holdStart != nil { return "KEEP HOLDING" }
         switch phase {
-        case .ready: return "HOLD \(hold)S TO PAGE"
+        case .ready: return "HOLD TO PAGE"
         case .sending: return "SENDING"
         case .sent: return "PAGED"
-        case .failed: return "HOLD TO TRY AGAIN"
+        case .failed: return "HOLD TO RETRY"
         }
     }
 
@@ -243,7 +249,7 @@ struct PagerView: View {
 
     /// The size of the curved label's letters.
     private func labelSize(_ d: CGFloat) -> CGFloat {
-        (d * 0.125).rounded()
+        (d * 0.14).rounded()
     }
 
     /// The button's name, without spaces typed around it.
