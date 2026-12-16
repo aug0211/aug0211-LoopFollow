@@ -412,7 +412,13 @@ final class PhoneMealCalculationState {
                 }
             }
             loopStatus = LoopStatus(iob: iob, cob: cob, recommendedBolus: nil, isf: isf, carbRatio: carbRatio, currentTarget: currentTarget)
-            deviceStatusTimestamp = Self.diagnosticTimestamp(enactedOrSuggested?["timestamp"])
+            // Trio uploads a second status right after it enacts, whose suggestion carries no
+            // timestamp; its enactment's does. The newest of the loop's own times dates the status.
+            deviceStatusTimestamp = [
+                enactedOrSuggested?["timestamp"],
+                (openapsRecord["enacted"] as? [String: Any])?["timestamp"],
+                (openapsRecord["suggested"] as? [String: Any])?["deliverAt"],
+            ].compactMap { Self.diagnosticTimestamp($0) }.max()
         } else { return false }
         // As on the watch: pending insulin clears only for a device status written
         // at least 90 s after the last bolus was sent. An older or undated one keeps it.

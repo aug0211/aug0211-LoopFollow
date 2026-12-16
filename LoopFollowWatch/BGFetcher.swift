@@ -757,7 +757,13 @@ class BGFetcher: ObservableObject {
             insulinReq: insulinReq, reason: reasonText
         )
 
-        let statusDate = Self.sourceDate(enactedOrSuggested?["timestamp"])
+        // Trio uploads a second status right after it enacts, whose suggestion carries no
+        // timestamp; its enactment's does. The newest of the loop's own times dates the status.
+        let statusDate = [
+            enactedOrSuggested?["timestamp"],
+            (openapsRecord["enacted"] as? [String: Any])?["timestamp"],
+            (openapsRecord["suggested"] as? [String: Any])?["deliverAt"],
+        ].compactMap { Self.sourceDate($0) }.max()
         DispatchQueue.main.async {
             self.applyStatus(status, statusDate: statusDate, historical: historical)
         }
