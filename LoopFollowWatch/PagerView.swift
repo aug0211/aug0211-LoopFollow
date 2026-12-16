@@ -273,7 +273,7 @@ struct PagerView: View {
                     Button {
                         pager.playVoice(page)
                     } label: {
-                        Label("\(pager.settings.label(for: page.from) ?? page.fromName), \(page.voice?.seconds ?? 1) s",
+                        Label("\(pager.settings.label(for: page.from) ?? page.fromName), \(page.voice?.seconds ?? 1)s",
                               systemImage: "play.fill")
                             .font(.footnote.weight(.semibold))
                             .lineLimit(1)
