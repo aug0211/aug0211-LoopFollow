@@ -50,14 +50,19 @@ struct PagerSettingsView: View {
                 footer: Text("Swipe up or down on the watch's Pager to switch. Pager starts on the first button, and on the person who paged you until you page them back.")
             ) {
                 ForEach($stored.value.buttons) { $button in
-                    HStack(spacing: 12) {
-                        ColorPicker("Color", selection: color(of: $button), supportsOpacity: false)
-                            .labelsHidden()
-                        VStack(alignment: .leading, spacing: 2) {
-                            TextField("Name on the button", text: $button.label)
-                            Text(caption(for: button))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    NavigationLink {
+                        PagerButtonEditor(button: $button, caption: caption(for: button))
+                    } label: {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Self.color(button.color))
+                                .frame(width: 24, height: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(button.label.isEmpty ? "No name" : button.label)
+                                Text(caption(for: button))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -183,18 +188,10 @@ struct PagerSettingsView: View {
         return person.hasWatch ? "Pages \(person.name) on their watch" : "Pages \(person.name)"
     }
 
-    private func color(of button: Binding<PagerButton>) -> Binding<Color> {
-        Binding(
-            get: {
-                let c = PagerColors.components(button.wrappedValue.color) ?? (red: 1, green: 0.84, blue: 0.04)
-                return Color(red: c.red, green: c.green, blue: c.blue)
-            },
-            set: { newColor in
-                var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-                guard UIColor(newColor).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
-                button.wrappedValue.color = PagerColors.hex(red: Double(red), green: Double(green), blue: Double(blue))
-            }
-        )
+    /// A Pager color, "#RRGGBB"; yellow for anything else.
+    static func color(_ hex: String) -> Color {
+        let c = PagerColors.components(hex) ?? (red: 1, green: 0.84, blue: 0.04)
+        return Color(red: c.red, green: c.green, blue: c.blue)
     }
 
     private func loadPeople() async {
@@ -223,5 +220,85 @@ struct PagerPerson: Decodable, Identifiable {
 
     static func list(from data: Data) throws -> [PagerPerson] {
         try JSONDecoder().decode(List.self, from: data).people
+    }
+}
+
+/// Fork: one Pager button: its name on the watch and its color, from the colors Pager offers.
+private struct PagerButtonEditor: View {
+    @Binding var button: PagerButton
+    let caption: String
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 5)
+
+    var body: some View {
+        Form {
+            Section(header: Text("Name on the Watch"), footer: Text(caption)) {
+                TextField("Name", text: $button.label)
+            }
+
+            Section(header: Text("Color")) {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(PagerColors.palette) { option in
+                        swatch(option)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+
+            Section(header: Text("On the Watch")) {
+                HStack {
+                    Spacer()
+                    preview
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+                .listRowBackground(Color.black)
+            }
+        }
+        .navigationTitle(button.label.isEmpty ? "Button" : button.label)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func swatch(_ option: PagerColor) -> some View {
+        let chosen = option.hex.caseInsensitiveCompare(button.color) == .orderedSame
+        return Button {
+            button.color = option.hex
+        } label: {
+            Circle()
+                .fill(PagerSettingsView.color(option.hex))
+                .frame(width: 40, height: 40)
+                .overlay {
+                    if chosen {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(PagerColors.isLight(option.hex) ? Color.black : Color.white)
+                    }
+                }
+                .overlay(Circle().stroke(Color.primary, lineWidth: chosen ? 2.5 : 0).padding(-4))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.name)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// The button as the watch shows it: its color, with the name above it.
+    private var preview: some View {
+        let ink: Color = PagerColors.isLight(button.color) ? Color(red: 0.1, green: 0.08, blue: 0) : .white
+        return VStack(alignment: .trailing, spacing: 8) {
+            Text(button.label.isEmpty ? "Name" : button.label)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(PagerSettingsView.color(button.color))
+            ZStack {
+                Circle().fill(PagerSettingsView.color(button.color))
+                Circle().fill(RadialGradient(colors: [.white.opacity(0.22), .clear], center: UnitPoint(x: 0.3, y: 0.25),
+                                             startRadius: 0, endRadius: 80))
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(ink)
+            }
+            .frame(width: 110, height: 110)
+        }
+        .frame(width: 150)
     }
 }

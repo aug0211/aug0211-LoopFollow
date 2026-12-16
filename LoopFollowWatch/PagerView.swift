@@ -32,11 +32,11 @@ struct PagerView: View {
 
     private var hold: Int { pager.settings.hold }
 
-    /// A button's size: about three quarters of the screen's width.
-    private static let chipSize: CGSize = {
-        let width = min(150, WKInterfaceDevice.current().screenBounds.width - 50)
-        return CGSize(width: width, height: (width / 1.15).rounded())
-    }()
+    /// The round button's diameter: about three fifths of the screen's width.
+    private static let diameter: CGFloat = min(124, (WKInterfaceDevice.current().screenBounds.width * 0.6).rounded())
+
+    /// Room around the button for the ring that fills while it is held.
+    private static let ringRoom: CGFloat = 8
 
     var body: some View {
         Group {
@@ -48,7 +48,15 @@ struct PagerView: View {
                     .padding()
             } else {
                 VStack(spacing: 2) {
+                    // The person the middle button pages, in its color, under the time.
+                    Text(current?.label ?? "")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(current.map { Color(pagerHex: $0.color) } ?? .yellow)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 6)
                     carousel
+                        .overlay(alignment: .trailing) { dots }
                     Text(current.map(note) ?? "")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -99,7 +107,8 @@ struct PagerView: View {
                 .scrollTargetLayout()
             }
             // The first and last buttons can come to the middle too.
-            .contentMargins(.vertical, max((geometry.size.height - Self.chipSize.height) / 2, 0), for: .scrollContent)
+            .contentMargins(.vertical, max((geometry.size.height - Self.diameter - 2 * Self.ringRoom) / 2, 0),
+                            for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $selection, anchor: .center)
         }
@@ -112,100 +121,110 @@ struct PagerView: View {
             if !isCurrent { withAnimation { selection = button.target } }
         } label: {
             face(button, isCurrent: isCurrent)
-                .padding(6)
+                .padding(Self.ringRoom)
                 .overlay { if isCurrent { ring } }
         }
         .buttonStyle(PressReporting { pressed in
             guard isCurrent else { return }
             pressed ? startHold(button) : endHold()
         })
-        .frame(width: Self.chipSize.width + 12, height: Self.chipSize.height + 12)
+        .frame(width: Self.diameter + 2 * Self.ringRoom, height: Self.diameter + 2 * Self.ringRoom)
     }
 
-    /// The button: what it pages, or the hold's countdown, or how the page went.
+    /// The round button: what it pages, or the hold's countdown, or how the page went, in the
+    /// middle, and what to do curved along the bottom.
     private func face(_ button: PagerButton, isCurrent: Bool) -> some View {
         let failed: Bool = if isCurrent, case .failed = phase { true } else { false }
-        let fill = failed ? Color(white: 0.33) : Color(pagerHex: button.color)
+        let fill = failed ? Color(white: 0.36) : Color(pagerHex: button.color)
         let ink: Color = !failed && PagerColors.isLight(button.color) ? Color(red: 0.1, green: 0.08, blue: 0) : .white
         let pressed = isCurrent && (holdStart != nil || phase == .sending)
+        let d = Self.diameter
 
         return ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [fill, fill.opacity(0.82)], startPoint: .top, endPoint: .bottom))
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)], startPoint: .top,
-                                     endPoint: .center))
-                .blendMode(.plusLighter)
-                .opacity(failed ? 0.3 : 1)
+            Circle().fill(fill)
+            // Light from the top left and a little shade below, for depth.
+            Circle().fill(RadialGradient(colors: [.white.opacity(0.24), .white.opacity(0)],
+                                         center: UnitPoint(x: 0.32, y: 0.26), startRadius: 0, endRadius: d * 0.75))
+            Circle().fill(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.14)], startPoint: .center,
+                                         endPoint: .bottom))
 
-            label(button, isCurrent: isCurrent, ink: ink)
+            middle(button, isCurrent: isCurrent, ink: ink)
+                .foregroundStyle(ink)
+                .offset(y: -d * 0.05)
+            CurvedLabel(text: curve(isCurrent: isCurrent), radius: d / 2 - d * 0.1, size: (d * 0.085).rounded(),
+                        tracking: d * 0.009)
                 .foregroundStyle(ink)
         }
-        .frame(width: Self.chipSize.width, height: Self.chipSize.height)
+        .frame(width: d, height: d)
         .scaleEffect(pressed ? 0.95 : 1)
         .brightness(pressed ? -0.08 : 0)
         .animation(.easeOut(duration: 0.15), value: pressed)
     }
 
+    /// What the bottom of the button says.
+    private func curve(isCurrent: Bool) -> String {
+        guard isCurrent else { return "HOLD \(hold)S TO PAGE" }
+        if holdStart != nil { return "KEEP HOLDING" }
+        switch phase {
+        case .ready: return "HOLD \(hold)S TO PAGE"
+        case .sending: return "SENDING"
+        case .sent: return "PAGED"
+        case .failed: return "HOLD TO TRY AGAIN"
+        }
+    }
+
     @ViewBuilder
-    private func label(_ button: PagerButton, isCurrent: Bool, ink: Color) -> some View {
+    private func middle(_ button: PagerButton, isCurrent: Bool, ink: Color) -> some View {
+        let d = Self.diameter
         if isCurrent, let holdStart {
             TimelineView(.periodic(from: holdStart, by: 0.1)) { context in
                 let left = max(Double(hold) - context.date.timeIntervalSince(holdStart), 0)
-                VStack(spacing: 2) {
-                    Text("\(Int(left.rounded(.up)))")
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                    Text("Keep holding")
-                        .font(.system(size: 13, weight: .semibold))
-                        .opacity(0.8)
-                }
+                Text("\(Int(left.rounded(.up)))")
+                    .font(.system(size: d * 0.32, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
             }
         } else if isCurrent, phase == .sending {
-            VStack(spacing: 6) {
-                ProgressView().tint(ink)
-                Text("Sending").font(.system(size: 18, weight: .bold))
-            }
+            ProgressView().tint(ink)
         } else if isCurrent, phase == .sent {
-            VStack(spacing: 2) {
-                Image(systemName: "checkmark").font(.system(size: 28, weight: .bold))
-                Text("Paged").font(.system(size: 19, weight: .heavy))
-                Text(button.label).font(.system(size: 13, weight: .semibold)).opacity(0.8).lineLimit(1)
-            }
+            Image(systemName: "checkmark").font(.system(size: d * 0.26, weight: .heavy))
         } else if isCurrent, case .failed = phase {
-            VStack(spacing: 3) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 24, weight: .semibold))
-                Text("Not sent").font(.system(size: 16, weight: .heavy))
-                Text("Hold to try again").font(.system(size: 12, weight: .semibold)).opacity(0.8)
-            }
+            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.24, weight: .semibold))
         } else {
-            VStack(spacing: 2) {
-                Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 28, weight: .bold))
-                Text("PAGE").font(.system(size: 24, weight: .heavy)).tracking(1.2)
-                Text(button.label)
-                    .font(.system(size: 13, weight: .semibold))
-                    .opacity(0.8)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .padding(.horizontal, 8)
+            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: d * 0.25, weight: .bold))
         }
     }
 
     /// Fills around the middle button while it is held, and stays full while the page goes out.
     @ViewBuilder
     private var ring: some View {
-        let shape = RoundedRectangle(cornerRadius: 29, style: .continuous)
         if let holdStart {
             TimelineView(.animation) { context in
                 let progress = min(context.date.timeIntervalSince(holdStart) / Double(hold), 1)
                 ZStack {
-                    shape.stroke(.white.opacity(0.16), lineWidth: 4)
-                    shape.trim(from: 0, to: progress).stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    Circle().stroke(.white.opacity(0.16), lineWidth: 4)
+                    Circle().trim(from: 0, to: progress)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
                 }
+                .padding(2)
             }
         } else if phase == .sending || phase == .sent {
-            shape.stroke(.white, lineWidth: 4)
+            Circle().stroke(.white, lineWidth: 4).padding(2)
+        }
+    }
+
+    /// Which button of how many, by the Crown, when there are more than one.
+    @ViewBuilder
+    private var dots: some View {
+        if buttons.count > 1 {
+            VStack(spacing: 4) {
+                ForEach(buttons, id: \.target) { button in
+                    Circle()
+                        .fill(button.target == current?.target ? Color.white : Color.white.opacity(0.35))
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .padding(.trailing, 1)
         }
     }
 
@@ -286,6 +305,47 @@ private struct PressReporting: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
+        }
+    }
+}
+
+/// Text set along the bottom of a circle, reading left to right, each letter upright toward the
+/// middle, as on a round badge. Letters are spaced by their usual widths in the system font.
+private struct CurvedLabel: View {
+    let text: String
+    /// From the circle's center to the middle of the letters.
+    let radius: CGFloat
+    let size: CGFloat
+    let tracking: CGFloat
+
+    var body: some View {
+        let letters = Array(text)
+        let widths = letters.map { Self.width(of: $0) * size + tracking }
+        let total = widths.reduce(0, +)
+        ZStack {
+            ForEach(letters.indices, id: \.self) { i in
+                // Radians from straight down, to the left for the letters before the middle.
+                let angle = (total / 2 - widths[..<i].reduce(0, +) - widths[i] / 2) / radius
+                Text(String(letters[i]))
+                    .font(.system(size: size, weight: .heavy, design: .rounded))
+                    .fixedSize()
+                    .rotationEffect(.radians(angle))
+                    .offset(x: -radius * sin(angle), y: radius * cos(angle))
+            }
+        }
+    }
+
+    /// About how wide each capital, digit and space is in the bold system font, in ems.
+    private static func width(of letter: Character) -> CGFloat {
+        switch letter {
+        case " ": 0.28
+        case "I", "1": 0.32
+        case "J": 0.52
+        case "M": 0.84
+        case "W": 0.92
+        case "E", "F", "L", "T", "Z": 0.58
+        case "O", "Q", "G", "C", "D", "H", "N", "U": 0.72
+        default: 0.65
         }
     }
 }

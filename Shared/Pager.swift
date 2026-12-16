@@ -63,8 +63,21 @@ enum PagerColors {
     static let orange = "#FF9F0A"
     static let teal = "#40C8E0"
 
+    static let red = "#FF453A"
+    static let indigo = "#5E5CE6"
+    static let mint = "#66D4CF"
+
     /// The colors new buttons for people take, in turn.
     static let people = [yellow, blue, pink, green, orange, teal]
+
+    /// The colors Settings → Pager offers, each bright enough on the watch's black.
+    static let palette: [PagerColor] = [
+        PagerColor(name: "Yellow", hex: yellow), PagerColor(name: "Orange", hex: orange),
+        PagerColor(name: "Red", hex: red), PagerColor(name: "Pink", hex: pink),
+        PagerColor(name: "Purple", hex: purple), PagerColor(name: "Indigo", hex: indigo),
+        PagerColor(name: "Blue", hex: blue), PagerColor(name: "Teal", hex: teal),
+        PagerColor(name: "Mint", hex: mint), PagerColor(name: "Green", hex: green),
+    ]
 
     /// The red, green and blue of "#RRGGBB", from 0 to 1; nil for anything else.
     static func components(_ hex: String) -> (red: Double, green: Double, blue: Double)? {
@@ -87,6 +100,13 @@ enum PagerColors {
         guard let c = components(hex) else { return false }
         return 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue > 0.62
     }
+}
+
+/// One of the colors Settings → Pager offers.
+struct PagerColor: Identifiable, Equatable {
+    let name: String
+    let hex: String
+    var id: String { hex }
 }
 
 enum PagerID {
