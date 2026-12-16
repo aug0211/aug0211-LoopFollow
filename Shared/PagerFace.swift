@@ -16,21 +16,31 @@ extension Color {
     }
 }
 
-/// The round button: `middle` in the middle, given the color to draw it in, and `curve` along the bottom.
+/// The round button: `middle` in the middle, given the color to draw it in, `top` curved along the
+/// top and `curve` along the bottom.
 struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
-    var curve: String = "HOLD TO PAGE"
+    var top: String = "HOLD FOR VOICE"
+    var curve: String = "TAP TO PAGE"
     /// Gray, for a page that did not go out.
     var failed: Bool = false
+    /// Red with white letters while a voice message is recorded; white with red ones on a red button.
+    var recording: Bool = false
     @ViewBuilder let middle: (Color) -> Middle
 
     var body: some View {
         let d = diameter
-        let shades = PagerColors.shades(hex)
-        let ink: Color = !failed && PagerColors.isLight(hex) ? .black : .white
+        let redButton = PagerColors.canonical(hex) == PagerColors.canonical(PagerColors.red)
+        let fill = recording ? (redButton ? "#FFFFFF" : PagerColors.red) : hex
+        let shades = PagerColors.shades(fill)
+        let ink: Color = if recording {
+            redButton ? Color(pagerHex: PagerColors.red) : .white
+        } else {
+            !failed && PagerColors.isLight(hex) ? .black : .white
+        }
         ZStack {
-            if failed {
+            if failed && !recording {
                 Circle().fill(Color(white: 0.36))
             } else {
                 Circle().fill(LinearGradient(colors: [Color(pagerHex: shades.light), Color(pagerHex: shades.deep)],
@@ -40,11 +50,14 @@ struct PagerFace<Middle: View>: View {
                 .foregroundStyle(ink)
                 .offset(y: -d * 0.008)
             // The letters, 13.5 pt bold on a 114 pt button, a little larger than Walkie-Talkie's 12,
-            // have their middles at 71% of the radius.
+            // have their middles at 71% of the radius, along the bottom and along the top.
+            PagerCurvedLabel(text: top, radius: d * 0.356, size: d * 0.118, atTop: true)
+                .foregroundStyle(ink)
             PagerCurvedLabel(text: curve, radius: d * 0.356, size: d * 0.118)
                 .foregroundStyle(ink)
         }
         .frame(width: d, height: d)
+        .animation(.easeOut(duration: 0.2), value: recording)
     }
 }
 
@@ -86,13 +99,16 @@ struct PagerWalkieTalkie: View {
     }
 }
 
-/// Text set along the bottom of a circle, reading left to right, each letter upright toward the
-/// middle, as on a round badge. Letters are spaced by their usual widths in the bold system font.
+/// Text set along the bottom of a circle, or its top, reading left to right, each letter upright
+/// toward the middle, as on a round badge. Letters are spaced by their usual widths in the bold
+/// system font.
 struct PagerCurvedLabel: View {
     let text: String
     /// From the circle's center to the middle of the letters.
     let radius: CGFloat
     let size: CGFloat
+    /// Along the top, the letters' feet toward the middle, rather than along the bottom.
+    var atTop: Bool = false
 
     var body: some View {
         let letters = Array(text)
@@ -100,13 +116,17 @@ struct PagerCurvedLabel: View {
         let total = widths.reduce(0, +)
         ZStack {
             ForEach(letters.indices, id: \.self) { i in
-                // Radians from straight down, to the left for the letters before the middle.
-                let angle = (total / 2 - widths[..<i].reduce(0, +) - widths[i] / 2) / radius
+                // Radians from the middle of the text: along the bottom, from straight down and to
+                // the left for the letters before the middle; along the top, from straight up and to
+                // the right for the letters after it.
+                let along = widths[..<i].reduce(0, +) + widths[i] / 2 - total / 2
+                let angle = (atTop ? along : -along) / radius
                 Text(String(letters[i]))
                     .font(.system(size: size, weight: .bold))
                     .fixedSize()
                     .rotationEffect(.radians(angle))
-                    .offset(x: -radius * sin(angle), y: radius * cos(angle))
+                    .offset(x: atTop ? radius * sin(angle) : -radius * sin(angle),
+                            y: atTop ? -radius * cos(angle) : radius * cos(angle))
             }
         }
         .accessibilityElement(children: .ignore)

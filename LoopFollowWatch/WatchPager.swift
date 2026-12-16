@@ -21,12 +21,15 @@ final class WatchPager: ObservableObject {
     @Published private(set) var lastPages: [String: Date]
     /// A page's alert was opened: the app shows Pager, on the button that pages the sender back.
     @Published var openPending = false
+    /// The last page with a voice message, to play it again.
+    @Published private(set) var lastVoice: PagePayload?
 
     private static let lastPagesKey = "pagerLastPages"
 
     private init() {
         settings = PagerAppGroup.settings
         reply = PagerAppGroup.reply
+        lastVoice = PagerAppGroup.lastVoice
         lastPages = UserDefaults.standard.dictionary(forKey: Self.lastPagesKey) as? [String: Date] ?? [:]
     }
 
@@ -40,11 +43,27 @@ final class WatchPager: ObservableObject {
     /// Reads the page waiting again: the notification extension keeps the ones that come in.
     func refresh() {
         reply = PagerAppGroup.reply
+        lastVoice = PagerAppGroup.lastVoice
     }
 
     func received(_ page: PagePayload) {
         PagerAppGroup.received(page)
         reply = PagerAppGroup.reply
+        lastVoice = PagerAppGroup.lastVoice
+        // A voice message that comes in while Pager is on screen plays at once.
+        if page.voice != nil, WKApplication.shared().applicationState == .active { playVoice(page) }
+    }
+
+    /// Plays the page's voice message, fetching it first if the notification extension could not.
+    func playVoice(_ page: PagePayload) {
+        guard let voice = page.voice else { return }
+        if PagerVoiceRecorder.shared.play(pageID: page.id) { return }
+        guard let hubURL = WatchHubAppGroup.hubURL else { return }
+        Task {
+            if await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL) != nil {
+                PagerVoiceRecorder.shared.play(pageID: page.id)
+            }
+        }
     }
 
     /// Tap, tap, then a long buzz, while the app is open. The watch has no long haptic, so a quick
@@ -60,10 +79,11 @@ final class WatchPager: ObservableObject {
         }
     }
 
-    /// A page's alert was opened.
+    /// A page's alert was opened: Pager shows, and plays its voice message.
     func opened(_ page: PagePayload) {
         received(page)
         openPending = true
+        playVoice(page)
     }
 
     /// The button Pager starts on: the one that pages back the person who paged, else the first.
@@ -72,10 +92,10 @@ final class WatchPager: ObservableObject {
         return settings.buttons.firstIndex { !$0.pagesEveryone && $0.target == reply.from } ?? 0
     }
 
-    /// Pages the button's person, or everyone. A page that reaches the person waiting to be paged
-    /// back answers their page.
-    func page(_ button: PagerButton) async -> WatchHub.PageResult {
-        let result = await WatchHub.shared.page(to: button.target)
+    /// Pages the button's person, or everyone, with a voice message when there is one. A page that
+    /// reaches the person waiting to be paged back answers their page.
+    func page(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil) async -> WatchHub.PageResult {
+        let result = await WatchHub.shared.page(to: button.target, voice: voice)
         guard case .sent = result else { return result }
         lastPages[button.target] = Date()
         UserDefaults.standard.set(lastPages, forKey: Self.lastPagesKey)

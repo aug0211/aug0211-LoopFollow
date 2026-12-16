@@ -32,5 +32,8 @@
 	</array>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>com.$(unique_id).LoopFollow$(app_suffix)</string>
+	<!-- Fork: Pager voice messages -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Pager records a voice message while you hold its button, and sends it with the page.</string>
 </dict>
 </plist>

@@ -38,11 +38,18 @@ final class NotificationService: UNNotificationServiceExtension {
         }
 
         // Pager: a page, named as this watch's Pager names the sender, and kept so Pager opens on
-        // the button that pages them back. A few more alerts follow it, for more taps on the wrist.
+        // the button that pages them back. A voice message is fetched, kept for the app to play,
+        // and attached. A few more alerts follow, for more taps on the wrist.
         if let page = PagePayload(userInfo: request.content.userInfo) {
             PagerAppGroup.received(page)
             content.title = PagerAppGroup.title(for: page)
             Task {
+                if let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL,
+                   let file = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL),
+                   let attachment = PagerVoiceFiles.attachment(for: file)
+                {
+                    content.attachments = [attachment]
+                }
                 await PagerFollowUps.schedule(after: content, page: page)
                 self.deliver(content)
             }

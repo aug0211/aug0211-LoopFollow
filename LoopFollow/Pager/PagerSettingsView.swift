@@ -33,8 +33,8 @@ struct PagerSettingsView: View {
             }
 
             Section(
-                header: Text("Hold to Send"),
-                footer: Text("How long to hold a Pager button on the watch before the page goes out. Let go sooner and nothing is sent.")
+                header: Text("Hold for Voice"),
+                footer: Text("A tap on a Pager button on the watch pages at once. Hold it this long to record a voice message instead; letting go sends it with the page.")
             ) {
                 Stepper(value: $stored.value.holdSeconds, in: PagerSettings.holdRange) {
                     HStack {

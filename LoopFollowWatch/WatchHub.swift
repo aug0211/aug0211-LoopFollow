@@ -537,12 +537,21 @@ final class WatchHub: ObservableObject {
         case failed(String)
     }
 
-    /// Fork: Pager. Pages a person, by their hub id, or everyone (`PagerButton.everyone`).
-    func page(to target: String) async -> PageResult {
+    /// Fork: Pager. Pages a person, by their hub id, or everyone (`PagerButton.everyone`), with a
+    /// voice message when there is one: an AAC clip and its length in milliseconds.
+    func page(to target: String, voice: (clip: Data, ms: Int)? = nil) async -> PageResult {
         guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
         do {
-            let (data, code) = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key,
-                                                   body: ["to": target])
+            let response: (Data, Int)
+            if let voice {
+                let to = target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? target
+                response = try await Self.call("POST", "/v1/pager/voice?to=\(to)&ms=\(voice.ms)",
+                                               hubURL: joined.hubURL, key: key, raw: (voice.clip, "audio/mp4"))
+            } else {
+                response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key,
+                                               body: ["to": target])
+            }
+            let (data, code) = response
             if code == 401 {
                 removed(joined)
                 return .failed("Not on LF Hub")
@@ -560,14 +569,15 @@ final class WatchHub: ObservableObject {
 
     // MARK: - Calls
 
-    /// The response body and status code of a call to the hub; `key` nil sends no key.
+    /// The response body and status code of a call to the hub; `key` nil sends no key. `raw` sends
+    /// bytes of a content type rather than a JSON `body`.
     private static func call(_ method: String, _ path: String, hubURL: String, key: String?,
-                             body: [String: Any]? = nil) async throws -> (Data, Int)
+                             body: [String: Any]? = nil, raw: (Data, String)? = nil) async throws -> (Data, Int)
     {
         guard let url = URL(string: hubURL + path), url.scheme == "https" || url.scheme == "http" else {
             throw URLError(.badURL)
         }
-        var request = URLRequest(url: url, timeoutInterval: 15)
+        var request = URLRequest(url: url, timeoutInterval: raw == nil ? 15 : 30)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
@@ -575,6 +585,9 @@ final class WatchHub: ObservableObject {
             guard JSONSerialization.isValidJSONObject(body) else { throw URLError(.cannotDecodeContentData) }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else if let raw {
+            request.setValue(raw.1, forHTTPHeaderField: "Content-Type")
+            request.httpBody = raw.0
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)

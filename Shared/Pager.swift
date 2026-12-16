@@ -200,6 +200,8 @@ enum PagerSound {
             for (id, offset) in zip(ids(for: page.id), offsets) {
                 guard let followUp = content.mutableCopy() as? UNMutableNotificationContent else { continue }
                 if followUp.sound == nil { followUp.sound = .default }
+                // The page's alert keeps its voice message; scheduling a copy would take its file.
+                followUp.attachments = []
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: offset, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: id, content: followUp, trigger: trigger))
             }
@@ -224,6 +226,8 @@ struct PagePayload: Codable, Equatable {
     /// The page went to everyone.
     let all: Bool
     let at: Date
+    /// The voice message it carries, if any.
+    let voice: PageVoice?
 
     init?(userInfo: [AnyHashable: Any]) {
         guard let page = userInfo["lfPage"] as? [String: Any], let id = page["id"] as? String,
@@ -234,6 +238,7 @@ struct PagePayload: Codable, Equatable {
         fromName = page["fromName"] as? String ?? "Someone"
         all = page["all"] as? Bool ?? false
         at = (page["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
+        voice = PageVoice(page["voice"])
     }
 
     static let category = "lfhub-page"
@@ -244,6 +249,7 @@ struct PagePayload: Codable, Equatable {
 enum PagerAppGroup {
     private static let settingsKey = "pagerSettings"
     private static let replyKey = "pagerReply"
+    private static let lastVoiceKey = "pagerLastVoice"
 
     private static var defaults: UserDefaults? {
         UserDefaults(suiteName: AppGroupID.current())
@@ -266,8 +272,22 @@ enum PagerAppGroup {
         }
     }
 
-    /// Keeps `page` as the one to page back, unless a later one is kept already.
+    /// The last page with a voice message, to play it again.
+    static var lastVoice: PagePayload? {
+        get { defaults?.data(forKey: lastVoiceKey).flatMap { try? JSONDecoder().decode(PagePayload.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults?.set(data, forKey: lastVoiceKey)
+            } else {
+                defaults?.removeObject(forKey: lastVoiceKey)
+            }
+        }
+    }
+
+    /// Keeps `page` as the one to page back, unless a later one is kept already, and as the last
+    /// voice message when it carries one.
     static func received(_ page: PagePayload) {
+        if page.voice != nil, (lastVoice?.at ?? .distantPast) <= page.at { lastVoice = page }
         if let current = reply, current.at > page.at { return }
         reply = page
     }

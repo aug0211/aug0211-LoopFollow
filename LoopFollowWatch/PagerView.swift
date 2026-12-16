@@ -6,14 +6,20 @@ import WatchKit
 
 /// Fork: the Pager page, left of the main graph, laid out as Walkie-Talkie's. The buttons set on the
 /// iPhone under Settings → Pager sit in a vertical carousel, one at a time: dragging or turning the
-/// Crown rolls the next one in. Holding the button for the set time pages its person, or everyone,
-/// with a ring filling around it and a tap on the wrist each second; letting go sooner, or starting
-/// to drag, sends nothing.
+/// Crown rolls the next one in. A tap on the button pages its person, or everyone. Holding it for the
+/// set time, with a ring filling around it and a tap on the wrist each second, starts a voice
+/// message, the button turning red; letting go sends it with the page. Letting go sooner is a tap;
+/// starting to drag sends nothing.
 struct PagerView: View {
     @ObservedObject private var pager = WatchPager.shared
     /// The target of the button in the middle.
     @State private var selection: String?
+    /// The middle button is pressed, not yet recording.
     @State private var holdStart: Date?
+    /// A voice message is being recorded.
+    @State private var recordStart: Date?
+    /// The press became a voice message, so letting go sends that rather than a page.
+    @State private var pressRecorded = false
     @State private var phase: Phase = .ready
     @State private var holdTask: Task<Void, Never>?
 
@@ -71,6 +77,10 @@ struct PagerView: View {
                                         y: screen.height * Self.nameBaseline - frame.minY)
                                 .allowsHitTesting(false)
                         }
+                        .overlay(alignment: .bottom) {
+                            footer
+                                .padding(.bottom, max(frame.maxY - screen.maxY, 0) + 18)
+                        }
                 }
                 .ignoresSafeArea()
             }
@@ -79,9 +89,15 @@ struct PagerView: View {
             pager.refresh()
             phase = .ready
             selection = buttons.indices.contains(pager.startIndex) ? buttons[pager.startIndex].target : nil
+            // Asks for the microphone the first time Pager shows, rather than in the middle of a hold.
+            Task { _ = await PagerVoiceRecorder.shared.microphoneAllowed() }
+        }
+        .onDisappear {
+            endHold()
         }
         .onChange(of: pager.reply) { _, _ in
-            guard holdStart == nil, phase != .sending, buttons.indices.contains(pager.startIndex) else { return }
+            guard holdStart == nil, recordStart == nil, phase != .sending,
+                  buttons.indices.contains(pager.startIndex) else { return }
             withAnimation { selection = buttons[pager.startIndex].target }
         }
         .onChange(of: buttons) { _, _ in
@@ -122,13 +138,20 @@ struct PagerView: View {
         // The first and last buttons can come to the middle too.
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $selection, anchor: .center)
+        // A voice message holds still.
+        .scrollDisabled(recordStart != nil)
     }
 
-    /// One button. The one in the middle pages when held; tapping another brings it to the middle.
+    /// One button. The one in the middle pages when tapped and records when held; tapping another
+    /// brings it to the middle.
     private func chip(_ button: PagerButton, d: CGFloat) -> some View {
         let isCurrent = button.target == current?.target
         return Button {
-            if !isCurrent { withAnimation { selection = button.target } }
+            if !isCurrent {
+                withAnimation { selection = button.target }
+            } else if !pressRecorded, phase != .sending {
+                send(button)
+            }
         } label: {
             face(button, isCurrent: isCurrent, d: d)
                 .padding(Self.ringRoom)
@@ -136,45 +159,58 @@ struct PagerView: View {
         }
         .buttonStyle(PressReporting { pressed in
             guard isCurrent else { return }
-            pressed ? startHold(button) : endHold()
+            pressed ? pressBegan(button) : pressEnded(button)
         })
         .frame(width: d + 2 * Self.ringRoom, height: d + 2 * Self.ringRoom)
     }
 
-    /// The round button: a walkie-talkie, or the hold's countdown, or how the page went, in the
-    /// middle, and what to do curved along the bottom.
+    /// The round button: a walkie-talkie, or the voice message's time, or how the page went, in the
+    /// middle, and what to do curved along the top and the bottom.
     private func face(_ button: PagerButton, isCurrent: Bool, d: CGFloat) -> some View {
         let failed: Bool = if isCurrent, case .failed = phase { true } else { false }
+        let recording = isCurrent && recordStart != nil
         let pressed = isCurrent && (holdStart != nil || phase == .sending)
 
-        return PagerFace(hex: button.color, diameter: d, curve: curve(isCurrent: isCurrent), failed: failed) { ink in
+        return PagerFace(hex: button.color, diameter: d, top: top(isCurrent: isCurrent),
+                         curve: curve(isCurrent: isCurrent), failed: failed, recording: recording) { ink in
             middle(isCurrent: isCurrent, ink: ink, d: d)
         }
-        .scaleEffect(pressed ? 0.95 : 1)
+        .scaleEffect(pressed || recording ? 0.95 : 1)
         .brightness(pressed ? -0.08 : 0)
-        .animation(.easeOut(duration: 0.15), value: pressed)
+        .animation(.easeOut(duration: 0.15), value: pressed || recording)
+    }
+
+    /// What the top of the button says.
+    private func top(isCurrent: Bool) -> String {
+        guard isCurrent else { return "HOLD FOR VOICE" }
+        if recordStart != nil { return "RECORDING" }
+        return phase == .ready ? "HOLD FOR VOICE" : ""
     }
 
     /// What the bottom of the button says.
     private func curve(isCurrent: Bool) -> String {
-        guard isCurrent else { return "HOLD TO PAGE" }
-        if holdStart != nil { return "KEEP HOLDING" }
+        guard isCurrent else { return "TAP TO PAGE" }
+        if recordStart != nil { return "LET GO TO SEND" }
         switch phase {
-        case .ready: return "HOLD TO PAGE"
+        case .ready: return "TAP TO PAGE"
         case .sending: return "SENDING"
         case .sent: return "PAGED"
-        case .failed: return "HOLD TO RETRY"
+        case .failed: return "TAP TO RETRY"
         }
     }
 
     @ViewBuilder
     private func middle(isCurrent: Bool, ink: Color, d: CGFloat) -> some View {
-        if isCurrent, let holdStart {
-            TimelineView(.periodic(from: holdStart, by: 0.1)) { context in
-                let left = max(Double(hold) - context.date.timeIntervalSince(holdStart), 0)
-                Text("\(Int(left.rounded(.up)))")
-                    .font(.system(size: d * 0.34, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
+        if isCurrent, let recordStart {
+            TimelineView(.periodic(from: recordStart, by: 0.5)) { context in
+                let seconds = Int(min(context.date.timeIntervalSince(recordStart), PagerVoiceRecorder.longest))
+                VStack(spacing: d * 0.015) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: d * 0.2, weight: .semibold))
+                    Text(String(format: "0:%02d", seconds))
+                        .font(.system(size: d * 0.12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
             }
         } else if isCurrent, phase == .sending {
             ProgressView().tint(ink)
@@ -187,22 +223,54 @@ struct PagerView: View {
         }
     }
 
-    /// Fills around the middle button while it is held, and stays full while the page goes out.
+    /// Fills around the middle button while it is held toward a voice message, then again over the
+    /// longest a message can be while it records, and stays full while the page goes out.
     @ViewBuilder
     private var ring: some View {
-        if let holdStart {
-            TimelineView(.animation) { context in
-                let progress = min(context.date.timeIntervalSince(holdStart) / Double(hold), 1)
-                ZStack {
-                    Circle().stroke(.white.opacity(0.16), lineWidth: 4)
-                    Circle().trim(from: 0, to: progress)
-                        .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .padding(2)
-            }
+        if let recordStart {
+            progressRing(from: recordStart, over: PagerVoiceRecorder.longest)
+        } else if let holdStart {
+            progressRing(from: holdStart, over: Double(hold))
         } else if phase == .sending || phase == .sent {
             Circle().stroke(.white, lineWidth: 4).padding(2)
+        }
+    }
+
+    private func progressRing(from start: Date, over seconds: TimeInterval) -> some View {
+        TimelineView(.animation) { context in
+            let progress = min(context.date.timeIntervalSince(start) / seconds, 1)
+            ZStack {
+                Circle().stroke(.white.opacity(0.16), lineWidth: 4)
+                Circle().trim(from: 0, to: progress)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .padding(2)
+        }
+    }
+
+    /// Under the button: why a page did not go out, or the last voice message, to play it again.
+    @ViewBuilder
+    private var footer: some View {
+        if case let .failed(why) = phase {
+            Text(why)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 12)
+                .allowsHitTesting(false)
+        } else if let page = pager.lastVoice, Date().timeIntervalSince(page.at) < 60 * 60, recordStart == nil {
+            Button {
+                pager.playVoice(page)
+            } label: {
+                Label("\(pager.settings.label(for: page.from) ?? page.fromName), \(page.voice?.seconds ?? 1) s",
+                      systemImage: "play.fill")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -228,9 +296,10 @@ struct PagerView: View {
 
     // MARK: - Holding
 
-    /// The hold begins: a tap on the wrist each second, and the page once it has lasted.
-    private func startHold(_ button: PagerButton) {
-        guard holdStart == nil, phase != .sending else { return }
+    /// The press begins: a tap on the wrist each second, and a voice message once it has lasted.
+    private func pressBegan(_ button: PagerButton) {
+        guard holdStart == nil, recordStart == nil, phase != .sending else { return }
+        pressRecorded = false
         phase = .ready
         let start = Date()
         holdStart = start
@@ -243,23 +312,74 @@ struct PagerView: View {
                 guard !Task.isCancelled, holdStart == start else { return }
                 if second < seconds { WKInterfaceDevice.current().play(.click) }
             }
-            send(button)
+            startRecording(button)
         }
     }
 
-    /// Let go, or the carousel moved: the countdown stops and nothing is sent.
+    /// Let go: a voice message being recorded goes out; sooner, the button's tap pages.
+    private func pressEnded(_ button: PagerButton) {
+        holdTask?.cancel()
+        holdTask = nil
+        holdStart = nil
+        if recordStart != nil { finishRecording(button) }
+    }
+
+    /// Held long enough: the voice message starts, the button turning red, for at most 30 seconds.
+    private func startRecording(_ button: PagerButton) {
+        holdTask = nil
+        holdStart = nil
+        pressRecorded = true
+        guard PagerVoiceRecorder.shared.microphoneGranted else {
+            WKInterfaceDevice.current().play(.failure)
+            phase = .failed("Allow the microphone for LoopFollow in the watch's Settings")
+            return
+        }
+        guard PagerVoiceRecorder.shared.start() else {
+            WKInterfaceDevice.current().play(.failure)
+            phase = .failed("The microphone is not available")
+            return
+        }
+        let start = Date()
+        recordStart = start
+        WKInterfaceDevice.current().play(.start)
+        holdTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PagerVoiceRecorder.longest * 1_000_000_000))
+            guard !Task.isCancelled, recordStart == start else { return }
+            finishRecording(button)
+        }
+    }
+
+    /// The voice message ends and goes out with the page.
+    private func finishRecording(_ button: PagerButton) {
+        holdTask?.cancel()
+        holdTask = nil
+        recordStart = nil
+        WKInterfaceDevice.current().play(.stop)
+        guard let voice = PagerVoiceRecorder.shared.finish() else {
+            phase = .failed("Too short to send")
+            return
+        }
+        send(button, voice: voice)
+    }
+
+    /// The carousel moved or Pager closed: the hold stops, and a voice message is dropped unsent.
     private func endHold() {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
+        if recordStart != nil {
+            PagerVoiceRecorder.shared.cancel()
+            recordStart = nil
+        }
     }
 
-    private func send(_ button: PagerButton) {
+    private func send(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil) {
+        holdTask?.cancel()
         holdTask = nil
         holdStart = nil
         phase = .sending
         Task { @MainActor in
-            switch await pager.page(button) {
+            switch await pager.page(button, voice: voice) {
             case .sent:
                 WKInterfaceDevice.current().play(.success)
                 phase = .sent
