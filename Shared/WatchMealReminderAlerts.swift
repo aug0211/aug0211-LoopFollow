@@ -123,8 +123,7 @@
                 content.title = "Time to eat"
                 content.body = record.summary.isEmpty ? "Meal reminder" : "Meal reminder: \(record.summary)"
                 content.sound = .default
-                // The watch's profiles offer no Time Sensitive entitlement, so a Focus that
-                // silences LoopFollow may silence this too.
+                // Time sensitive: it comes through a Focus that lets time-sensitive alerts through.
                 content.interruptionLevel = .timeSensitive
                 content.categoryIdentifier = categoryID
                 content.threadIdentifier = record.notificationID
