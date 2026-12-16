@@ -742,15 +742,18 @@ private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double 
 
 /// The Apple Watch rectangular complication's sparkline: up to 3 hours,
 /// Catmull-Rom segments colored by BG over a fading gradient fill, the line
-/// thickening and brightening toward now, over dotted guides. No labels:
-/// the line spans the full width and only its first few points fade in.
+/// thickening and brightening toward now with a glow around it, over dotted
+/// guides, and a light on the newest reading, as on CarPlay. No labels: the
+/// line spans the full width and only its first few points fade in.
 private struct LoopFollowSparkline: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
 
     private static let window: TimeInterval = 3 * 3600
-    private static let topInset: CGFloat = 6
+    private static let topInset: CGFloat = 7
     private static let bottomInset: CGFloat = 4
+    /// The light on the newest reading, at full size; smaller on a short graph.
+    private static let tipHalo: CGFloat = 6.5
 
     private var points: [LARecentReadings.Reading] {
         guard let newest = readings.last?.date else { return [] }
@@ -784,8 +787,11 @@ private struct LoopFollowSparkline: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
             let h = geo.size.height
+            // The light on the newest reading: full size on the lock screen, smaller in the island.
+            let tipScale = min(max(h / 56, 0.55), 1)
+            // Room at the right for the whole light.
+            let w = max(geo.size.width - Self.tipHalo * tipScale - 1, 1)
             let chartH = h - Self.topInset - Self.bottomInset
             let pts = points
             let r = range
@@ -804,7 +810,7 @@ private struct LoopFollowSparkline: View {
 
                     Path { path in
                         path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: w, y: y))
+                        path.addLine(to: CGPoint(x: geo.size.width, y: y))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 0.3, dash: [1, 3]))
                     .foregroundColor(.secondary.opacity(0.15))
@@ -813,17 +819,35 @@ private struct LoopFollowSparkline: View {
                 if screen.count >= 2 {
                     ForEach(0 ..< (screen.count - 1), id: \.self) { i in
                         let t = Double(i) / Double(max(screen.count - 2, 1))
-                        let lineWidth = 0.8 + t * 1.2
+                        let lineWidth = CGFloat(1.0 + t * 1.8)
                         let opacity = 0.35 + 0.65 * min(t * 1.4, 1.0)
+                        // The glow comes in over the newer part of the line.
+                        let glow = min(max((t - 0.2) / 0.5, 0), 1)
                         let color = LACardColor.loopFollowColor((pts[i].mgdl + pts[i + 1].mgdl) / 2, unit: unit)
 
                         Self.segmentFill(screen, i, bottom: Self.topInset + chartH)
                             .fill(LinearGradient(colors: [color.opacity(0.60), color.opacity(0.05)],
                                                  startPoint: .top, endPoint: .bottom))
 
+                        if glow > 0 {
+                            Self.segment(screen, i)
+                                .stroke(color.opacity(0.22 * glow),
+                                        style: StrokeStyle(lineWidth: lineWidth * 3.2, lineCap: .round, lineJoin: .round))
+                        }
+
                         Self.segment(screen, i)
                             .stroke(color.opacity(opacity),
                                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round))
+                    }
+
+                    // The light on the newest reading: a soft glow, a halo, the dot and a bright center.
+                    if let tip = screen.last, let newest = pts.last {
+                        let tipColor = LACardColor.loopFollowColor(newest.mgdl, unit: unit)
+                        let halo = Self.tipHalo * tipScale
+                        Circle().fill(tipColor.opacity(0.14)).frame(width: halo * 3.4, height: halo * 3.4).position(tip)
+                        Circle().fill(tipColor.opacity(0.32)).frame(width: halo * 2, height: halo * 2).position(tip)
+                        Circle().fill(tipColor).frame(width: halo * 1.05, height: halo * 1.05).position(tip)
+                        Circle().fill(Color.white).frame(width: halo * 0.46, height: halo * 0.46).position(tip)
                     }
                 }
             }
@@ -1113,7 +1137,9 @@ enum StandardMetrics {
     /// The time since the reading under the BG: about four fifths of its size, and lighter.
     static let timerUIFont = rounded(37, .regular)
     /// Between the BG's baseline and the time's cap height.
-    static let timerGap: CGFloat = 9
+    static let timerGap: CGFloat = 12
+    /// The time's digits start a little left of the BG's, which are bolder and larger.
+    static let timerIndent: CGFloat = 1.5
 
     /// 60 pt, a little to spare; 27 less while the override strip shows, and 22 less while
     /// the CGM line shows.
@@ -1297,6 +1323,7 @@ private struct StandardTimer: View {
             .foregroundStyle(.white.opacity(0.9))
             .lineLimit(1)
             .trimmedToCaps(StandardMetrics.timerUIFont)
+            .padding(.leading, StandardMetrics.timerIndent)
     }
 }
 
