@@ -1,7 +1,10 @@
 // LoopFollow
 // PagerFace.swift
 
+import CoreText
+import Foundation
 import SwiftUI
+import UIKit
 
 // Fork: Pager. The round Pager button, made after Walkie-Talkie's: the button's color in a soft
 // diagonal gradient, a walkie-talkie in the middle and "HOLD TO PAGE" curved along the bottom.
@@ -100,8 +103,9 @@ struct PagerWalkieTalkie: View {
 }
 
 /// Text set along the bottom of a circle, or its top, reading left to right, each letter upright
-/// toward the middle, as on a round badge. Letters are spaced by their usual widths in the bold
-/// system font.
+/// toward the middle, as on a round badge. Letters are spaced as the bold system font sets them on
+/// a line, kerning included, measured where the letters' middles run, so the top and the bottom
+/// read alike.
 struct PagerCurvedLabel: View {
     let text: String
     /// From the circle's center to the middle of the letters.
@@ -112,14 +116,13 @@ struct PagerCurvedLabel: View {
 
     var body: some View {
         let letters = Array(text)
-        let widths = letters.map { Self.width(of: $0) * size }
-        let total = widths.reduce(0, +)
+        let line = Self.layout(text, size: size)
         ZStack {
             ForEach(letters.indices, id: \.self) { i in
                 // Radians from the middle of the text: along the bottom, from straight down and to
                 // the left for the letters before the middle; along the top, from straight up and to
                 // the right for the letters after it.
-                let along = widths[..<i].reduce(0, +) + widths[i] / 2 - total / 2
+                let along = line.middles[i] - line.width / 2
                 let angle = (atTop ? along : -along) / radius
                 Text(String(letters[i]))
                     .font(.system(size: size, weight: .bold))
@@ -133,17 +136,21 @@ struct PagerCurvedLabel: View {
         .accessibilityLabel(text.capitalized)
     }
 
-    /// About how wide each capital, digit and space is in the bold system font, in ems.
-    private static func width(of letter: Character) -> CGFloat {
-        switch letter {
-        case " ": 0.28
-        case "I", "1": 0.32
-        case "J": 0.52
-        case "M": 0.84
-        case "W": 0.92
-        case "E", "F", "L", "T", "Z": 0.58
-        case "O", "Q", "G", "C", "D", "H", "N", "U": 0.72
-        default: 0.65
+    /// Where the middle of each letter falls along a straight line of the text, and the line's
+    /// width, in the bold system font of `size`, as SwiftUI sets it.
+    private static func layout(_ text: String, size: CGFloat) -> (middles: [CGFloat], width: CGFloat) {
+        let font = UIFont.systemFont(ofSize: size, weight: .bold)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        var middles: [CGFloat] = []
+        var start = 0
+        for letter in text {
+            let end = start + String(letter).utf16.count
+            let from = CTLineGetOffsetForStringIndex(line, start, nil)
+            let to = end < text.utf16.count ? CTLineGetOffsetForStringIndex(line, end, nil) : width
+            middles.append((from + to) / 2)
+            start = end
         }
+        return (middles, width)
     }
 }

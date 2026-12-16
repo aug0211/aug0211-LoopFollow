@@ -250,6 +250,7 @@ enum PagerAppGroup {
     private static let settingsKey = "pagerSettings"
     private static let replyKey = "pagerReply"
     private static let lastVoiceKey = "pagerLastVoice"
+    private static let playedKey = "pagerPlayedVoices"
 
     private static var defaults: UserDefaults? {
         UserDefaults(suiteName: AppGroupID.current())
@@ -284,10 +285,23 @@ enum PagerAppGroup {
         }
     }
 
+    /// The pages whose voice messages played, the last few, so each plays once.
+    static func wasPlayed(_ pageID: String) -> Bool {
+        defaults?.stringArray(forKey: playedKey)?.contains(pageID) == true
+    }
+
+    static func markPlayed(_ pageID: String) {
+        var played = defaults?.stringArray(forKey: playedKey) ?? []
+        guard !played.contains(pageID) else { return }
+        played = Array((played + [pageID]).suffix(20))
+        defaults?.set(played, forKey: playedKey)
+        if lastVoice?.id == pageID { lastVoice = nil }
+    }
+
     /// Keeps `page` as the one to page back, unless a later one is kept already, and as the last
     /// voice message when it carries one.
     static func received(_ page: PagePayload) {
-        if page.voice != nil, (lastVoice?.at ?? .distantPast) <= page.at { lastVoice = page }
+        if page.voice != nil, !wasPlayed(page.id), (lastVoice?.at ?? .distantPast) <= page.at { lastVoice = page }
         if let current = reply, current.at > page.at { return }
         reply = page
     }

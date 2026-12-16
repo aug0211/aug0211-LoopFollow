@@ -43,7 +43,9 @@ final class WatchPager: ObservableObject {
     /// Reads the page waiting again: the notification extension keeps the ones that come in.
     func refresh() {
         reply = PagerAppGroup.reply
+        if let voice = PagerAppGroup.lastVoice, !PagerVoiceFiles.playable(voice) { expireVoice(voice) }
         lastVoice = PagerAppGroup.lastVoice
+        PagerVoiceFiles.removeOld()
     }
 
     func received(_ page: PagePayload) {
@@ -54,16 +56,32 @@ final class WatchPager: ObservableObject {
         if page.voice != nil, WKApplication.shared().applicationState == .active { playVoice(page) }
     }
 
-    /// Plays the page's voice message, fetching it first if the notification extension could not.
+    /// Plays the page's voice message, once, within five minutes of the page, fetching it first if
+    /// the notification extension could not. Played or too old, it is gone.
     func playVoice(_ page: PagePayload) {
-        guard let voice = page.voice else { return }
-        if PagerVoiceRecorder.shared.play(pageID: page.id) { return }
-        guard let hubURL = WatchHubAppGroup.hubURL else { return }
-        Task {
-            if await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL) != nil {
-                PagerVoiceRecorder.shared.play(pageID: page.id)
-            }
+        guard page.voice != nil else { return }
+        guard PagerVoiceFiles.playable(page) else {
+            expireVoice(page)
+            return
         }
+        if PagerVoiceRecorder.shared.play(pageID: page.id) {
+            expireVoice(page)
+            return
+        }
+        guard let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL else { return }
+        Task {
+            guard await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL) != nil,
+                  PagerVoiceFiles.playable(page), PagerVoiceRecorder.shared.play(pageID: page.id)
+            else { return }
+            expireVoice(page)
+        }
+    }
+
+    /// The voice message is done with: played, or older than five minutes.
+    private func expireVoice(_ page: PagePayload) {
+        PagerAppGroup.markPlayed(page.id)
+        PagerVoiceFiles.remove(pageID: page.id)
+        lastVoice = PagerAppGroup.lastVoice
     }
 
     /// Tap, tap, then a long buzz, while the app is open. The watch has no long haptic, so a quick

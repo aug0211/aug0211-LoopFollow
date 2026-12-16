@@ -92,16 +92,20 @@ final class PagerVoiceRecorder {
         deactivate()
     }
 
-    /// Plays the page's voice message, unless it is playing already; false when there is none.
+    /// Plays the page's voice message, unless it is playing already, and drops its file, so it
+    /// plays once; false when there is none.
     @discardableResult
     func play(pageID: String) -> Bool {
         if playingPage == pageID, player?.isPlaying == true { return true }
-        guard recorder == nil, let url = PagerVoiceFiles.saved(for: pageID) else { return false }
+        guard recorder == nil, let url = PagerVoiceFiles.saved(for: pageID),
+              let clip = try? Data(contentsOf: url)
+        else { return false }
+        PagerVoiceFiles.remove(pageID: pageID)
         stopPlaying()
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
-        guard let player = try? AVAudioPlayer(contentsOf: url) else { return false }
+        guard let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue) else { return false }
         player.volume = 1
         guard player.play() else { return false }
         self.player = player

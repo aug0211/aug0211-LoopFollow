@@ -249,7 +249,8 @@ struct PagerView: View {
         }
     }
 
-    /// Under the button: why a page did not go out, or the last voice message, to play it again.
+    /// Under the button: why a page did not go out, or a voice message not yet played, for five
+    /// minutes after its page.
     @ViewBuilder
     private var footer: some View {
         if case let .failed(why) = phase {
@@ -260,17 +261,21 @@ struct PagerView: View {
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, 12)
                 .allowsHitTesting(false)
-        } else if let page = pager.lastVoice, Date().timeIntervalSince(page.at) < 60 * 60, recordStart == nil {
-            Button {
-                pager.playVoice(page)
-            } label: {
-                Label("\(pager.settings.label(for: page.from) ?? page.fromName), \(page.voice?.seconds ?? 1) s",
-                      systemImage: "play.fill")
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
+        } else if let page = pager.lastVoice, recordStart == nil {
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+                if PagerVoiceFiles.playable(page) {
+                    Button {
+                        pager.playVoice(page)
+                    } label: {
+                        Label("\(pager.settings.label(for: page.from) ?? page.fromName), \(page.voice?.seconds ?? 1) s",
+                              systemImage: "play.fill")
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
         }
     }
 

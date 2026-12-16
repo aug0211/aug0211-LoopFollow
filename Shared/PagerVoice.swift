@@ -5,7 +5,8 @@ import Foundation
 import UserNotifications
 
 // Fork: Pager voice. Holding a Pager button on the watch records a voice message, sent with the
-// page when it is let go. LF Hub keeps the clip for half an hour; the page's push names it, with a
+// page when it is let go. A voice message is for now: LF Hub keeps the clip five minutes, and the
+// watch plays it once, within five minutes of the page. The page's push names the clip, with a
 // token that fetches it. The watch's notification extension fetches it as the page comes in, keeps
 // it in the App Group for the app to play, and attaches it to the alert.
 
@@ -31,9 +32,16 @@ struct PageVoice: Codable, Equatable {
     var seconds: Int { max(1, Int((Double(ms) / 1000).rounded())) }
 }
 
-/// The voice messages that came in, kept in the App Group a day, one file a page.
+/// The voice messages that came in, kept in the App Group until played, five minutes at most, one
+/// file a page.
 enum PagerVoiceFiles {
-    private static let keptFor: TimeInterval = 24 * 60 * 60
+    /// A voice message plays within this long of its page, or not at all.
+    static let lifetime: TimeInterval = 5 * 60
+
+    /// The page's voice message can still be played: within five minutes, and not played yet.
+    static func playable(_ page: PagePayload) -> Bool {
+        page.voice != nil && Date().timeIntervalSince(page.at) < lifetime && !PagerAppGroup.wasPlayed(page.id)
+    }
 
     private static var directory: URL? {
         guard let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroupID.current())
@@ -71,6 +79,11 @@ enum PagerVoiceFiles {
         return target
     }
 
+    /// Drops the page's voice message.
+    static func remove(pageID: String) {
+        if let url = url(for: pageID) { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// The clip as an alert's attachment. An attachment takes its file away, so it gets a copy.
     static func attachment(for file: URL) -> UNNotificationAttachment? {
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
@@ -79,13 +92,13 @@ enum PagerVoiceFiles {
                                              options: [UNNotificationAttachmentOptionsTypeHintKey: "com.apple.m4a-audio"])
     }
 
-    /// Drops the voice messages older than a day.
-    private static func removeOld() {
+    /// Drops the voice messages older than five minutes.
+    static func removeOld() {
         guard let directory,
               let files = try? FileManager.default.contentsOfDirectory(at: directory,
                                                                        includingPropertiesForKeys: [.contentModificationDateKey])
         else { return }
-        let cutoff = Date().addingTimeInterval(-keptFor)
+        let cutoff = Date().addingTimeInterval(-lifetime)
         for file in files {
             let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, modified < cutoff { try? FileManager.default.removeItem(at: file) }
