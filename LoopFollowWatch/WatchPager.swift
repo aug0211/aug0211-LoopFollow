@@ -67,6 +67,7 @@ final class WatchPager: ObservableObject {
         lastPages[button.target] = Date()
         UserDefaults.standard.set(lastPages, forKey: Self.lastPagesKey)
         if let reply, button.pages(reply.from) {
+            PagerFollowUps.stop(pageID: reply.id)
             PagerAppGroup.reply = nil
             self.reply = nil
         }
@@ -80,8 +81,9 @@ enum WatchPagerAlerts {
 
     static var category: UNNotificationCategory {
         let open = UNNotificationAction(identifier: openAction, title: "Open Pager", options: [.foreground])
+        // Dismissing the page reaches the app too, which stops the alerts that follow it.
         return UNNotificationCategory(identifier: PagePayload.category, actions: [open], intentIdentifiers: [],
-                                      options: [])
+                                      options: [.customDismissAction])
     }
 
     /// The page an answer to its alert opens: a tap on it or Open Pager. Nil for anything else.

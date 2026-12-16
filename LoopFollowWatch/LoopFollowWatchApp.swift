@@ -140,7 +140,11 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         if let commandID = response.notification.request.content.userInfo[WatchMealReminderAlerts.commandIDKey] as? String {
             WatchMealReminderAlerts.removeAlerts(forCommandID: commandID)
         }
-        // Fork: Pager. Opening a page's alert shows Pager, on the button that pages the sender back.
+        // Fork: Pager. Any answer to a page stops the alerts that follow it; opening it shows
+        // Pager, on the button that pages the sender back.
+        if let page = PagePayload(userInfo: response.notification.request.content.userInfo) {
+            PagerFollowUps.stop(pageID: page.id)
+        }
         if let page = WatchPagerAlerts.opened(response) {
             Task { @MainActor in WatchPager.shared.opened(page) }
         }

@@ -38,11 +38,14 @@ final class NotificationService: UNNotificationServiceExtension {
         }
 
         // Pager: a page, named as this watch's Pager names the sender, and kept so Pager opens on
-        // the button that pages them back.
+        // the button that pages them back. A few more alerts follow it, for more taps on the wrist.
         if let page = PagePayload(userInfo: request.content.userInfo) {
             PagerAppGroup.received(page)
             content.title = PagerAppGroup.title(for: page)
-            deliver(content)
+            Task {
+                await PagerFollowUps.schedule(after: content, page: page)
+                self.deliver(content)
+            }
             return
         }
 

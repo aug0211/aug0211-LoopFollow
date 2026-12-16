@@ -2,6 +2,7 @@
 // Pager.swift
 
 import Foundation
+import UserNotifications
 
 // Fork: Pager. A family member pages one person, or everyone, from the watch's Pager page, through
 // LF Hub (POST /v1/pager/page). Each phone sets its own buttons and hold time; its watch gets them
@@ -94,6 +95,46 @@ enum PagerID {
         UUID(uuidString: id)?.uuidString ?? id.uppercased()
     }
 }
+
+/// The Pager beep: a two-way radio's roger beep, in the LoopFollow app and in its watch app.
+enum PagerSound {
+    static let name = "Pager_Beep.wav"
+}
+
+#if os(watchOS)
+    /// More taps on the wrist: the watch's notification extension follows each page with a few
+    /// alerts, a couple of seconds apart, each with the beep and a tap, until the page is answered.
+    /// They go in Notification Center with the page.
+    enum PagerFollowUps {
+        /// Seconds after the page, one alert each.
+        static let offsets: [TimeInterval] = [2, 4, 6]
+
+        static func ids(for pageID: String) -> [String] {
+            offsets.indices.map { "lfpage-\(pageID)-\($0 + 1)" }
+        }
+
+        /// The page's alert again at each offset, a critical alert when the page is one.
+        static func schedule(after content: UNNotificationContent, page: PagePayload) async {
+            let center = UNUserNotificationCenter.current()
+            let sound = UNNotificationSoundName(PagerSound.name)
+            for (id, offset) in zip(ids(for: page.id), offsets) {
+                guard let followUp = content.mutableCopy() as? UNMutableNotificationContent else { continue }
+                followUp.sound = content.interruptionLevel == .critical
+                    ? .criticalSoundNamed(sound, withAudioVolume: 1)
+                    : UNNotificationSound(named: sound)
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: offset, repeats: false)
+                try? await center.add(UNNotificationRequest(identifier: id, content: followUp, trigger: trigger))
+            }
+        }
+
+        /// The page was answered, opened or dismissed: its alerts still to come are dropped, and those shown.
+        static func stop(pageID: String) {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: ids(for: pageID))
+            center.removeDeliveredNotifications(withIdentifiers: ids(for: pageID))
+        }
+    }
+#endif
 
 /// A page as it arrives in a push from LF Hub (`lfPage`).
 struct PagePayload: Codable, Equatable {
