@@ -1441,17 +1441,19 @@ private struct SmallCard: View {
         }
     }
 
-    /// The override and temp target on a glass pill under the BG, while one is on.
+    /// The override and temp target on a glass pill under the BG, while one is on: purple while an
+    /// override is on, as on the lock screen's strip.
     @ViewBuilder
     private var adjustments: some View {
         if let text = SmallMetrics.adjustmentsText(snapshot) {
+            let overrideOn = SlimAdjustments(snapshot: snapshot).overrideName != nil
             Text(text)
                 .font(Font(sizes.detail as CTFont))
                 .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
                 .trimmedToCaps(sizes.detail)
                 .padding(.horizontal, sizes.pillHorizontalPadding)
                 .padding(.vertical, sizes.pillVerticalPadding)
-                .background { SmallGlass() }
+                .background { SmallGlass(tint: overrideOn ? SlimMetrics.overrideFill : nil) }
                 .padding(.top, sizes.rowSpacing)
         }
     }
@@ -1780,12 +1782,14 @@ private enum SmallMetrics {
     }
 }
 
-/// The glass under the CarPlay card's pills: a light frosted fill, a shine across the top and a
-/// brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
+/// The glass under the CarPlay card's pills: a light frosted fill, or `tint`, a shine across the top
+/// and a brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
 private struct SmallGlass: View {
+    var tint: Color?
+
     var body: some View {
         ZStack {
-            Capsule().fill(SmallMetrics.glassFill)
+            Capsule().fill(tint ?? SmallMetrics.glassFill)
             Capsule().fill(SmallMetrics.glassShine)
             Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
         }
