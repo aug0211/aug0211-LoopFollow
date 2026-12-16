@@ -77,6 +77,42 @@ enum WatchHubLink {
         if let device = linkedWatch {
             config["hubWatchDeviceID"] = device.deviceID.uuidString
         }
+        if let owner { config["hubWatchOwner"] = owner }
+        Task { @MainActor in await refreshOwner() }
+    }
+
+    private static let ownerKey = "watchHubOwner"
+    private static let ownerCheckedKey = "watchHubOwnerCheckedAt"
+
+    /// Whose the watch is, as this phone's name on the hub says ("Dad" of "Dad’s iPhone 17 Pro"), so
+    /// the watch names itself after them there: "Dad’s Apple Watch Ultra 3".
+    static var owner: String? {
+        UserDefaults.standard.string(forKey: ownerKey)
+    }
+
+    /// Looks up this phone's name on the hub, at most hourly unless `force`, and sends the watch its
+    /// config again when the owner it gives changed.
+    @MainActor static func refreshOwner(force: Bool = false) async {
+        let defaults = UserDefaults.standard
+        guard offered, force || Date().timeIntervalSince1970 - defaults.double(forKey: ownerCheckedKey) > 3600 else { return }
+        defaults.set(Date().timeIntervalSince1970, forKey: ownerCheckedKey)
+        guard let status = try? await HubClient.shared.status() else { return }
+        let found = owner(ofDeviceName: status.device.name)
+        guard found != owner else { return }
+        if let found { defaults.set(found, forKey: ownerKey) } else { defaults.removeObject(forKey: ownerKey) }
+        PhoneSessionManager.shared.sendConfig()
+    }
+
+    /// The person a phone's name on the hub says it is: what comes before "’s" ("Dad" of "Dad’s
+    /// iPhone 17 Pro"), else before "iPhone" or "iPad" ("Linc" of "Linc iPhone"), else the whole name
+    /// ("Linc"); nil for a name that is only the device ("iPhone").
+    static func owner(ofDeviceName name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cut = ["’s", "'s", " iPhone", " iPad"].compactMap { trimmed.range(of: $0)?.lowerBound }.min()
+        let owner = (cut.map { String(trimmed[..<$0]) } ?? trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = owner.lowercased()
+        guard !owner.isEmpty, !lower.hasPrefix("iphone"), !lower.hasPrefix("ipad"), lower != "device" else { return nil }
+        return owner
     }
 
     /// Keeps the device the watch says it is; empty once it left. Returns whether it changed.
@@ -108,6 +144,7 @@ enum WatchHubLink {
         }
         guard Date().timeIntervalSince(lastInviteAt) > 20 else { return [:] }
         lastInviteAt = Date()
+        await refreshOwner(force: true)
         do {
             let invite = try await watchInvite()
             LogManager.shared.log(category: .hub, message: "Made an invite for the watch")

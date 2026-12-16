@@ -82,6 +82,9 @@ struct WatchConfig: Equatable {
     var hubClientSettings: Data?
     /// The watch's hub device as the iPhone knows it.
     var hubWatchDeviceID: String?
+    /// Fork: whose the watch is, from the iPhone's name on the hub ("Dad" of "Dad’s iPhone 17 Pro"), for
+    /// the name the watch gives itself there.
+    var hubWatchOwner: String?
 
     /// Remote profiles, as the iPhone sent them; nil when profile commands aren't available.
     var therapyProfilesSource: NSDictionary?
@@ -170,6 +173,7 @@ struct WatchConfig: Equatable {
         dict["hubWatchKey"] = hubWatchKey
         if let hubClientSettings { dict["hubClientSettings"] = hubClientSettings }
         if let hubWatchDeviceID { dict["hubWatchDeviceID"] = hubWatchDeviceID }
+        if let hubWatchOwner { dict["hubWatchOwner"] = hubWatchOwner }
         return dict
     }
 
@@ -222,6 +226,7 @@ struct WatchConfig: Equatable {
         hubWatchKey = dict["hubWatchKey"] as? String ?? ""
         hubClientSettings = dict["hubClientSettings"] as? Data
         hubWatchDeviceID = dict["hubWatchDeviceID"] as? String
+        hubWatchOwner = dict["hubWatchOwner"] as? String
         let profiles = dict["therapyProfiles"] as? [String: Any]
         therapyProfilesSource = profiles.map { $0 as NSDictionary }
         therapyProfiles = WatchProfileSet(profiles)
