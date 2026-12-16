@@ -1569,43 +1569,61 @@ private struct SmallGraph: View {
         let shown = Self.recent(readings)
         let plot = Self.plot(shown)
         if plot.points.count >= 2 {
-            let newest = LACardColor.loopFollowColor(shown[shown.count - 1].mgdl, unit: unit)
+            let colors = shown.map { LACardColor.loopFollowColor($0.mgdl, unit: unit) }
+            let newest = colors[colors.count - 1]
+            let points = plot.points
             ZStack {
                 SmallGuidesShape(low: graphValue(plot.low, unit), high: graphValue(plot.high, unit), unit: unit)
                     .stroke(SmallMetrics.guideColor, style: StrokeStyle(lineWidth: 0.5, dash: [1, 3]))
 
-                ForEach(0 ..< (plot.points.count - 1), id: \.self) { i in
-                    let t = Double(i) / Double(max(plot.points.count - 2, 1))
-                    let fade = min(max((t - 0.2) / 0.5, 0), 1)
-                    let color = LACardColor.loopFollowColor((shown[i].mgdl + shown[i + 1].mgdl) / 2, unit: unit)
-                    let width = CGFloat(0.8 + t * 2.2)
+                // One curve, its colors and strength changing smoothly along it, so nothing overlaps
+                // itself: a faint fill, stronger just under the line; the glow over the newer part;
+                // a thin line all along; and a bold line coming in toward now. Shapes and gradients
+                // only, which CarPlay draws.
+                ZStack {
+                    SmallCurveShape(points: points, part: .area)
+                        .fill(Self.along(points, colors) { 0.16 * Self.fade($0) })
+                    SmallCurveShape(points: points, part: .band(SmallMetrics.fillBand))
+                        .fill(Self.along(points, colors) { 0.2 * Self.fade($0) })
+                    SmallCurveShape(points: points, part: .line)
+                        .stroke(Self.along(points, colors) { SmallMetrics.glowOpacity * Self.fade($0) },
+                                style: StrokeStyle(lineWidth: SmallMetrics.glowLineWidth, lineCap: .round, lineJoin: .round))
+                    SmallCurveShape(points: points, part: .line)
+                        .stroke(Self.along(points, colors) { 0.15 + 0.85 * Self.fade($0) },
+                                style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                    SmallCurveShape(points: points, part: .line)
+                        .stroke(Self.along(points, colors) { min(max(($0 - 0.15) / 0.6, 0), 1) },
+                                style: StrokeStyle(lineWidth: SmallMetrics.boldLineWidth, lineCap: .round, lineJoin: .round))
 
-                    SmallGraphShape(points: plot.points, segment: i, fill: true)
-                        .fill(LinearGradient(colors: [color.opacity(0.4 * fade), color.opacity(0)],
-                                             startPoint: .top, endPoint: .bottom))
-
-                    // The glow: a wide, faint stroke under the line. Flat ends, as rounded ones
-                    // overlap at each reading and show as dots along it.
-                    if fade > 0 {
-                        SmallGraphShape(points: plot.points, segment: i)
-                            .stroke(color.opacity(SmallMetrics.glowOpacity * fade),
-                                    style: StrokeStyle(lineWidth: width * SmallMetrics.glowWidth, lineCap: .butt, lineJoin: .round))
-                    }
-
-                    SmallGraphShape(points: plot.points, segment: i)
-                        .stroke(color.opacity(0.15 + 0.85 * fade),
-                                style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .round))
+                    // The newest reading: a halo, the dot and a bright center.
+                    SmallDotShape(points: points, radius: SmallMetrics.haloRadius)
+                        .fill(newest.opacity(0.3))
+                    SmallDotShape(points: points, radius: SmallMetrics.dotRadius)
+                        .fill(newest)
+                    SmallDotShape(points: points, radius: SmallMetrics.dotCenterRadius)
+                        .fill(Color.white)
                 }
-
-                // The newest reading: a halo, the dot and a bright center.
-                SmallDotShape(points: plot.points, radius: SmallMetrics.haloRadius)
-                    .fill(newest.opacity(0.3))
-                SmallDotShape(points: plot.points, radius: SmallMetrics.dotRadius)
-                    .fill(newest)
-                SmallDotShape(points: plot.points, radius: SmallMetrics.dotCenterRadius)
-                    .fill(Color.white)
+                // Room at the right for the whole newest dot. The curve's frame is then exactly as
+                // wide as the plot, so each reading's color sits on the gradient where it is drawn.
+                .padding(.trailing, SmallMetrics.haloRadius + 3.5)
             }
         }
+    }
+
+    /// The older part fades out, toward the pill at the left.
+    private static func fade(_ t: Double) -> Double {
+        min(max((t - 0.2) / 0.5, 0), 1)
+    }
+
+    /// Left to right through each reading's color, at its place across the graph, at the strength
+    /// `strength` gives for its place from the oldest (0) to the newest (1).
+    private static func along(_ points: [CGPoint], _ colors: [Color], strength: (Double) -> Double) -> LinearGradient {
+        let n = min(points.count, colors.count)
+        let stops: [Gradient.Stop] = (0 ..< n).map { i in
+            let t = Double(i) / Double(max(n - 1, 1))
+            return .init(color: colors[i].opacity(strength(t)), location: min(max(points[i].x, 0), 1))
+        }
+        return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
     }
 
     /// The readings in the last 3 hours, oldest first.
@@ -1631,27 +1649,44 @@ private struct SmallGraph: View {
     }
 }
 
-/// One segment of the graph, from points[segment] to the next, drawn into the frame the shape
-/// is given from points 0 to 1 across and down: its line, or with `fill`, its slice of the
-/// fill, closed down to the bottom.
-private struct SmallGraphShape: Shape {
+/// The graph's curve through all its points, given from 0 to 1 across and down, in the frame the
+/// shape is given: the line, the area under it down to the bottom, or a band of `depth` under it.
+private struct SmallCurveShape: Shape {
+    enum Part {
+        case line
+        case area
+        case band(CGFloat)
+    }
+
     let points: [CGPoint]
-    let segment: Int
-    var fill = false
+    let part: Part
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         // Nothing to draw into an empty or unbounded frame.
         guard let plot = SmallPlotArea(rect) else { return path }
         let p = points.map(plot.point)
-        let i = segment
-        guard p.count >= 2, i >= 0, i < p.count - 1 else { return path }
-        let (c1, c2) = catmullRomControls(p, i)
-        path.move(to: p[i])
-        path.addCurve(to: p[i + 1], control1: c1, control2: c2)
-        if fill {
-            path.addLine(to: CGPoint(x: p[i + 1].x, y: rect.maxY))
-            path.addLine(to: CGPoint(x: p[i].x, y: rect.maxY))
+        guard p.count >= 2 else { return path }
+        path.move(to: p[0])
+        for i in 0 ..< p.count - 1 {
+            let (c1, c2) = catmullRomControls(p, i)
+            path.addCurve(to: p[i + 1], control1: c1, control2: c2)
+        }
+        switch part {
+        case .line:
+            break
+        case .area:
+            path.addLine(to: CGPoint(x: p[p.count - 1].x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: p[0].x, y: rect.maxY))
+            path.closeSubpath()
+        case let .band(depth):
+            // Back along the same curve, lowered by `depth`.
+            let down = CGAffineTransform(translationX: 0, y: depth)
+            path.addLine(to: p[p.count - 1].applying(down))
+            for i in stride(from: p.count - 2, through: 0, by: -1) {
+                let (c1, c2) = catmullRomControls(p, i)
+                path.addCurve(to: p[i].applying(down), control1: c2.applying(down), control2: c1.applying(down))
+            }
             path.closeSubpath()
         }
         return path
@@ -1693,13 +1728,12 @@ private struct SmallGuidesShape: Shape {
     }
 }
 
-/// Where the graph's points go in the frame its shapes are given: room above for the glow, below
-/// so the line clears the card's rounded corner, and at the right for the whole newest dot. Nil
-/// for an empty or unbounded frame.
+/// Where the graph's points go in the frame its shapes are given: room above for the glow, and
+/// below so the line clears the card's rounded corner. The curve's frame leaves room at the right
+/// for the newest dot. Nil for an empty or unbounded frame.
 private struct SmallPlotArea {
     private static let top: CGFloat = 4
     private static let bottom: CGFloat = 9
-    private static let trailing = SmallMetrics.haloRadius + 3.5
 
     let rect: CGRect
     var height: CGFloat {
@@ -1707,7 +1741,7 @@ private struct SmallPlotArea {
     }
 
     init?(_ rect: CGRect) {
-        guard rect.width.isFinite, rect.height.isFinite, rect.width > Self.trailing,
+        guard rect.width.isFinite, rect.height.isFinite, rect.width > 0,
               rect.height > Self.top + Self.bottom
         else {
             return nil
@@ -1717,7 +1751,7 @@ private struct SmallPlotArea {
 
     /// A point given from 0 to 1 across and down.
     func point(_ normalized: CGPoint) -> CGPoint {
-        CGPoint(x: rect.minX + normalized.x * (rect.width - Self.trailing),
+        CGPoint(x: rect.minX + normalized.x * rect.width,
                 y: rect.minY + Self.top + normalized.y * height)
     }
 }
@@ -1746,9 +1780,12 @@ private enum SmallMetrics {
     /// The delta and the time beside the BG.
     static let secondaryOpacity: Double = 0.9
     static let guideColor = Color.white.opacity(0.12)
-    /// The glow around the graph's line: this many times its width, this faint.
-    static let glowWidth: CGFloat = 3.2
+    /// The graph's lines: the bold one toward now, and the glow under them, this faint.
+    static let boldLineWidth: CGFloat = 2.8
+    static let glowLineWidth: CGFloat = 7.5
     static let glowOpacity: Double = 0.2
+    /// How deep under the line its fill is stronger.
+    static let fillBand: CGFloat = 10
     /// The dot on the newest reading.
     static let haloRadius: CGFloat = 6.5
     static let dotRadius: CGFloat = 3.4
