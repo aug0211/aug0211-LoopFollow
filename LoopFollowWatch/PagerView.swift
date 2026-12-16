@@ -32,8 +32,14 @@ struct PagerView: View {
 
     private var hold: Int { pager.settings.hold }
 
-    /// The round button's diameter: about three fifths of the screen's width.
-    private static let diameter: CGFloat = min(124, (WKInterfaceDevice.current().screenBounds.width * 0.6).rounded())
+    /// The round button's largest diameter: about two thirds of the screen's width.
+    private static let maxDiameter: CGFloat = min(136, (WKInterfaceDevice.current().screenBounds.width * 0.66).rounded())
+
+    /// The round button as large as the carousel's height leaves room for, ring included, so
+    /// the button in the middle is never cut off.
+    private static func diameter(forHeight height: CGFloat) -> CGFloat {
+        min(maxDiameter, max((height - 2 * ringRoom - 4).rounded(.down), 64))
+    }
 
     /// Room around the button for the ring that fills while it is held.
     private static let ringRoom: CGFloat = 8
@@ -49,8 +55,8 @@ struct PagerView: View {
             } else {
                 VStack(spacing: 2) {
                     // The person the middle button pages, in its color, under the time.
-                    Text(current?.label ?? "")
-                        .font(.system(size: 16, weight: .semibold))
+                    Text(current.map(name) ?? "")
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(current.map { Color(pagerHex: $0.color) } ?? .yellow)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -60,8 +66,8 @@ struct PagerView: View {
                     Text(current.map(note) ?? "")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 8)
                 }
@@ -89,10 +95,11 @@ struct PagerView: View {
 
     private var carousel: some View {
         GeometryReader { geometry in
+            let d = Self.diameter(forHeight: geometry.size.height)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 8) {
                     ForEach(buttons) { button in
-                        chip(button)
+                        chip(button, d: d)
                             .id(button.target)
                             .scrollTransition(.interactive, axis: .vertical) { content, phase in
                                 content
@@ -107,20 +114,19 @@ struct PagerView: View {
                 .scrollTargetLayout()
             }
             // The first and last buttons can come to the middle too.
-            .contentMargins(.vertical, max((geometry.size.height - Self.diameter - 2 * Self.ringRoom) / 2, 0),
-                            for: .scrollContent)
+            .contentMargins(.vertical, max((geometry.size.height - d - 2 * Self.ringRoom) / 2, 0), for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $selection, anchor: .center)
         }
     }
 
     /// One button. The one in the middle pages when held; tapping another brings it to the middle.
-    private func chip(_ button: PagerButton) -> some View {
+    private func chip(_ button: PagerButton, d: CGFloat) -> some View {
         let isCurrent = button.target == current?.target
         return Button {
             if !isCurrent { withAnimation { selection = button.target } }
         } label: {
-            face(button, isCurrent: isCurrent)
+            face(button, isCurrent: isCurrent, d: d)
                 .padding(Self.ringRoom)
                 .overlay { if isCurrent { ring } }
         }
@@ -128,17 +134,16 @@ struct PagerView: View {
             guard isCurrent else { return }
             pressed ? startHold(button) : endHold()
         })
-        .frame(width: Self.diameter + 2 * Self.ringRoom, height: Self.diameter + 2 * Self.ringRoom)
+        .frame(width: d + 2 * Self.ringRoom, height: d + 2 * Self.ringRoom)
     }
 
     /// The round button: what it pages, or the hold's countdown, or how the page went, in the
     /// middle, and what to do curved along the bottom.
-    private func face(_ button: PagerButton, isCurrent: Bool) -> some View {
+    private func face(_ button: PagerButton, isCurrent: Bool, d: CGFloat) -> some View {
         let failed: Bool = if isCurrent, case .failed = phase { true } else { false }
         let fill = failed ? Color(white: 0.36) : Color(pagerHex: button.color)
         let ink: Color = !failed && PagerColors.isLight(button.color) ? Color(red: 0.1, green: 0.08, blue: 0) : .white
         let pressed = isCurrent && (holdStart != nil || phase == .sending)
-        let d = Self.diameter
 
         return ZStack {
             Circle().fill(fill)
@@ -148,11 +153,12 @@ struct PagerView: View {
             Circle().fill(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.14)], startPoint: .center,
                                          endPoint: .bottom))
 
-            middle(button, isCurrent: isCurrent, ink: ink)
+            middle(button, isCurrent: isCurrent, ink: ink, d: d)
                 .foregroundStyle(ink)
-                .offset(y: -d * 0.05)
-            CurvedLabel(text: curve(isCurrent: isCurrent), radius: d / 2 - d * 0.1, size: (d * 0.085).rounded(),
-                        tracking: d * 0.009)
+                .offset(y: -d * 0.07)
+            // The letters' middles sit a little more than half their size in from the edge.
+            CurvedLabel(text: curve(isCurrent: isCurrent), radius: d / 2 - labelSize(d) * 0.62 - d * 0.035,
+                        size: labelSize(d), tracking: d * 0.006)
                 .foregroundStyle(ink)
         }
         .frame(width: d, height: d)
@@ -174,23 +180,22 @@ struct PagerView: View {
     }
 
     @ViewBuilder
-    private func middle(_ button: PagerButton, isCurrent: Bool, ink: Color) -> some View {
-        let d = Self.diameter
+    private func middle(_ button: PagerButton, isCurrent: Bool, ink: Color, d: CGFloat) -> some View {
         if isCurrent, let holdStart {
             TimelineView(.periodic(from: holdStart, by: 0.1)) { context in
                 let left = max(Double(hold) - context.date.timeIntervalSince(holdStart), 0)
                 Text("\(Int(left.rounded(.up)))")
-                    .font(.system(size: d * 0.32, weight: .heavy, design: .rounded))
+                    .font(.system(size: d * 0.36, weight: .heavy, design: .rounded))
                     .monospacedDigit()
             }
         } else if isCurrent, phase == .sending {
             ProgressView().tint(ink)
         } else if isCurrent, phase == .sent {
-            Image(systemName: "checkmark").font(.system(size: d * 0.26, weight: .heavy))
+            Image(systemName: "checkmark").font(.system(size: d * 0.3, weight: .heavy))
         } else if isCurrent, case .failed = phase {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.24, weight: .semibold))
+            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.28, weight: .semibold))
         } else {
-            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: d * 0.25, weight: .bold))
+            Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: d * 0.34, weight: .bold))
         }
     }
 
@@ -228,10 +233,20 @@ struct PagerView: View {
         }
     }
 
+    /// The size of the curved label's letters.
+    private func labelSize(_ d: CGFloat) -> CGFloat {
+        (d * 0.1).rounded()
+    }
+
+    /// The button's name, without spaces typed around it.
+    private func name(_ button: PagerButton) -> String {
+        button.label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func note(for button: PagerButton) -> String {
         if case let .failed(why) = phase { return why }
         if let reply = pager.reply, !button.pagesEveryone, button.target == reply.from {
-            return "\(button.label) paged \(Self.time(reply.at))"
+            return "\(name(button)) paged \(Self.time(reply.at))"
         }
         if let last = pager.lastPages[button.target] { return "Last page \(Self.time(last))" }
         return "Hold \(hold) s to page"

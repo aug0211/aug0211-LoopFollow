@@ -40,7 +40,7 @@ struct PagerSettings: Codable, Equatable {
     /// The label this phone gives the person, for "Dad paged you"; nil without a button for them.
     func label(for personID: String) -> String? {
         let id = PagerID.normalized(personID)
-        return buttons.first { $0.target == id }?.label
+        return buttons.first { $0.target == id }?.label.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// For the watch's settings, which travel as a property list.
