@@ -212,7 +212,7 @@ private struct LockScreenLiveActivityView: View {
 
             if let sensorState = s.cgmSensorState {
                 Text("CGM: \(sensorState)")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold)) // Fork: Simple's font
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
@@ -242,13 +242,13 @@ private struct LockScreenLiveActivityView: View {
 
                         VStack(spacing: 4) {
                             Text("Not Looping")
-                                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                .font(.system(size: 20, weight: .heavy)) // Fork: Simple's font
                                 .foregroundStyle(.white)
                                 .tracking(1.5)
 
                             if let sensorState = state.snapshot.cgmSensorState {
                                 Text("CGM: \(sensorState)")
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 14, weight: .semibold)) // Fork: Simple's font
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
                                     .minimumScaleFactor(0.8)

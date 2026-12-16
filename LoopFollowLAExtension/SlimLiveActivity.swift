@@ -1001,11 +1001,15 @@ private struct SlimSlots: View {
     let prefix: String
     let suffix: String
     let alignment: Alignment
+    /// A ticking slot's digits at their natural widths, for the Standard card's time; the room
+    /// it takes is still its stand-in's in tabular digits, so its neighbors stay put.
+    let naturalDigits: Bool
 
     @Environment(\.isLuminanceReduced) private var reduced
 
     init(_ slots: [SlimSlotOption], _ snapshot: GlucoseSnapshot, separator: String = " ",
-         unitSpacing: String, prefix: String = "", suffix: String = "", alignment: Alignment)
+         unitSpacing: String, prefix: String = "", suffix: String = "", alignment: Alignment,
+         naturalDigits: Bool = false)
     {
         self.slots = slots
         self.snapshot = snapshot
@@ -1014,6 +1018,7 @@ private struct SlimSlots: View {
         self.prefix = prefix
         self.suffix = suffix
         self.alignment = alignment
+        self.naturalDigits = naturalDigits
     }
 
     var body: some View {
@@ -1026,7 +1031,7 @@ private struct SlimSlots: View {
                 let template = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
                                           clock24h: clock24h, reduced: reduced, template: true) ?? Text("")
                 // Tabular digits keep a ticking slot as wide as its stand-in every second.
-                SizedByTemplate(text: full.monospacedDigit(),
+                SizedByTemplate(text: naturalDigits ? full : full.monospacedDigit(),
                                 template: (Text(prefix) + template + Text(suffix)).monospacedDigit(),
                                 alignment: alignment)
             } else {
@@ -1132,37 +1137,36 @@ enum StandardMetrics {
     /// Least room on each side of the divider.
     static let dividerGap: CGFloat = 8
 
-    /// BG, arrow and delta, the last two raised so their middles are level with the
+    /// The card is set in Simple's font, the regular San Francisco, with digits at their natural
+    /// widths. BG, arrow and delta, the last two raised so their middles are level with the
     /// BG's, half its cap height up.
-    static let glucoseUIFont = rounded(46, .bold)
-    static let arrowUIFont = rounded(32, .bold)
-    static let deltaUIFont = rounded(28, .semibold)
+    static let glucoseUIFont = UIFont.systemFont(ofSize: 42, weight: .bold)
+    static let arrowUIFont = UIFont.systemFont(ofSize: 29, weight: .bold)
+    static let deltaUIFont = UIFont.systemFont(ofSize: 26, weight: .semibold)
+    static let glucoseFont = Font(glucoseUIFont as CTFont)
+    static let arrowFont = Font(arrowUIFont as CTFont)
     static let deltaFont = Font(deltaUIFont as CTFont)
     static let arrowRaise = (glucoseUIFont.capHeight - arrowUIFont.capHeight) / 2
     static let deltaRaise = (glucoseUIFont.capHeight - deltaUIFont.capHeight) / 2
-    static let stripFont = Font.system(size: 12, weight: .semibold, design: .rounded)
+    static let stripFont = Font.system(size: 12, weight: .semibold)
+    static let gridLabelFont = Font.system(size: 12, weight: .semibold)
+    static let gridValueFont = Font.system(size: 16, weight: .bold)
 
     /// The time since the reading under the BG: about four fifths of its size, and lighter.
-    static let timerUIFont = rounded(37, .regular)
+    static let timerUIFont = UIFont.systemFont(ofSize: 34, weight: .regular)
     /// Between the BG's baseline and the time's cap height.
     static let timerGap: CGFloat = 12
     /// How far right of the BG's box to set the time's, so its digits start where the BG's do:
-    /// each digit sits at its own place inside its box, a "1" well in from the left. The time's
-    /// first digit changes as it ticks, so it is lined up as a "0".
+    /// each digit's ink starts a little in from its box, by its own amount. The time's first
+    /// digit changes as it ticks; it is lined up as a "0", what it shows as a reading comes in.
     static func timerIndent(_ s: GlucoseSnapshot) -> CGFloat {
         inkStart(LAFormat.glucose(s), glucoseUIFont) - inkStart("0", timerUIFont)
     }
 
-    /// Where the first character's ink starts inside its box, in `font` with tabular digits.
+    /// Where the first character's ink starts inside its box, in `font`, at its natural width.
     private static func inkStart(_ text: String, _ font: UIFont) -> CGFloat {
         guard let first = text.first else { return 0 }
-        let tabular = font.fontDescriptor.addingAttributes([
-            .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
-                                UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]],
-        ])
-        let line = CTLineCreateWithAttributedString(
-            NSAttributedString(string: String(first), attributes: [.font: UIFont(descriptor: tabular, size: font.pointSize)])
-        )
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(first), attributes: [.font: font]))
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         return bounds.isEmpty || !bounds.minX.isFinite ? 0 : bounds.minX
     }
@@ -1174,12 +1178,6 @@ enum StandardMetrics {
         if SlimAdjustments(snapshot: s).isActive { height -= 27 }
         if s.cgmSensorState != nil { height -= 22 }
         return max(height, 20)
-    }
-
-    private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-        let font = UIFont.systemFont(ofSize: size, weight: weight)
-        guard let descriptor = font.fontDescriptor.withDesign(.rounded) else { return font }
-        return UIFont(descriptor: descriptor, size: size)
     }
 }
 
@@ -1204,8 +1202,7 @@ struct StandardTopRow: View {
             VStack(alignment: .leading, spacing: StandardMetrics.timerGap) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(LAFormat.glucose(snapshot))
-                        .font(.system(size: 46, weight: .bold, design: .rounded))
-                        .monospacedDigit()
+                        .font(StandardMetrics.glucoseFont)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.78)
@@ -1213,7 +1210,7 @@ struct StandardTopRow: View {
                         .layoutPriority(3)
 
                     Text(LAFormat.trendArrow(snapshot))
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(StandardMetrics.arrowFont)
                         .foregroundStyle(.white.opacity(0.95))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -1272,11 +1269,10 @@ private struct StandardGrid: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(option.gridLabel)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(StandardMetrics.gridLabelFont)
                     .foregroundStyle(.white.opacity(0.78))
                 Text(Self.value(option, snapshot))
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .monospacedDigit()
+                    .font(StandardMetrics.gridValueFont)
                     .foregroundStyle(.white)
             }
             .lineLimit(1)
@@ -1302,7 +1298,6 @@ struct StandardDeltaText: View {
         let delta = LAFormat.delta(snapshot)
         Text(parentheses ? "(\(delta))" : delta)
             .font(StandardMetrics.deltaFont)
-            .monospacedDigit()
             .foregroundStyle(.white.opacity(0.80))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -1344,7 +1339,8 @@ private struct StandardTimer: View {
     let snapshot: GlucoseSnapshot
 
     var body: some View {
-        SlimSlots([.timeSinceReading], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
+        SlimSlots([.timeSinceReading], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading,
+                  naturalDigits: true)
             .font(Font(StandardMetrics.timerUIFont as CTFont))
             .foregroundStyle(.white.opacity(0.9))
             .lineLimit(1)
