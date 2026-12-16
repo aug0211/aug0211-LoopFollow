@@ -15,6 +15,9 @@ struct WatchWidgetPush: Codable, Equatable {
     var appBundleId: String?
     /// The widget extension's bundle ID, which the hub tries when the watch app's is refused.
     var widgetBundleId: String?
+    /// When watchOS gave the complication this token, as the widget extension saved it; shown on
+    /// the watch's status page. It does not travel to the iPhone or the hub.
+    var savedAt: Date? = nil
 
     /// The client setting LoopFollow Hub reads the token from.
     static let clientSettingKey = "lfWatchWidgetPush"

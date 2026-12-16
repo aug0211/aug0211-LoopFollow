@@ -18,7 +18,8 @@ struct BGWidgetPushHandler: WidgetPushHandler {
             token: pushInfo.token.map { String(format: "%02x", $0) }.joined(),
             active: widgets.contains { $0.kind == Self.complicationKind },
             appBundleId: nil,
-            widgetBundleId: Bundle.main.bundleIdentifier
+            widgetBundleId: Bundle.main.bundleIdentifier,
+            savedAt: Date()
         ).saveToAppGroup()
     }
 }
