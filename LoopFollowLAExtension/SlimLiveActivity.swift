@@ -477,8 +477,9 @@ private func slimCompactLeadingText(_ s: GlucoseSnapshot, _ slot: SlimSlotOption
         text = text + Text(" ") + Text(LAFormat.trendArrow(s))
     }
     guard form.value, !slot.isEmpty else { return text }
-    let value = slimText(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
-                         reduced: reduced, template: template)
+    let value = slot == .metric(.delta) ? islandDelta(s).text
+        : slimText(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
+                   reduced: reduced, template: template)
     return form.parentheses ? text + Text(" (") + value + Text(")") : text + Text(" ") + value
 }
 
@@ -491,9 +492,20 @@ private func slimCompactLeadingString(_ s: GlucoseSnapshot, _ slot: SlimSlotOpti
         text += " " + LAFormat.trendArrow(s)
     }
     guard form.value, !slot.isEmpty else { return text }
-    let value = slimString(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
-                           reduced: reduced)
+    let value = slot == .metric(.delta) ? islandDelta(s).string
+        : slimString(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
+                     reduced: reduced)
     return form.parentheses ? text + " (" + value + ")" : text + " " + value
+}
+
+/// The delta in the compact island, its sign raised 1 pt to the middle of the digits: the font's
+/// plus and minus sit lower and look smaller beside them. A true minus, as wide as the plus.
+private func islandDelta(_ s: GlucoseSnapshot) -> (text: Text, string: String) {
+    let raw = LAFormat.delta(s)
+    guard let first = raw.first, first == "+" || first == "-" else { return (Text(raw), raw) }
+    let sign = first == "+" ? "+" : "\u{2212}"
+    let digits = String(raw.dropFirst())
+    return (Text(sign).baselineOffset(1) + Text(digits), sign + digits)
 }
 
 /// How wide the compact island's left side can get with the status bar clock still
