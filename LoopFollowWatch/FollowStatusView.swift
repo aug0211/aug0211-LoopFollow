@@ -267,6 +267,17 @@ private struct DeviceStatusTab: View {
             StatusRow("Token from", "\(FollowStatusFormat.clock(saved)) (\(FollowStatusFormat.relative(saved)))")
         }
         StatusRow("Sent to hub", hub.complicationSentAt.map { FollowStatusFormat.clock($0) } ?? "Not yet")
+        let code = ComplicationDiagnostics.load()
+        StatusRow("Code ran", code.timelineAt.map {
+            "\(FollowStatusFormat.clock($0)), \(code.timelines)×"
+        } ?? "Never")
+        StatusRow("Push set up", code.pushSetUpAt.map { FollowStatusFormat.clock($0) } ?? "No")
+        StatusRow("Token calls", code.tokenCalls == 0 ? "None" : "\(code.tokenCalls), \(code.tokenKinds.joined(separator: ", "))")
+        if let system = code.system {
+            Text(system)
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+        }
     }
 
     private var updatedSection: some View {

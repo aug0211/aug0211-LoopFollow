@@ -14,6 +14,10 @@ struct BGWidgetPushHandler: WidgetPushHandler {
     init() {}
 
     func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
+        ComplicationDiagnostics.update { state in
+            state.tokenCalls += 1
+            state.tokenKinds = widgets.map(\.kind)
+        }
         WatchWidgetPush(
             token: pushInfo.token.map { String(format: "%02x", $0) }.joined(),
             active: widgets.contains { $0.kind == Self.complicationKind },

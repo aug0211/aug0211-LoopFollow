@@ -33,9 +33,15 @@ struct BGComplicationWidget: Widget {
         .description("Blood glucose with trend and stats.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
         // watchOS 26: LF Hub can push the complication a reload on each new reading.
+        let system = ProcessInfo.processInfo.operatingSystemVersionString
         if #available(iOS 26.0, watchOS 26.0, *) {
+            ComplicationDiagnostics.update { state in
+                state.pushSetUpAt = Date()
+                state.system = system
+            }
             return configuration.pushHandler(BGWidgetPushHandler.self)
         }
+        ComplicationDiagnostics.update { $0.system = system }
         return configuration
     }
 }

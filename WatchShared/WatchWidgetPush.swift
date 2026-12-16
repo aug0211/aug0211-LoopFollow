@@ -62,3 +62,34 @@ extension WatchWidgetPush {
         )
     }
 }
+
+/// Fork: what the BG complication's code did, kept in the App Group for the watch's status page:
+/// when watchOS last ran its timeline and how often, when its push setup was last switched on and
+/// on which watchOS, and how often watchOS delivered it a push token and for which widgets. It shows
+/// where a complication that never gets a push token stops.
+enum ComplicationDiagnostics {
+    struct State: Codable {
+        var timelineAt: Date?
+        var timelines: Int = 0
+        var pushSetUpAt: Date?
+        var system: String?
+        var tokenCalls: Int = 0
+        var tokenKinds: [String] = []
+    }
+
+    private static let key = "complicationDiagnostics"
+
+    private static var appGroup: UserDefaults? {
+        UserDefaults(suiteName: AppGroupID.current())
+    }
+
+    static func load() -> State {
+        appGroup?.data(forKey: key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
+    }
+
+    static func update(_ change: (inout State) -> Void) {
+        var state = load()
+        change(&state)
+        if let data = try? JSONEncoder().encode(state) { appGroup?.set(data, forKey: key) }
+    }
+}
