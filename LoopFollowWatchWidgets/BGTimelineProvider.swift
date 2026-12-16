@@ -25,6 +25,10 @@ struct BGTimelineProvider: TimelineProvider {
     }
 
     func getTimeline(in _: Context, completion: @escaping (Timeline<BGEntry>) -> Void) {
+        ComplicationDiagnostics.update { state in
+            state.timelineAt = Date()
+            state.timelines += 1
+        }
         // Try to fetch fresh BG directly from Nightscout. This runs inside
         // the widget extension process — independent of the watch app and its
         // background task budget. It runs on the timeline's own reloads and,
