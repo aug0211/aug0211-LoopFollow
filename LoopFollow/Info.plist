@@ -62,6 +62,8 @@
 	<string>This app requires access to contacts to update a contact image with real-time blood glucose information.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>This app requires Face ID for secure authentication.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Pager records a voice message while you hold its button, and sends it with the page.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 	<key>NSSupportsLiveActivities</key>

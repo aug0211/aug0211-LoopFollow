@@ -9,7 +9,8 @@ import WatchKit
 /// Crown rolls the next one in. A tap on the button pages its person, or everyone. Holding it for the
 /// set time, with a ring filling around it and a tap on the wrist each second, starts a voice
 /// message, the button turning red; letting go sends it with the page. Letting go sooner is a tap;
-/// starting to drag sends nothing.
+/// starting to drag sends nothing. The message button, in the bottom corner, pages with a Quick
+/// Message, or one said or typed.
 struct PagerView: View {
     @ObservedObject private var pager = WatchPager.shared
     /// The target of the button in the middle.
@@ -22,6 +23,11 @@ struct PagerView: View {
     @State private var pressRecorded = false
     @State private var phase: Phase = .ready
     @State private var holdTask: Task<Void, Never>?
+    /// The Quick Messages are showing.
+    @State private var showMessages = false
+
+    /// How long a message that came in shows under its sender's button, until it is answered.
+    private static let messageShown: TimeInterval = 10 * 60
 
     private enum Phase: Equatable {
         case ready
@@ -81,8 +87,21 @@ struct PagerView: View {
                             footer
                                 .padding(.bottom, max(frame.maxY - screen.maxY, 0) + 18)
                         }
+                        .overlay(alignment: .bottomLeading) {
+                            if holdStart == nil, recordStart == nil {
+                                messageButton
+                                    .padding(.leading, 14)
+                                    .padding(.bottom, max(frame.maxY - screen.maxY, 0) + 8)
+                            }
+                        }
                 }
                 .ignoresSafeArea()
+            }
+        }
+        .sheet(isPresented: $showMessages) {
+            PagerMessagesSheet(to: current.map(name) ?? "", messages: pager.settings.messages) { text in
+                showMessages = false
+                if let current { send(current, text: text) }
             }
         }
         .onAppear {
@@ -254,7 +273,8 @@ struct PagerView: View {
     }
 
     /// Under the button: why a page did not go out, or, on the sender's button, a voice message not
-    /// yet played, for five minutes after its page.
+    /// yet played, for five minutes after its page, else the message their page brought, until it is
+    /// answered.
     @ViewBuilder
     private var footer: some View {
         if case let .failed(why) = phase {
@@ -263,13 +283,13 @@ struct PagerView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 48)
                 .allowsHitTesting(false)
-        } else if let page = pager.lastVoice, recordStart == nil, let current,
-                  voiceButton(for: page)?.target == current.target
-        {
-            TimelineView(.periodic(from: .now, by: 5)) { _ in
-                if PagerVoiceFiles.playable(page) {
+        } else if recordStart == nil, let current {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                if let page = pager.lastVoice, voiceButton(for: page)?.target == current.target,
+                   PagerVoiceFiles.playable(page)
+                {
                     Button {
                         pager.playVoice(page)
                     } label: {
@@ -280,9 +300,36 @@ struct PagerView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                } else if let page = pager.reply, let text = page.text,
+                          voiceButton(for: page)?.target == current.target,
+                          context.date.timeIntervalSince(page.at) < Self.messageShown
+                {
+                    Text("“\(text)”")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 48)
+                        .allowsHitTesting(false)
                 }
             }
         }
+    }
+
+    /// The message button: the Quick Messages, and Say or Type….
+    private var messageButton: some View {
+        Button {
+            showMessages = true
+        } label: {
+            Image(systemName: "text.bubble.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.white.opacity(0.17)))
+        }
+        .buttonStyle(.plain)
+        .disabled(phase == .sending)
+        .accessibilityLabel("Send a message")
     }
 
     /// Which button of how many, by the Crown, when there are more than one.
@@ -401,13 +448,13 @@ struct PagerView: View {
         }
     }
 
-    private func send(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil) {
+    private func send(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
         phase = .sending
         Task { @MainActor in
-            switch await pager.page(button, voice: voice) {
+            switch await pager.page(button, voice: voice, text: text) {
             case .sent:
                 WKInterfaceDevice.current().play(.success)
                 phase = .sent
@@ -438,6 +485,39 @@ private struct PressReporting: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
+        }
+    }
+}
+
+/// Fork: the message button's list: the Quick Messages, in the order set on the iPhone, then Say or
+/// Type…, for the watch's dictation, Scribble or keyboard. Picking one pages with it at once.
+private struct PagerMessagesSheet: View {
+    /// Whom the page goes to: the button's name.
+    let to: String
+    let messages: [String]
+    let send: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
+                    Button {
+                        send(message)
+                    } label: {
+                        Text(message)
+                            .font(.body.weight(.medium))
+                            .lineLimit(3)
+                    }
+                }
+                TextFieldLink(prompt: Text("Message")) {
+                    Label("Say or Type…", systemImage: "mic.fill")
+                        .foregroundStyle(.secondary)
+                } onSubmit: { typed in
+                    let text = PagerText.clean(typed)
+                    if !text.isEmpty { send(text) }
+                }
+            }
+            .navigationTitle(to.isEmpty ? "Message" : "To \(to)")
         }
     }
 }

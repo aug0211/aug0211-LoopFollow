@@ -791,6 +791,29 @@ final class HubClient {
         try await send("GET", "/v1/pager/people")
     }
 
+    /// Fork: Pager on the iPhone. Pages a person, by their hub id, or everyone ("all"), with a short
+    /// message and a voice clip when there are; the people it reached, of those it went to.
+    func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?) async throws
+        -> (reached: Int, people: Int)
+    {
+        var query = CharacterSet.urlQueryAllowed
+        query.remove(charactersIn: "&=+?#")
+        let data: Data
+        if let voice {
+            var path = "/v1/pager/voice?to=\(target.addingPercentEncoding(withAllowedCharacters: query) ?? target)&ms=\(voice.ms)"
+            if let text, let encoded = text.addingPercentEncoding(withAllowedCharacters: query) {
+                path += "&text=\(encoded)"
+            }
+            data = try await send("POST", path, rawBody: voice.clip)
+        } else {
+            var body: [String: Any] = ["to": target]
+            if let text { body["text"] = text }
+            data = try await send("POST", "/v1/pager/page", body: body)
+        }
+        let outcome = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return ((outcome?["reached"] as? NSNumber)?.intValue ?? 0, (outcome?["people"] as? NSNumber)?.intValue ?? 0)
+    }
+
     /// Removes another device of the patient from the hub; its key stops working. Admins only.
     func deleteDevice(_ id: UUID) async throws {
         _ = try await send("DELETE", "/v1/devices/\(id.uuidString.lowercased())")

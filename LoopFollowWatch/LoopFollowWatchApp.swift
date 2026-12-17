@@ -150,6 +150,13 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         if let page = PagePayload(userInfo: response.notification.request.content.userInfo) {
             PagerFollowUps.stop(pageID: page.id)
         }
+        if let reply = PagerReplies.reply(response) { // Fork: a Quick Reply pages the sender back, the app unopened
+            Task { @MainActor in
+                await WatchPager.shared.reply(to: reply.page, text: reply.text)
+                completionHandler()
+            }
+            return
+        }
         if let page = WatchPagerAlerts.opened(response) {
             Task { @MainActor in WatchPager.shared.opened(page) }
         }

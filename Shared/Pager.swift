@@ -27,13 +27,31 @@ struct PagerButton: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Pager on one phone and its watch: how long a button is held to page, and the buttons, the
-/// first being where Pager starts.
+/// Pager on one phone and its watch: how long a button is held to page, the buttons, the first
+/// being where Pager starts, and the Quick Messages and Quick Replies, in the order they show.
 struct PagerSettings: Codable, Equatable {
     var holdSeconds: Int = 3
     var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "All", color: PagerColors.purple)]
+    /// Sent with a page from Pager's message button.
+    var messages: [String] = PagerText.defaultMessages
+    /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
+    var replies: [String] = PagerText.defaultReplies
 
     static let holdRange = 1 ... 10
+
+    private enum CodingKeys: String, CodingKey {
+        case holdSeconds, buttons, messages, replies
+    }
+
+    /// Settings saved before a key existed take its default.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = PagerSettings()
+        holdSeconds = try container.decodeIfPresent(Int.self, forKey: .holdSeconds) ?? defaults.holdSeconds
+        buttons = try container.decodeIfPresent([PagerButton].self, forKey: .buttons) ?? defaults.buttons
+        messages = try container.decodeIfPresent([String].self, forKey: .messages) ?? defaults.messages
+        replies = try container.decodeIfPresent([String].self, forKey: .replies) ?? defaults.replies
+    }
 
     var hold: Int { min(max(holdSeconds, Self.holdRange.lowerBound), Self.holdRange.upperBound) }
 
@@ -226,6 +244,8 @@ struct PagePayload: Codable, Equatable {
     let at: Date
     /// The voice message it carries, if any.
     let voice: PageVoice?
+    /// The short message it carries, if any ("take 1 tab").
+    let text: String?
 
     init?(userInfo: [AnyHashable: Any]) {
         guard let page = userInfo["lfPage"] as? [String: Any], let id = page["id"] as? String,
@@ -237,6 +257,7 @@ struct PagePayload: Codable, Equatable {
         all = page["all"] as? Bool ?? false
         at = (page["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
         voice = PageVoice(page["voice"])
+        text = (page["text"] as? String).map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     static let category = "lfhub-page"
@@ -333,9 +354,10 @@ enum PagerAppGroup {
         reply = page
     }
 
-    /// The alert's title, with the name this watch gives the sender.
-    static func title(for page: PagePayload) -> String {
-        "\(settings.label(for: page.from) ?? page.fromName) paged you"
+    /// The alert's title and body, with the name this watch gives the sender.
+    static func alert(for page: PagePayload) -> (title: String, body: String?) {
+        PagerText.alert(name: settings.label(for: page.from) ?? page.fromName, text: page.text, all: page.all,
+                        voiceSeconds: page.voice?.seconds)
     }
 }
 
@@ -429,6 +451,129 @@ enum PagerVoiceFiles {
         for file in files {
             let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, modified < cutoff { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+}
+
+// Fork: Pager messages. A page can carry a short message: a Quick Message picked on Pager, or one
+// said or typed there, or a Quick Reply picked on a page's alert, which pages the sender back. Each
+// phone keeps its own lists under Settings → Pager, in the order they show, and its watch gets them
+// with the rest of Pager's settings.
+
+/// A page's message, and how its alert shows it. LF Hub builds the alert by the same rule
+/// (PageAlertText), and the watch builds it again with the name it gives the sender.
+enum PagerText {
+    /// The most characters, the sender's name, ": " and "…" included, of a title that shows whole:
+    /// about a line in Notification Center on a 42 mm watch.
+    static let titleLimit = 15
+    /// The longest message a page carries; LF Hub refuses longer.
+    static let maxLength = 100
+    /// The Quick Replies a page's alert offers, the first in the list; Reply… comes after them.
+    static let alertReplies = 3
+
+    static let defaultMessages = ["Take 1 tab", "Check your BG", "Call me", "Come home"]
+    static let defaultReplies = ["On it", "Done", "Call me"]
+
+    /// The message's words with single spaces, line breaks included, at most `maxLength` characters.
+    static func clean(_ raw: String) -> String {
+        let words = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        return String(words.joined(separator: " ").prefix(maxLength))
+    }
+
+    /// The alert of a page: "Dad paged you" alone; "Dad: take 1 tab" with a message that fits the
+    /// title, and otherwise the title cut after the last whole word that fits, with "…", and the
+    /// whole message as the body's first line. The body ends with "Paged everyone" or the voice
+    /// message's length, as a page without a message.
+    static func alert(name: String, text: String?, all: Bool, voiceSeconds: Int?) -> (title: String, body: String?) {
+        let info: String? = voiceSeconds.map { all ? "Voice message to everyone, \($0)s" : "Voice message, \($0)s" }
+            ?? (all ? "Paged everyone" : nil)
+        guard let text, !text.isEmpty else { return ("\(name) paged you", info) }
+        let title = Array("\(name): \(text)")
+        guard let cut = cutIndex(title, nameLength: name.count) else { return ("\(name): \(text)", info) }
+        let shown = trimmingTrailingSpace(String(title[..<cut])) + "…"
+        return (shown, info.map { "\(text)\n\($0)" } ?? text)
+    }
+
+    /// What of the message shows on the title line after "Name: ", and the rest, which shows only
+    /// in the body; the rest is empty when the whole message fits.
+    static func titleSplit(name: String, text: String) -> (shown: String, rest: String) {
+        let title = Array("\(name): \(text)")
+        let start = name.count + 2
+        guard let cut = cutIndex(title, nameLength: name.count) else { return (text, "") }
+        guard cut > start else { return ("", text) }
+        let shown = trimmingTrailingSpace(String(title[start ..< cut]))
+        let rest = String(title[cut...]).trimmingCharacters(in: .whitespaces)
+        return (shown, rest)
+    }
+
+    /// How many characters of `title` stay before "…": up to the last space that leaves room for it,
+    /// after the message's first word, else all the room. Nil when the title fits whole.
+    private static func cutIndex(_ title: [Character], nameLength: Int) -> Int? {
+        guard title.count > titleLimit else { return nil }
+        let room = titleLimit - 1
+        let nameEnd = nameLength + 2
+        var index = room
+        while index > nameEnd {
+            if title[index] == " " { return index }
+            index -= 1
+        }
+        return room
+    }
+
+    private static func trimmingTrailingSpace(_ text: String) -> String {
+        var text = text
+        while text.last?.isWhitespace == true {
+            text.removeLast()
+        }
+        return text
+    }
+}
+
+/// The Quick Replies on a page's alert: the first `PagerText.alertReplies`, each a button that pages
+/// the sender back with it, and Reply…, to say or type one. They answer without opening the app.
+enum PagerReplies {
+    /// A Quick Reply's action: this, then the reply itself.
+    static let actionPrefix = "lfhub.page.reply:"
+    /// Reply…, which asks for the message.
+    static let typedAction = "lfhub.page.reply.typed"
+
+    /// A page's alert category with `replies`, the first `PagerText.alertReplies` of them, and Reply….
+    static func category(_ replies: [String]) -> UNNotificationCategory {
+        var seen = Set<String>()
+        let quick = replies.map(PagerText.clean).filter { !$0.isEmpty && seen.insert($0).inserted }
+        var actions: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
+            UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
+        }
+        actions.append(UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
+                                                     textInputButtonTitle: "Send", textInputPlaceholder: "Message"))
+        // Dismissing the page reaches the app too, which stops the alerts that follow it on the watch.
+        return UNNotificationCategory(identifier: PagePayload.category, actions: actions, intentIdentifiers: [],
+                                      options: [.customDismissAction])
+    }
+
+    /// The page a reply on its alert answers, and the reply; nil for any other answer.
+    static func reply(_ response: UNNotificationResponse) -> (page: PagePayload, text: String)? {
+        guard let page = PagePayload(userInfo: response.notification.request.content.userInfo) else { return nil }
+        let action = response.actionIdentifier
+        let raw: String
+        if action == typedAction, let typed = (response as? UNTextInputNotificationResponse)?.userText {
+            raw = typed
+        } else if action.hasPrefix(actionPrefix) {
+            raw = String(action.dropFirst(actionPrefix.count))
+        } else {
+            return nil
+        }
+        let text = PagerText.clean(raw)
+        return text.isEmpty ? nil : (page, text)
+    }
+
+    /// Puts `category` in place of the page category among those registered, keeping the others.
+    static func register(_ category: UNNotificationCategory) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationCategories { current in
+            var categories = current.filter { $0.identifier != PagePayload.category }
+            categories.insert(category)
+            center.setNotificationCategories(categories)
         }
     }
 }

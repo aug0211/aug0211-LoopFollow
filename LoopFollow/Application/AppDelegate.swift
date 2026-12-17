@@ -214,6 +214,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             AlarmManager.shared.performSnooze(0)
         }
 
+        if let reply = PagerReplies.reply(response) { // Fork: a Quick Reply pages the sender back, the app unopened
+            Task { @MainActor in
+                await PhonePager.shared.reply(to: reply.page, text: reply.text)
+                completionHandler()
+            }
+            return
+        }
+
         completionHandler()
     }
 

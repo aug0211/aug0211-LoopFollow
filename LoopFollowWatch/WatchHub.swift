@@ -576,17 +576,26 @@ final class WatchHub: ObservableObject {
 
     /// Fork: Pager. Pages a person, by their hub id, or everyone (`PagerButton.everyone`), with a
     /// voice message when there is one: an AAC clip and its length in milliseconds.
-    func page(to target: String, voice: (clip: Data, ms: Int)? = nil) async -> PageResult {
+    func page(to target: String, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) async -> PageResult {
         guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
+        // A message, if any: "take 1 tab".
+        let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
         do {
             let response: (Data, Int)
             if let voice {
-                let to = target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? target
-                response = try await Self.call("POST", "/v1/pager/voice?to=\(to)&ms=\(voice.ms)",
-                                               hubURL: joined.hubURL, key: key, raw: (voice.clip, "audio/mp4"))
+                var query = CharacterSet.urlQueryAllowed
+                query.remove(charactersIn: "&=+?#")
+                let to = target.addingPercentEncoding(withAllowedCharacters: query) ?? target
+                var path = "/v1/pager/voice?to=\(to)&ms=\(voice.ms)"
+                if let message, let encoded = message.addingPercentEncoding(withAllowedCharacters: query) {
+                    path += "&text=\(encoded)"
+                }
+                response = try await Self.call("POST", path, hubURL: joined.hubURL, key: key,
+                                               raw: (voice.clip, "audio/mp4"))
             } else {
-                response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key,
-                                               body: ["to": target])
+                var body: [String: Any] = ["to": target]
+                if let message { body["text"] = message }
+                response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key, body: body)
             }
             let (data, code) = response
             if code == 401 {
