@@ -53,6 +53,7 @@ struct LoopFollowLiveActivityWidget: Widget {
             LockScreenFamilyAdaptiveView(state: context.state,
                                          hubStopped: context.isStale && context.state.reason == "hub")
                 .id(context.state.seq)
+                .environment(\.laActivityStale, context.isStale) // Fork: STALE in the Standard timer
                 .background(
                     LALivenessMarker(
                         seq: context.state.seq,

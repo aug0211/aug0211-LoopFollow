@@ -48,6 +48,7 @@ final class LiveActivityManager {
         }
         startPushToStartTokenObservation()
         startActivityUpdatesObservation()
+        HubLiveActivityRepair.startAdoptingWaitingActivities() // Fork: activities started while the app was not running
 
         // Recolor when a line or the unit changes: readings are colored at the unit's
         // display precision. dropFirst: @Published emits its current value on subscribe;
@@ -149,7 +150,7 @@ final class LiveActivityManager {
     }
 
     @MainActor
-    private func adoptPushToStartActivity(_ activity: Activity<GlucoseLiveActivityAttributes>) {
+    func adoptPushToStartActivity(_ activity: Activity<GlucoseLiveActivityAttributes>) { // Fork: not private, for HubLiveActivityRepair
         if endedOrphanIDs.contains(activity.id) {
             LogManager.shared.log(
                 category: .general,
@@ -234,6 +235,7 @@ final class LiveActivityManager {
             pendingForegroundRestart = false
         }
         bind(to: activity, logReason: "push-to-start-adopt")
+        endOrphanedActivities() // Fork: every other card, not only the one replaced
     }
 
     /// Fires before the app loses focus (lock screen, home button, etc.).
