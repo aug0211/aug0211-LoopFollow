@@ -40,10 +40,13 @@ final class WatchPager: ObservableObject {
     }
 
     /// The iPhone's Pager settings; nil, from an iPhone that has none, keeps the ones the watch has.
+    /// New Quick Replies go on page alerts at once.
     func receive(settings new: PagerSettings?) {
         guard let new, new != settings else { return }
+        let repliesChanged = new.replies != settings.replies
         settings = new
         PagerAppGroup.settings = new
+        if repliesChanged { PagerReplies.register(WatchPagerAlerts.category) }
     }
 
     /// Reads the page waiting again: the notification extension keeps the ones that come in.
@@ -146,31 +149,54 @@ final class WatchPager: ObservableObject {
         return settings.buttons.firstIndex { !$0.pagesEveryone && $0.target == reply.from } ?? 0
     }
 
-    /// Pages the button's person, or everyone, with a voice message when there is one. A page that
-    /// reaches the person waiting to be paged back answers their page.
-    func page(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil) async -> WatchHub.PageResult {
-        let result = await WatchHub.shared.page(to: button.target, voice: voice)
+    /// Pages the button's person, or everyone, with a voice message or a short message when there is
+    /// one. A page that reaches the person waiting to be paged back answers their page.
+    func page(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) async
+        -> WatchHub.PageResult
+    {
+        let result = await WatchHub.shared.page(to: button.target, voice: voice, text: text)
         guard case .sent = result else { return result }
-        lastPages[button.target] = Date()
+        paged(button.target) { button.pages($0) }
+        return result
+    }
+
+    /// A Quick Reply, or one said or typed with Reply…, on a page's alert: pages the sender back
+    /// with it. When it cannot go, an alert says so, since the app may not be open to show it.
+    func reply(to page: PagePayload, text: String) async {
+        let result = await WatchHub.shared.page(to: page.from, text: text)
+        switch result {
+        case .sent:
+            paged(page.from) { $0 == page.from }
+        case let .failed(why):
+            let content = UNMutableNotificationContent()
+            content.title = "Reply not sent"
+            content.body = "\(settings.label(for: page.from) ?? page.fromName): \(text). \(why)."
+            content.sound = .default
+            try? await UNUserNotificationCenter.current()
+                .add(UNNotificationRequest(identifier: "lfpage-reply-\(page.id)", content: content, trigger: nil))
+        }
+    }
+
+    /// A page went to `target`: it is noted, and the page waiting from someone it reached is answered.
+    private func paged(_ target: String, reaches: (String) -> Bool) {
+        lastPages[target] = Date()
         UserDefaults.standard.set(lastPages, forKey: Self.lastPagesKey)
-        if let reply, button.pages(reply.from) {
+        if let reply, reaches(reply.from) {
             PagerFollowUps.stop(pageID: reply.id)
             PagerAppGroup.reply = nil
             self.reply = nil
         }
-        return result
     }
 }
 
-/// Fork: the notification category of a page on the watch, with Open Pager.
+/// Fork: the notification category of a page on the watch: the Quick Replies and Reply…, which page
+/// the sender back without opening the app. A tap on the alert opens Pager.
 enum WatchPagerAlerts {
+    /// Open Pager, which pages' alerts offered before the Quick Replies; still answered.
     static let openAction = "lfhub.page.open"
 
     static var category: UNNotificationCategory {
-        let open = UNNotificationAction(identifier: openAction, title: "Open Pager", options: [.foreground])
-        // Dismissing the page reaches the app too, which stops the alerts that follow it.
-        return UNNotificationCategory(identifier: PagePayload.category, actions: [open], intentIdentifiers: [],
-                                      options: [.customDismissAction])
+        PagerReplies.category(PagerAppGroup.settings.replies)
     }
 
     /// The page an answer to its alert opens: a tap on it or Open Pager. Nil for anything else.

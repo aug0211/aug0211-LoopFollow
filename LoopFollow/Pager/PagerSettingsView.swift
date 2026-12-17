@@ -1,13 +1,15 @@
 // LoopFollow
 // PagerSettingsView.swift
 
+import AVFoundation
 import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Fork: Settings → Pager. How long a Pager button is held on the watch, and the watch's buttons:
-/// whom each pages, what it says and its color. They stay on this phone and its watch; anyone can
-/// change them, whatever their role on LF Hub.
+/// Fork: Settings → Pager. How long a Pager button is held on the watch, the watch's buttons: whom
+/// each pages, what it says and its color, and the Quick Messages and Quick Replies. They stay on
+/// this phone and its watch; anyone can change them, whatever their role on LF Hub. Pager on the
+/// iPhone, above Remote's buttons, is further down this file.
 struct PagerSettingsView: View {
     @ObservedObject private var stored = Storage.shared.pagerSettings
     @State private var people: [PagerPerson] = []
@@ -77,6 +79,22 @@ struct PagerSettingsView: View {
                 }
             }
 
+            Section(
+                header: Text("Messages"),
+                footer: Text("Quick Messages go with a page, from Pager's message button. Quick Replies answer a page right from its alert.")
+            ) {
+                NavigationLink {
+                    PagerTextsEditor(kind: .messages, texts: $stored.value.messages, name: myName)
+                } label: {
+                    LabeledContent("Quick Messages", value: "\(stored.value.messages.count)")
+                }
+                NavigationLink {
+                    PagerTextsEditor(kind: .replies, texts: $stored.value.replies, name: myName)
+                } label: {
+                    LabeledContent("Quick Replies", value: "\(stored.value.replies.count)")
+                }
+            }
+
             if let problem {
                 Section { Text(problem).foregroundStyle(.secondary) }
             }
@@ -91,9 +109,16 @@ struct PagerSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await readCritical() }
         }
-        .onChange(of: stored.value) { _, _ in
+        .onChange(of: stored.value) { old, new in
             PhoneSessionManager.shared.sendConfig()
+            // New Quick Replies go on page alerts at once.
+            if old.replies != new.replies { PagerReplies.register(PagerReplies.category(new.replies)) }
         }
+    }
+
+    /// The name a page from this phone shows, as LF Hub names this phone: "Dad".
+    private var myName: String {
+        people.first(where: \.me)?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Me"
     }
 
     /// The people and Everyone that have no button yet.
@@ -293,5 +318,820 @@ private struct PagerButtonEditor: View {
             }
         }
         .frame(width: 150)
+    }
+}
+
+// MARK: - Quick Messages and Quick Replies
+
+/// Fork: Settings → Pager → Quick Messages or Quick Replies, in the order they show: touch and hold
+/// a row to drag it, swipe it to delete, tap it to edit. Each row shows in full what fits on a page
+/// alert's title line after this phone's name, and dimmed what shows only in the message under it.
+private struct PagerTextsEditor: View {
+    enum Kind {
+        case messages, replies
+    }
+
+    let kind: Kind
+    @Binding var texts: [String]
+    /// The name a page from this phone shows: "Dad".
+    let name: String
+
+    @State private var editing: Editing?
+
+    private struct Editing: Identifiable {
+        let id = UUID()
+        /// The text's place in the list; nil for a new one.
+        let index: Int?
+        let text: String
+    }
+
+    /// The longest list.
+    static let most = 20
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(texts.enumerated()), id: \.element) { index, text in
+                    Button {
+                        editing = Editing(index: index, text: text)
+                    } label: {
+                        row(index: index, text: text)
+                    }
+                    .foregroundStyle(.primary)
+                }
+                .onMove { texts.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { texts.remove(atOffsets: $0) }
+
+                if texts.count < Self.most {
+                    Button {
+                        editing = Editing(index: nil, text: "")
+                    } label: {
+                        Label(kind == .messages ? "Add Message" : "Add Reply", systemImage: "plus.circle.fill")
+                    }
+                }
+            } footer: {
+                footer
+            }
+        }
+        .navigationTitle(kind == .messages ? "Quick Messages" : "Quick Replies")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { EditButton() }
+        .sheet(item: $editing) { item in
+            PagerTextSheet(kind: kind, name: name, original: item.text, isNew: item.index == nil,
+                           taken: Set(texts).subtracting([item.text])) { text in
+                save(text, at: item.index)
+            }
+        }
+    }
+
+    private func row(index: Int, text: String) -> some View {
+        let split = PagerText.titleSplit(name: name, text: text)
+        return HStack(spacing: 10) {
+            if kind == .replies {
+                Image(systemName: "bell.fill")
+                    .font(.footnote)
+                    .foregroundStyle(index < PagerText.alertReplies ? Color.accentColor : Color.clear)
+                    .frame(width: 16)
+            }
+            (Text(split.shown) + Text(split.rest.isEmpty || split.shown.isEmpty ? split.rest : " " + split.rest)
+                .foregroundStyle(.secondary))
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        switch kind {
+        case .messages:
+            Text("Touch and hold to drag into order; the watch lists them the same way. Dimmed words don't fit on the alert's first line after “\(name):” and show in the message below it.")
+        case .replies:
+            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), show on a page's alert, with Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
+        }
+    }
+
+    /// Saves the sheet's text: in its place, or at the end for a new one; nil deletes it.
+    private func save(_ text: String?, at index: Int?) {
+        if let index, texts.indices.contains(index) {
+            if let text { texts[index] = text } else { texts.remove(at: index) }
+        } else if let text {
+            texts.append(text)
+        }
+    }
+}
+
+/// Fork: one Quick Message or Quick Reply, as it is typed, with the page alert it makes.
+private struct PagerTextSheet: View {
+    let kind: PagerTextsEditor.Kind
+    let name: String
+    let original: String
+    let isNew: Bool
+    /// The others in the list; the same one twice is not saved.
+    let taken: Set<String>
+    /// The text to save; nil deletes it.
+    let done: (String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @FocusState private var focused: Bool
+
+    init(kind: PagerTextsEditor.Kind, name: String, original: String, isNew: Bool, taken: Set<String>,
+         done: @escaping (String?) -> Void)
+    {
+        self.kind = kind
+        self.name = name
+        self.original = original
+        self.isNew = isNew
+        self.taken = taken
+        self.done = done
+        _draft = State(initialValue: original)
+    }
+
+    private var cleaned: String { PagerText.clean(draft) }
+    private var duplicate: Bool { taken.contains(cleaned) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(kind == .messages ? "Message" : "Reply", text: $draft, axis: .vertical)
+                        .lineLimit(1 ... 4)
+                        .focused($focused)
+                } footer: {
+                    HStack {
+                        if duplicate { Text("Already in the list") }
+                        Spacer()
+                        Text("\(cleaned.count)/\(PagerText.maxLength)").monospacedDigit()
+                    }
+                }
+
+                Section("On the Alert") {
+                    PagerAlertPreview(name: name, text: cleaned.isEmpty ? nil : cleaned)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+                        .listRowBackground(Color.black)
+                }
+
+                if !isNew {
+                    Section {
+                        Button("Delete", role: .destructive) {
+                            done(nil)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isNew ? "Add" : "Done") {
+                        done(cleaned)
+                        dismiss()
+                    }
+                    .disabled(cleaned.isEmpty || duplicate)
+                }
+            }
+            .onChange(of: draft) { _, new in
+                if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var title: String {
+        switch (kind, isNew) {
+        case (.messages, true): "New Message"
+        case (.messages, false): "Message"
+        case (.replies, true): "New Reply"
+        case (.replies, false): "Reply"
+        }
+    }
+}
+
+/// Fork: a page's alert as the watch shows it in Notification Center: the title on one line, and
+/// the whole message under it when it is too long for the title.
+private struct PagerAlertPreview: View {
+    let name: String
+    let text: String?
+
+    var body: some View {
+        let alert = PagerText.alert(name: name, text: text, all: false, voiceSeconds: nil)
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(Color(pagerHex: PagerColors.yellow))
+                .frame(width: 30, height: 30)
+                .overlay { PagerWalkieTalkie(d: 30).foregroundStyle(.black) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("LOOPFOLLOW")
+                        .font(.caption2.weight(.semibold))
+                    Spacer()
+                    Text("now")
+                        .font(.caption2)
+                }
+                .foregroundStyle(.white.opacity(0.55))
+                Text(alert.title)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let message = alert.body {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(white: 0.16)))
+    }
+}
+
+// MARK: - Pager on the iPhone
+
+/// Fork: Pager on the iPhone: pages through LF Hub, and answers a page's alert with a Quick Reply.
+@MainActor
+final class PhonePager {
+    static let shared = PhonePager()
+
+    enum Outcome: Equatable {
+        case sent
+        case failed(String)
+    }
+
+    /// Pages a person, by their hub id, or everyone, with a short message or a voice message when
+    /// there is one.
+    func page(to target: String, text: String? = nil, voice: (clip: Data, ms: Int)? = nil) async -> Outcome {
+        let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
+        do {
+            let outcome = try await HubClient.shared.pagerPage(to: target, text: message, voice: voice)
+            guard outcome.reached > 0 else { return .failed(outcome.people == 0 ? "No one to page" : "No one reached") }
+            return .sent
+        } catch let error as HubClient.HubError {
+            switch error {
+            case .notConnected: return .failed("Not on LF Hub")
+            case let .http(code, _) where code == 429: return .failed("Too many pages. Wait a minute")
+            case let .http(code, _) where code == 404: return .failed("Not on LF Hub anymore")
+            default: return .failed("No connection to LF Hub")
+            }
+        } catch {
+            return .failed("No connection to LF Hub")
+        }
+    }
+
+    /// A Quick Reply, or one typed with Reply…, on a page's alert: pages the sender back with it. When
+    /// it cannot go, an alert says so, since the app may not be open to show it.
+    func reply(to page: PagePayload, text: String) async {
+        guard case let .failed(why) = await self.page(to: page.from, text: text) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Reply not sent"
+        content.body = "\(Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName): \(text). \(why)."
+        content.sound = .default
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "lfpage-reply-\(page.id)", content: content, trigger: nil))
+    }
+}
+
+/// Fork: records the voice message while a Pager button on the iPhone is held: AAC, one channel,
+/// 16 kHz, as the watch records it, at most 30 seconds.
+@MainActor
+final class PhonePagerRecorder {
+    static let shared = PhonePagerRecorder()
+
+    nonisolated static let longest: TimeInterval = 30
+    /// Shorter than this is a slip, and is not sent.
+    nonisolated static let shortest: TimeInterval = 0.5
+
+    private var recorder: AVAudioRecorder?
+    private var startedAt: Date?
+
+    private var file: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("pager-voice.m4a")
+    }
+
+    /// Whether Pager may use the microphone, asking the first time.
+    func microphoneAllowed() async -> Bool {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return true
+        case .denied: return false
+        default: return await AVAudioApplication.requestRecordPermission()
+        }
+    }
+
+    var microphoneGranted: Bool {
+        AVAudioApplication.shared.recordPermission == .granted
+    }
+
+    /// Starts recording; false when the microphone cannot be used.
+    func start() -> Bool {
+        cancel()
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try session.setActive(true)
+        } catch {
+            return false
+        }
+        try? FileManager.default.removeItem(at: file)
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 16000,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 32000,
+            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
+        ]
+        guard let recorder = try? AVAudioRecorder(url: file, settings: settings),
+              recorder.record(forDuration: Self.longest)
+        else {
+            deactivate()
+            return false
+        }
+        self.recorder = recorder
+        startedAt = Date()
+        return true
+    }
+
+    /// Stops recording: the clip and its length in milliseconds, or nil when it is too short to send.
+    func finish() -> (clip: Data, ms: Int)? {
+        guard let recorder, let startedAt else { return nil }
+        let seconds = min(Date().timeIntervalSince(startedAt), Self.longest)
+        recorder.stop()
+        self.recorder = nil
+        self.startedAt = nil
+        deactivate()
+        guard seconds >= Self.shortest, let clip = try? Data(contentsOf: file), !clip.isEmpty else { return nil }
+        try? FileManager.default.removeItem(at: file)
+        return (clip, Int(seconds * 1000))
+    }
+
+    /// Stops recording and drops the clip.
+    func cancel() {
+        guard let recorder else { return }
+        recorder.stop()
+        recorder.deleteRecording()
+        self.recorder = nil
+        startedAt = nil
+        deactivate()
+    }
+
+    private func deactivate() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Fork: Pager on the iPhone, in the open space above Remote's buttons: the watch's Pager, the same
+/// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; tap to
+/// page; hold to record a voice message; the message button pages with a Quick Message or one said
+/// or typed. Nothing shows, and the space stays open, without LF Hub or Pager buttons.
+struct PhonePagerArea: View {
+    @ObservedObject private var stored = Storage.shared.pagerSettings
+
+    var body: some View {
+        if HubClient.shared.isHubMode, !stored.value.buttons.isEmpty {
+            GeometryReader { space in
+                let side = min(space.size.width, space.size.height)
+                if side >= 150 {
+                    PhonePagerView(settings: stored.value, side: side)
+                        .frame(width: side, height: side)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .padding(.horizontal)
+        } else {
+            Spacer()
+        }
+    }
+}
+
+/// Fork: the watch's Pager (PagerView in the watch app), on the iPhone, at `side` points square.
+/// Sizes are the watch's, on its 205 pt wide screen, scaled to the square.
+private struct PhonePagerView: View {
+    let settings: PagerSettings
+    let side: CGFloat
+
+    /// The target of the button in the middle.
+    @State private var selection: String?
+    /// The middle button is pressed, not yet recording.
+    @State private var holdStart: Date?
+    /// A voice message is being recorded.
+    @State private var recordStart: Date?
+    /// The press became a voice message, so letting go sends that rather than a page.
+    @State private var pressRecorded = false
+    @State private var phase: Phase = .ready
+    @State private var holdTask: Task<Void, Never>?
+    @State private var showMessages = false
+
+    private enum Phase: Equatable {
+        case ready
+        case sending
+        case sent
+        case failed(String)
+    }
+
+    private var buttons: [PagerButton] { settings.buttons }
+    private var current: PagerButton? { buttons.first { $0.target == selection } ?? buttons.first }
+    /// Points on the watch's 205 pt screen, in the square.
+    private var k: CGFloat { side / 205 }
+    private var d: CGFloat { (side * 0.554).rounded() }
+    private var ringRoom: CGFloat { 8 * k }
+
+    var body: some View {
+        carousel
+            .overlay(alignment: .trailing) {
+                dots.padding(.trailing, 7 * k).allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                Text(current.map(name) ?? "")
+                    .font(.system(size: 17 * k, weight: .medium))
+                    .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
+                    .lineLimit(1)
+                    .padding(.top, 16 * k)
+                    .padding(.trailing, 17 * k)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottom) {
+                footer.padding(.bottom, 16 * k)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if holdStart == nil, recordStart == nil {
+                    messageButton
+                        .padding(.leading, 16 * k)
+                        .padding(.bottom, 14 * k)
+                }
+            }
+            .background(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous))
+            .environment(\.colorScheme, .dark)
+            .onAppear {
+                phase = .ready
+                if selection == nil { selection = buttons.first?.target }
+                // Asks for the microphone before the first hold, as the watch does.
+                Task { _ = await PhonePagerRecorder.shared.microphoneAllowed() }
+            }
+            .onDisappear {
+                endHold()
+            }
+            .onChange(of: buttons) { _, _ in
+                if !buttons.contains(where: { $0.target == selection }) { selection = buttons.first?.target }
+            }
+            .onChange(of: selection) { _, _ in
+                endHold()
+                if phase != .sending { phase = .ready }
+            }
+            .sheet(isPresented: $showMessages) {
+                PhonePagerMessagesSheet(to: current.map(name) ?? "", messages: settings.messages) { text in
+                    showMessages = false
+                    if let current { send(current, text: text) }
+                }
+            }
+    }
+
+    // MARK: The carousel
+
+    private var carousel: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                ForEach(buttons) { button in
+                    chip(button)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: side)
+                        .id(button.target)
+                        .scrollTransition(.interactive, axis: .vertical) { content, phase in
+                            content
+                                .scaleEffect(1 - 0.2 * abs(phase.value))
+                                .opacity(1 - 0.55 * abs(phase.value))
+                                .rotation3DEffect(.degrees(-35 * phase.value), axis: (x: 1, y: 0, z: 0),
+                                                  perspective: 0.5)
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $selection, anchor: .center)
+        .scrollDisabled(recordStart != nil)
+    }
+
+    private func chip(_ button: PagerButton) -> some View {
+        let isCurrent = button.target == current?.target
+        return Button {
+            if !isCurrent {
+                withAnimation { selection = button.target }
+            } else if !pressRecorded, phase != .sending {
+                send(button)
+            }
+        } label: {
+            face(button, isCurrent: isCurrent)
+                .padding(ringRoom)
+                .overlay { if isCurrent { ring } }
+        }
+        .buttonStyle(PhonePressReporting { pressed in
+            guard isCurrent else { return }
+            pressed ? pressBegan(button) : pressEnded(button)
+        })
+        .frame(width: d + 2 * ringRoom, height: d + 2 * ringRoom)
+    }
+
+    private func face(_ button: PagerButton, isCurrent: Bool) -> some View {
+        let failed: Bool = if isCurrent, case .failed = phase { true } else { false }
+        let recording = isCurrent && recordStart != nil
+        let pressed = isCurrent && (holdStart != nil || phase == .sending)
+        return PagerFace(hex: button.color, diameter: d, top: top(isCurrent: isCurrent),
+                         curve: curve(isCurrent: isCurrent), failed: failed, recording: recording) { ink in
+            middle(isCurrent: isCurrent, ink: ink)
+        }
+        .scaleEffect(pressed || recording ? 0.95 : 1)
+        .brightness(pressed ? -0.08 : 0)
+        .animation(.easeOut(duration: 0.15), value: pressed || recording)
+    }
+
+    private func top(isCurrent: Bool) -> String {
+        guard isCurrent else { return "HOLD FOR VOICE" }
+        if recordStart != nil { return "RECORDING" }
+        return phase == .ready ? "HOLD FOR VOICE" : ""
+    }
+
+    private func curve(isCurrent: Bool) -> String {
+        guard isCurrent else { return "TAP TO PAGE" }
+        if recordStart != nil { return "LET GO TO SEND" }
+        switch phase {
+        case .ready: return "TAP TO PAGE"
+        case .sending: return "SENDING"
+        case .sent: return "PAGED"
+        case .failed: return "TAP TO RETRY"
+        }
+    }
+
+    @ViewBuilder
+    private func middle(isCurrent: Bool, ink: Color) -> some View {
+        if isCurrent, let recordStart {
+            TimelineView(.periodic(from: recordStart, by: 0.5)) { context in
+                let seconds = Int(min(context.date.timeIntervalSince(recordStart), PhonePagerRecorder.longest))
+                VStack(spacing: d * 0.015) {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: d * 0.2, weight: .semibold))
+                    Text(String(format: "0:%02d", seconds))
+                        .font(.system(size: d * 0.12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
+            }
+        } else if isCurrent, phase == .sending {
+            ProgressView().tint(ink)
+        } else if isCurrent, phase == .sent {
+            Image(systemName: "checkmark").font(.system(size: d * 0.28, weight: .heavy))
+        } else if isCurrent, case .failed = phase {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: d * 0.26, weight: .semibold))
+        } else {
+            PagerWalkieTalkie(d: d)
+        }
+    }
+
+    @ViewBuilder
+    private var ring: some View {
+        if let recordStart {
+            progressRing(from: recordStart, over: PhonePagerRecorder.longest)
+        } else if let holdStart {
+            progressRing(from: holdStart, over: Double(settings.hold))
+        } else if phase == .sending || phase == .sent {
+            Circle().stroke(.white, lineWidth: 4 * k).padding(2 * k)
+        }
+    }
+
+    private func progressRing(from start: Date, over seconds: TimeInterval) -> some View {
+        TimelineView(.animation) { context in
+            let progress = min(context.date.timeIntervalSince(start) / seconds, 1)
+            ZStack {
+                Circle().stroke(.white.opacity(0.16), lineWidth: 4 * k)
+                Circle().trim(from: 0, to: progress)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .padding(2 * k)
+        }
+    }
+
+    /// Why a page did not go out.
+    @ViewBuilder
+    private var footer: some View {
+        if case let .failed(why) = phase {
+            Text(why)
+                .font(.system(size: 13 * k))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 52 * k)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var messageButton: some View {
+        Button {
+            showMessages = true
+        } label: {
+            Image(systemName: "text.bubble.fill")
+                .font(.system(size: 15 * k, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34 * k, height: 34 * k)
+                .background(Circle().fill(Color.white.opacity(0.17)))
+        }
+        .buttonStyle(.plain)
+        .disabled(phase == .sending)
+        .accessibilityLabel("Send a message")
+    }
+
+    @ViewBuilder
+    private var dots: some View {
+        if buttons.count > 1 {
+            VStack(spacing: 4 * k) {
+                ForEach(buttons, id: \.target) { button in
+                    Circle()
+                        .fill(button.target == current?.target ? Color.white : Color.white.opacity(0.35))
+                        .frame(width: 5 * k, height: 5 * k)
+                }
+            }
+        }
+    }
+
+    private func name(_ button: PagerButton) -> String {
+        button.label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: Holding
+
+    private func pressBegan(_ button: PagerButton) {
+        guard holdStart == nil, recordStart == nil, phase != .sending else { return }
+        pressRecorded = false
+        phase = .ready
+        let start = Date()
+        holdStart = start
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let seconds = settings.hold
+        holdTask?.cancel()
+        holdTask = Task { @MainActor in
+            for second in 1 ... seconds {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, holdStart == start else { return }
+                if second < seconds { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+            startRecording(button)
+        }
+    }
+
+    private func pressEnded(_ button: PagerButton) {
+        holdTask?.cancel()
+        holdTask = nil
+        holdStart = nil
+        if recordStart != nil { finishRecording(button) }
+    }
+
+    private func startRecording(_ button: PagerButton) {
+        holdTask = nil
+        holdStart = nil
+        pressRecorded = true
+        guard PhonePagerRecorder.shared.microphoneGranted else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            phase = .failed("Allow the microphone for LoopFollow in iPhone Settings")
+            return
+        }
+        guard PhonePagerRecorder.shared.start() else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            phase = .failed("The microphone is not available")
+            return
+        }
+        let start = Date()
+        recordStart = start
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        holdTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PhonePagerRecorder.longest * 1_000_000_000))
+            guard !Task.isCancelled, recordStart == start else { return }
+            finishRecording(button)
+        }
+    }
+
+    private func finishRecording(_ button: PagerButton) {
+        holdTask?.cancel()
+        holdTask = nil
+        recordStart = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        guard let voice = PhonePagerRecorder.shared.finish() else {
+            phase = .failed("Too short to send")
+            return
+        }
+        send(button, voice: voice)
+    }
+
+    private func endHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        holdStart = nil
+        if recordStart != nil {
+            PhonePagerRecorder.shared.cancel()
+            recordStart = nil
+        }
+    }
+
+    private func send(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) {
+        holdTask?.cancel()
+        holdTask = nil
+        holdStart = nil
+        phase = .sending
+        Task { @MainActor in
+            switch await PhonePager.shared.page(to: button.target, text: text, voice: voice) {
+            case .sent:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                phase = .sent
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if phase == .sent { phase = .ready }
+            case let .failed(why):
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                phase = .failed(why)
+            }
+        }
+    }
+}
+
+/// Fork: the iPhone Pager's message button: the Quick Messages, in their order, and a field to say
+/// (with the keyboard's microphone) or type one. Picking or sending one pages with it at once.
+private struct PhonePagerMessagesSheet: View {
+    let to: String
+    let messages: [String]
+    let send: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !messages.isEmpty {
+                    Section {
+                        ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
+                            Button {
+                                send(message)
+                            } label: {
+                                Text(message).foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    HStack(spacing: 10) {
+                        TextField("Say or type a message", text: $draft)
+                            .submitLabel(.send)
+                            .onSubmit(sendDraft)
+                        Button(action: sendDraft) {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.title2)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(PagerText.clean(draft).isEmpty)
+                    }
+                }
+            }
+            .navigationTitle(to.isEmpty ? "Message" : "To \(to)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .onChange(of: draft) { _, new in
+                if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func sendDraft() {
+        let text = PagerText.clean(draft)
+        guard !text.isEmpty else { return }
+        send(text)
+    }
+}
+
+/// A button that reports when it is pressed and let go. Inside the carousel a press ends as soon as
+/// a drag begins, so dragging a button moves the carousel instead of holding it.
+private struct PhonePressReporting: ButtonStyle {
+    let onPress: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressObserver(configuration: configuration, onPress: onPress)
+    }
+
+    private struct PressObserver: View {
+        let configuration: ButtonStyleConfiguration
+        let onPress: (Bool) -> Void
+
+        var body: some View {
+            configuration.label
+                .contentShape(Rectangle())
+                .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
+        }
     }
 }

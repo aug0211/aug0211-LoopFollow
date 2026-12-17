@@ -17,7 +17,7 @@ struct TrioRemoteControlView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
 
-            Spacer()
+            PhonePagerArea() // Fork: Pager in the open space above the buttons; the space stays open without it
 
             let columns = [
                 GridItem(.flexible(), spacing: 16),
