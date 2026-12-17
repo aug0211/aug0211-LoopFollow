@@ -219,6 +219,8 @@ private enum SlimMetrics {
 /// purple while an override is on.
 struct SlimLockScreenView: View {
     let state: GlucoseLiveActivityAttributes.ContentState
+    /// Past its stale date: the time since the reading reads STALE.
+    @Environment(\.laActivityStale) private var stale
 
     var body: some View {
         let s = state.snapshot
@@ -235,7 +237,8 @@ struct SlimLockScreenView: View {
                         .font(SlimMetrics.glucoseFont)
                         .layoutPriority(2)
 
-                    SlimSlots([slots[0]], s, unitSpacing: SlimMetrics.unitSpacing, prefix: "(", suffix: ")", alignment: .leading)
+                    SlimSlots([slots[0]], s, unitSpacing: SlimMetrics.unitSpacing, prefix: "(", suffix: ")", alignment: .leading,
+                              stale: stale)
                         .font(SlimMetrics.smallValueFont)
                 }
                 .foregroundStyle(.white)
@@ -255,8 +258,8 @@ struct SlimLockScreenView: View {
                 // the stack's top and bottom meet the large slot's: "2.4 U / 15 g  4:59".
                 HStack(alignment: .lastTextBaseline, spacing: SlimMetrics.rightGap) {
                     VStack(alignment: .leading, spacing: SlimMetrics.rightStackSpacing) {
-                        SlimSlots([slots[2]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
-                        SlimSlots([slots[3]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
+                        SlimSlots([slots[2]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading, stale: stale)
+                        SlimSlots([slots[3]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading, stale: stale)
                     }
                     .font(SlimMetrics.rightStackFont)
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
@@ -265,9 +268,11 @@ struct SlimLockScreenView: View {
                     // Time since reading keeps the full width of "00:00" (or "0:00:00"). While
                     // it reads a digit shorter, the spare digit sits in the card's margin, so
                     // the stack keeps the one gap, and past 10:00 before the next update the
-                    // time grows into the margin, not into the stack.
-                    let spare = SlimMetrics.spareTimerWidth(slots[1], s)
-                    SlimSlots([slots[1]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: spare > 0 ? .leading : .trailing)
+                    // time grows into the margin, not into the stack. STALE in its place takes
+                    // the width it needs.
+                    let spare = stale ? 0 : SlimMetrics.spareTimerWidth(slots[1], s)
+                    SlimSlots([slots[1]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: spare > 0 ? .leading : .trailing,
+                              stale: stale)
                         .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
                         .trimmedToCaps(SlimMetrics.rightLargeUIFont)
@@ -1004,12 +1009,15 @@ private struct SlimSlots: View {
     /// A ticking slot's digits at their natural widths, for the Standard card's time; the room
     /// it takes is still its stand-in's in tabular digits, so its neighbors stay put.
     let naturalDigits: Bool
+    /// The activity is past its stale date: the time since the reading, alone in its slot,
+    /// reads STALE, at its own width. The Slim lock screen card sets it.
+    let stale: Bool
 
     @Environment(\.isLuminanceReduced) private var reduced
 
     init(_ slots: [SlimSlotOption], _ snapshot: GlucoseSnapshot, separator: String = " ",
          unitSpacing: String, prefix: String = "", suffix: String = "", alignment: Alignment,
-         naturalDigits: Bool = false)
+         naturalDigits: Bool = false, stale: Bool = false)
     {
         self.slots = slots
         self.snapshot = snapshot
@@ -1019,11 +1027,14 @@ private struct SlimSlots: View {
         self.suffix = suffix
         self.alignment = alignment
         self.naturalDigits = naturalDigits
+        self.stale = stale
     }
 
     var body: some View {
         let clock24h = LAAppGroupSettings.slimClock24h()
-        if let text = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
+        if stale, slots == [.timeSinceReading] {
+            Text(prefix) + Text("STALE") + Text(suffix)
+        } else if let text = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
                                  clock24h: clock24h, reduced: reduced)
         {
             let full = Text(prefix) + text + Text(suffix)
