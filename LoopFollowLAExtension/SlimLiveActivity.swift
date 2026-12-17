@@ -17,6 +17,9 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
     let snapshot = context.state.snapshot
     let tap = URL(string: "\(AppGroupID.urlScheme)://la-tap")!
 
+    // Past its stale date, the time since the reading reads STALE in each region.
+    let stale = context.isStale
+
     return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
             Link(destination: tap) {
@@ -24,6 +27,7 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
                     .overlay(SlimRenewalOverlay(show: snapshot.showRenewalOverlay))
             }
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
         }
         DynamicIslandExpandedRegion(.trailing) {
             Link(destination: tap) {
@@ -31,6 +35,7 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
                     .overlay(SlimRenewalOverlay(show: snapshot.showRenewalOverlay))
             }
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
         }
         DynamicIslandExpandedRegion(.bottom) {
             Link(destination: tap) {
@@ -38,16 +43,20 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
                     .overlay(SlimRenewalOverlay(show: snapshot.showRenewalOverlay, showText: true))
             }
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
         }
     } compactLeading: {
         SlimCompactLeadingView(snapshot: snapshot)
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
     } compactTrailing: {
         SlimCompactTrailingView(snapshot: snapshot)
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
     } minimal: {
         SlimMinimalView(snapshot: snapshot)
             .id(context.state.seq)
+            .environment(\.laActivityStale, stale)
     }
     // The system's neutral keyline, as Sweet Dreams has.
     .keylineTint(nil)
@@ -237,8 +246,7 @@ struct SlimLockScreenView: View {
                         .font(SlimMetrics.glucoseFont)
                         .layoutPriority(2)
 
-                    SlimSlots([slots[0]], s, unitSpacing: SlimMetrics.unitSpacing, prefix: "(", suffix: ")", alignment: .leading,
-                              stale: stale)
+                    SlimSlots([slots[0]], s, unitSpacing: SlimMetrics.unitSpacing, prefix: "(", suffix: ")", alignment: .leading)
                         .font(SlimMetrics.smallValueFont)
                 }
                 .foregroundStyle(.white)
@@ -258,8 +266,8 @@ struct SlimLockScreenView: View {
                 // the stack's top and bottom meet the large slot's: "2.4 U / 15 g  4:59".
                 HStack(alignment: .lastTextBaseline, spacing: SlimMetrics.rightGap) {
                     VStack(alignment: .leading, spacing: SlimMetrics.rightStackSpacing) {
-                        SlimSlots([slots[2]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading, stale: stale)
-                        SlimSlots([slots[3]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading, stale: stale)
+                        SlimSlots([slots[2]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
+                        SlimSlots([slots[3]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading)
                     }
                     .font(SlimMetrics.rightStackFont)
                     .foregroundStyle(.white.opacity(SlimMetrics.detailOpacity))
@@ -271,8 +279,7 @@ struct SlimLockScreenView: View {
                     // time grows into the margin, not into the stack. STALE in its place takes
                     // the width it needs.
                     let spare = stale ? 0 : SlimMetrics.spareTimerWidth(slots[1], s)
-                    SlimSlots([slots[1]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: spare > 0 ? .leading : .trailing,
-                              stale: stale)
+                    SlimSlots([slots[1]], s, unitSpacing: SlimMetrics.unitSpacing, alignment: spare > 0 ? .leading : .trailing)
                         .font(SlimMetrics.rightLargeFont)
                         .foregroundStyle(.white)
                         .trimmedToCaps(SlimMetrics.rightLargeUIFont)
@@ -399,6 +406,7 @@ private struct SlimCompactLeadingView: View {
     let snapshot: GlucoseSnapshot
 
     @Environment(\.isLuminanceReduced) private var reduced
+    @Environment(\.laActivityStale) private var stale
 
     var body: some View {
         if snapshot.isNotLooping {
@@ -408,7 +416,7 @@ private struct SlimCompactLeadingView: View {
             let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
             let limit = SlimIslandFit.leadingLimit()
             let form = SlimCompactForm.all(arrow: LAAppGroupSettings.slimCompactArrow()).first {
-                SlimIslandFit.width(slimCompactLeadingString(snapshot, slot, $0, reduced: reduced)) <= limit
+                SlimIslandFit.width(slimCompactLeadingString(snapshot, slot, $0, reduced: reduced, stale: stale)) <= limit
             } ?? .glucoseOnly
             // iOS widens the island rather than offer less room, so the measured form
             // goes first. The BG alone backs it up should iOS ever offer less.
@@ -421,12 +429,13 @@ private struct SlimCompactLeadingView: View {
 
     @ViewBuilder
     private func text(_ slot: SlimSlotOption, _ form: SlimCompactForm) -> some View {
-        let text = slimCompactLeadingText(snapshot, slot, form, reduced: reduced)
+        let text = slimCompactLeadingText(snapshot, slot, form, reduced: reduced, stale: stale)
         Group {
             if form.value, slot.ticks {
                 // Sized by a stand-in so ViewThatFits measures the real width.
                 SizedByTemplate(text: text,
-                                template: slimCompactLeadingText(snapshot, slot, form, reduced: reduced, template: true),
+                                template: slimCompactLeadingText(snapshot, slot, form, reduced: reduced, template: true,
+                                                                 stale: stale),
                                 alignment: .leading)
             } else {
                 text
@@ -475,7 +484,7 @@ private struct SlimCompactForm {
 
 /// "87 ↘︎ (-4)", "87 (-4)", "87 -4" or "87".
 private func slimCompactLeadingText(_ s: GlucoseSnapshot, _ slot: SlimSlotOption, _ form: SlimCompactForm,
-                                    reduced: Bool, template: Bool = false) -> Text
+                                    reduced: Bool, template: Bool = false, stale: Bool = false) -> Text
 {
     var text = Text(LAFormat.glucose(s))
     if form.arrow {
@@ -484,13 +493,13 @@ private func slimCompactLeadingText(_ s: GlucoseSnapshot, _ slot: SlimSlotOption
     guard form.value, !slot.isEmpty else { return text }
     let value = slot == .metric(.delta) ? islandDelta(s).text
         : slimText(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
-                   reduced: reduced, template: template)
+                   reduced: reduced, template: template, stale: stale)
     return form.parentheses ? text + Text(" (") + value + Text(")") : text + Text(" ") + value
 }
 
 /// The same as a string to measure, a ticking value as its stand-in.
 private func slimCompactLeadingString(_ s: GlucoseSnapshot, _ slot: SlimSlotOption, _ form: SlimCompactForm,
-                                      reduced: Bool) -> String
+                                      reduced: Bool, stale: Bool = false) -> String
 {
     var text = LAFormat.glucose(s)
     if form.arrow {
@@ -499,7 +508,7 @@ private func slimCompactLeadingString(_ s: GlucoseSnapshot, _ slot: SlimSlotOpti
     guard form.value, !slot.isEmpty else { return text }
     let value = slot == .metric(.delta) ? islandDelta(s).string
         : slimString(slot, s, unitSpacing: SlimMetrics.islandUnitSpacing, clock24h: LAAppGroupSettings.slimClock24h(),
-                     reduced: reduced)
+                     reduced: reduced, stale: stale)
     return form.parentheses ? text + " (" + value + ")" : text + " " + value
 }
 
@@ -924,10 +933,13 @@ private struct LoopFollowSparkline: View {
 /// - Parameter unitSpacing: `SlimMetrics.unitSpacing` ("2.4 U"), or `islandUnitSpacing` ("2.4U") in the Dynamic Island.
 /// - Parameter reduced: the dimmed Always-On screen, where timers read "5m" instead of "4:59".
 /// - Parameter template: true gives ticking slots a fixed stand-in ("00:00") to size them by.
+/// - Parameter stale: the activity is past its stale date; the time since the reading reads STALE.
 private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool,
-                      reduced: Bool, template: Bool = false) -> Text
+                      reduced: Bool, template: Bool = false, stale: Bool = false) -> Text
 {
     switch slot {
+    case .timeSinceReading where stale:
+        return Text("STALE")
     case .timeSinceReading where !template:
         return reduced ? SlimFormat.minutes(.dateRange(startingAt: s.updatedAt)) : Text(s.updatedAt, style: .timer)
     case .timeUntilNextReading where !template:
@@ -941,11 +953,13 @@ private func slimText(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing:
 
 /// A slot as plain text, a ticking one as its stand-in (see `slimText`).
 private func slimString(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacing: String, clock24h: Bool,
-                        reduced: Bool) -> String
+                        reduced: Bool, stale: Bool = false) -> String
 {
     switch slot {
     case let .metric(option):
         return SlimFormat.metric(option, s, unitSpacing: unitSpacing)
+    case .timeSinceReading where stale:
+        return "STALE"
     case .timeSinceReading:
         return SlimFormat.template(hours: Date().timeIntervalSince(s.updatedAt) >= 50 * 60, reduced: reduced)
     case .timeUntilNextReading:
@@ -957,10 +971,12 @@ private func slimString(_ slot: SlimSlotOption, _ s: GlucoseSnapshot, unitSpacin
 
 /// Non-empty slots joined by the separator, or nil when every slot is empty.
 private func slimJoined(_ slots: [SlimSlotOption], _ s: GlucoseSnapshot, separator: String,
-                        unitSpacing: String, clock24h: Bool, reduced: Bool, template: Bool = false) -> Text?
+                        unitSpacing: String, clock24h: Bool, reduced: Bool, template: Bool = false,
+                        stale: Bool = false) -> Text?
 {
     let parts = slots.filter { !$0.isEmpty }
-        .map { slimText($0, s, unitSpacing: unitSpacing, clock24h: clock24h, reduced: reduced, template: template) }
+        .map { slimText($0, s, unitSpacing: unitSpacing, clock24h: clock24h, reduced: reduced, template: template,
+                        stale: stale) }
     guard let first = parts.first else { return nil }
     return parts.dropFirst().reduce(first) { $0 + Text(separator) + $1 }
 }
@@ -1009,15 +1025,14 @@ private struct SlimSlots: View {
     /// A ticking slot's digits at their natural widths, for the Standard card's time; the room
     /// it takes is still its stand-in's in tabular digits, so its neighbors stay put.
     let naturalDigits: Bool
-    /// The activity is past its stale date: the time since the reading, alone in its slot,
-    /// reads STALE, at its own width. The Slim lock screen card sets it.
-    let stale: Bool
 
     @Environment(\.isLuminanceReduced) private var reduced
+    /// Past its stale date the time since the reading reads STALE, sized as STALE.
+    @Environment(\.laActivityStale) private var stale
 
     init(_ slots: [SlimSlotOption], _ snapshot: GlucoseSnapshot, separator: String = " ",
          unitSpacing: String, prefix: String = "", suffix: String = "", alignment: Alignment,
-         naturalDigits: Bool = false, stale: Bool = false)
+         naturalDigits: Bool = false)
     {
         self.slots = slots
         self.snapshot = snapshot
@@ -1027,20 +1042,17 @@ private struct SlimSlots: View {
         self.suffix = suffix
         self.alignment = alignment
         self.naturalDigits = naturalDigits
-        self.stale = stale
     }
 
     var body: some View {
         let clock24h = LAAppGroupSettings.slimClock24h()
-        if stale, slots == [.timeSinceReading] {
-            Text(prefix) + Text("STALE") + Text(suffix)
-        } else if let text = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
-                                 clock24h: clock24h, reduced: reduced)
+        if let text = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
+                                 clock24h: clock24h, reduced: reduced, stale: stale)
         {
             let full = Text(prefix) + text + Text(suffix)
             if slots.contains(where: \.ticks) {
                 let template = slimJoined(slots, snapshot, separator: separator, unitSpacing: unitSpacing,
-                                          clock24h: clock24h, reduced: reduced, template: true) ?? Text("")
+                                          clock24h: clock24h, reduced: reduced, template: true, stale: stale) ?? Text("")
                 // Tabular digits keep a ticking slot as wide as its stand-in every second.
                 SizedByTemplate(text: naturalDigits ? full : full.monospacedDigit(),
                                 template: (Text(prefix) + template + Text(suffix)).monospacedDigit(),
