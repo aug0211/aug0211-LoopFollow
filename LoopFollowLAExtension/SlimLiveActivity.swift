@@ -1159,8 +1159,9 @@ enum StandardMetrics {
     /// How far right of the BG's box to set the time's, so its digits start where the BG's do:
     /// each digit's ink starts a little in from its box, by its own amount. The time's first
     /// digit changes as it ticks; it is lined up as a "0", what it shows as a reading comes in.
-    static func timerIndent(_ s: GlucoseSnapshot) -> CGFloat {
-        inkStart(LAFormat.glucose(s), glucoseUIFont) - inkStart("0", timerUIFont)
+    /// STALE in its place is lined up by its "S".
+    static func timerIndent(_ s: GlucoseSnapshot, first: String = "0") -> CGFloat {
+        inkStart(LAFormat.glucose(s), glucoseUIFont) - inkStart(first, timerUIFont)
     }
 
     /// Where the first character's ink starts inside its box, in `font`, at its natural width.
@@ -1337,15 +1338,40 @@ struct StandardFooter: View {
 /// in minutes on the dimmed Always-On screen.
 private struct StandardTimer: View {
     let snapshot: GlucoseSnapshot
+    /// Past its stale date no update came in time, and the time since the reading would soon
+    /// outgrow the room it was given ("00:00"), so it reads STALE instead.
+    @Environment(\.laActivityStale) private var stale
 
     var body: some View {
-        SlimSlots([.timeSinceReading], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading,
-                  naturalDigits: true)
-            .font(Font(StandardMetrics.timerUIFont as CTFont))
-            .foregroundStyle(.white.opacity(0.9))
-            .lineLimit(1)
-            .trimmedToCaps(StandardMetrics.timerUIFont)
-            .offset(x: StandardMetrics.timerIndent(snapshot))
+        if stale {
+            Text("STALE")
+                .font(Font(StandardMetrics.timerUIFont as CTFont))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .trimmedToCaps(StandardMetrics.timerUIFont)
+                .offset(x: StandardMetrics.timerIndent(snapshot, first: "S"))
+        } else {
+            SlimSlots([.timeSinceReading], snapshot, unitSpacing: SlimMetrics.unitSpacing, alignment: .leading,
+                      naturalDigits: true)
+                .font(Font(StandardMetrics.timerUIFont as CTFont))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .trimmedToCaps(StandardMetrics.timerUIFont)
+                .offset(x: StandardMetrics.timerIndent(snapshot))
+        }
+    }
+}
+
+/// Whether the activity is past its stale date (`context.isStale`), set on the lock screen view.
+private struct LAActivityStaleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var laActivityStale: Bool {
+        get { self[LAActivityStaleKey.self] }
+        set { self[LAActivityStaleKey.self] = newValue }
     }
 }
 

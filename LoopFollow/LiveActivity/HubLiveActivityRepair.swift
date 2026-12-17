@@ -117,3 +117,58 @@ enum HubLiveActivityRepair {
         }
     }
 #endif
+
+#if !targetEnvironment(macCatalyst)
+    extension HubLiveActivityRepair {
+        /// Takes over a Live Activity that started while LoopFollow was not running. LF Hub
+        /// renews the activity through push-to-start, and iOS does not always wake the app for
+        /// it; when it does, `activityUpdates` reports only activities that start while the app
+        /// watches. So an activity the hub started can wait unadopted: it never updates, the old
+        /// one runs out, and each start adds another. At launch, a few seconds after, and each
+        /// time the app opens, the newest one waiting is adopted (which ends every other) once
+        /// the bound activity is past its renewal deadline or gone.
+        static func startAdoptingWaitingActivities() {
+            StorageReadiness.whenReady {
+                Task { @MainActor in
+                    adoptWaitingActivity(reason: "launch")
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    adoptWaitingActivity(reason: "launch, 5 s later")
+                }
+            }
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { _ in
+                Task { @MainActor in adoptWaitingActivity(reason: "app opened") }
+            }
+        }
+
+        @MainActor
+        private static func adoptWaitingActivity(reason: String) {
+            guard Storage.shared.laEnabled.value else { return }
+            let manager = LiveActivityManager.shared
+            let running = Activity<GlucoseLiveActivityAttributes>.activities.filter {
+                $0.activityState == .active || $0.activityState == .stale
+            }
+            let boundID = manager.current?.id ?? Storage.shared.laBoundActivityId.value
+            let waiting = running.filter { $0.id != boundID }
+            guard let newest = waiting.max(by: { $0.content.state.producedAt < $1.content.state.producedAt })
+            else { return }
+            let renewBy = Storage.shared.laRenewBy.value
+            let boundRunning = running.contains { $0.id == boundID }
+            guard !boundRunning || (renewBy > 0 && Date().timeIntervalSince1970 >= renewBy) else { return }
+
+            LogManager.shared.log(
+                category: .general,
+                message: "[LA] \(reason): adopting the newest of \(waiting.count) waiting activities id=\(newest.id) (bound \(boundRunning ? "past its deadline" : "gone"))"
+            )
+            manager.adoptPushToStartActivity(newest)
+            // It never updated, so what it shows was produced when it started, from which
+            // iOS counts its 8 hours.
+            let deadline = newest.content.state.producedAt.timeIntervalSince1970 + LiveActivityManager.renewalThreshold
+            if deadline < Storage.shared.laRenewBy.value {
+                Storage.shared.laRenewBy.value = deadline
+            }
+            HubClient.shared.reportLiveActivitySoon()
+        }
+    }
+#endif
