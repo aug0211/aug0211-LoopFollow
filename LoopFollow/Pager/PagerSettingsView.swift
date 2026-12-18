@@ -967,11 +967,14 @@ struct PhonePagerArea: View {
                 let available = min(space.size.width, space.size.height)
                 let side = keyboardUp ? max(settledSide, available) : available
                 let shown = side >= 150
+                // Wider than tall where there's room: the name, message button and dots go beside
+                // the button rather than above and below it, and the button grows into the space.
+                let width = min(space.size.width, max(side, 150) * 1.35)
                 ZStack {
                     // Too small to show, the square stays in place, hidden: taking it away would
                     // close the conversation it opens, and the keyboard with it.
-                    PhonePagerView(settings: stored.value, side: max(side, 150))
-                        .frame(width: max(side, 150), height: max(side, 150))
+                    PhonePagerView(settings: stored.value, side: max(side, 150), width: max(width, max(side, 150)))
+                        .frame(width: max(width, max(side, 150)), height: max(side, 150))
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                         .accessibilityHidden(!shown)
@@ -1000,6 +1003,9 @@ struct PhonePagerArea: View {
 private struct PhonePagerView: View {
     let settings: PagerSettings
     let side: CGFloat
+    /// The area's width: `side` for the watch's square, more for a wider area, where the button
+    /// grows and the rest goes beside it.
+    var width: CGFloat? = nil
     @ObservedObject private var inbox = PhonePagerInbox.shared
 
     /// The target of the button in the middle.
@@ -1036,7 +1042,12 @@ private struct PhonePagerView: View {
     private var current: PagerButton? { buttons.first { $0.target == selection } ?? buttons.first }
     /// Points on the watch's 205 pt screen, in the square.
     private var k: CGFloat { side / 205 }
-    private var d: CGFloat { (side * 0.554).rounded() }
+    /// The button: as on the watch in a square; in a wider area, up to 76% of the height, leaving
+    /// room each side for the message button and the dots.
+    private var d: CGFloat {
+        let wide = min(side * 0.76, (width ?? side) - 104 * k)
+        return max(side * 0.554, wide).rounded()
+    }
     private var ringRoom: CGFloat { 8 * k }
 
     var body: some View {
@@ -1266,7 +1277,11 @@ private struct PhonePagerView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.horizontal, 52 * k)
+                // Over the button's lower edge when the button is big.
+                .padding(.horizontal, 8 * k)
+                .padding(.vertical, 3 * k)
+                .background(Capsule().fill(Color.black.opacity(0.8)))
+                .padding(.horizontal, 44 * k)
                 .allowsHitTesting(false)
         }
     }
@@ -1526,8 +1541,6 @@ private struct PhonePagerConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The back button is "<" alone, as in Messages.
         .toolbarRole(.editor)
-        // The whole screen is the conversation, as in Messages.
-        .toolbar(.hidden, for: .tabBar)
         .onChange(of: draft) { _, new in
             if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
         }
