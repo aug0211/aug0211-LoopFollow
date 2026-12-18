@@ -615,7 +615,9 @@ private struct PagerConversationSheet: View {
 
     var body: some View {
         let me = pager.conversation?.me
-        let chat = pager.conversation?.chat(for: button) ?? []
+        // Nudges sit on the messages they nudge, not in the chat as messages of their own.
+        let nudges = pager.conversation?.nudges ?? (on: [:], ids: [])
+        let chat = (pager.conversation?.chat(for: button) ?? []).filter { !nudges.ids.contains($0.id) }
         let going = outgoing.filter { !arrived($0) }
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         NavigationStack {
@@ -641,7 +643,8 @@ private struct PagerConversationSheet: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.top, 8)
                             }
-                            messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine)
+                            messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine,
+                                       nudges: nudges.on[message.id] ?? [])
                         }
                         ForEach(going) { item in
                             outgoingRow(item)
@@ -746,9 +749,10 @@ private struct PagerConversationSheet: View {
     /// under their name; under it, ✅ Done for a page to do, and how it went.
     @ViewBuilder
     private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
-                            newest: Bool) -> some View
+                            newest: Bool, nudges: [String]) -> some View
     {
         let mine = message.from == me
+        let tapbacks = message.isDone || !nudges.isEmpty
         let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
         let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
@@ -768,7 +772,7 @@ private struct PagerConversationSheet: View {
             }
             HStack(spacing: 0) {
                 if mine { Spacer(minLength: 20) }
-                bubble(message, mine: mine, tail: endsRun)
+                bubble(message, mine: mine, tail: endsRun, nudges: nudges)
                     .onLongPressGesture {
                         if !mine {
                             replyingTo = message
@@ -782,10 +786,10 @@ private struct PagerConversationSheet: View {
                 .padding(mine ? .trailing : .leading, 8)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, startsRun ? 6 : 0)
+        .padding(.top, startsRun || tapbacks ? 7 : 0)
     }
 
-    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool) -> some View {
+    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool, nudges: [String]) -> some View {
         // Theirs in the color of their Pager button; gray for someone without one.
         let hex = mine ? nil : senderColor(message)
         let fill = mine ? Color.blue : hex.map { Color(pagerHex: $0) } ?? Color(white: 0.24)
@@ -798,15 +802,11 @@ private struct PagerConversationSheet: View {
             .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
             .padding(mine ? .trailing : .leading, 4)
             .overlay(alignment: mine ? .topLeading : .topTrailing) {
-                // ✅ on a page marked done, as a tapback sits in Messages.
-                if message.isDone {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .green)
-                        .background(Circle().fill(Color.black).padding(-1.5))
-                        .offset(x: mine ? -6 : 6, y: -6)
-                        .accessibilityLabel("Done")
+                // Its nudges and ✅ once done, on its top corner, as tapbacks sit in Messages; over the
+                // bubble rather than past it, on a screen this narrow.
+                if message.isDone || !nudges.isEmpty {
+                    PagerTapbacks(emojis: nudges, done: message.isDone, size: 16, ring: .black)
+                        .offset(x: mine ? -6 : 6, y: -7)
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)

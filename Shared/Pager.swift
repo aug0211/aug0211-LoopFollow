@@ -623,6 +623,13 @@ enum PagerText {
         clean("\(emoji) \(message.summary)")
     }
 
+    /// The nudge emoji `text` starts with; nil for none. Its variation selector, which LF Hub may
+    /// drop, doesn't count.
+    static func nudgeEmoji(in text: String?) -> String? {
+        guard let first = text?.unicodeScalars.first else { return nil }
+        return nudges.first { $0.unicodeScalars.first == first }
+    }
+
     /// The alert of a page: "Dad paged you" alone; "Dad: take 1 tab" with a message that fits the
     /// title, and otherwise the title cut after the last whole word that fits, with "…", and the
     /// whole message as the body's first line. The body ends with "Paged everyone" or the voice
@@ -957,6 +964,24 @@ struct PagerConversation: Equatable {
         guard !inEveryone else { return false }
         let them = button.target
         return message.from == them && message.to == me || message.from == me && message.to == them
+    }
+
+    /// The nudges, by the id of the message each is on: its emoji, each once, in the order first
+    /// sent; and the nudges' own ids. A nudge is a reply its sender put on a message of theirs, an
+    /// emoji and then what that said: its alert gets attention, and in the chat it sits on that
+    /// message, as a tapback does in Messages, rather than as a message of its own.
+    var nudges: (on: [String: [String]], ids: Set<String>) {
+        let senders = Dictionary(messages.map { ($0.id, $0.from) }, uniquingKeysWith: { first, _ in first })
+        var on: [String: [String]] = [:]
+        var ids: Set<String> = []
+        for message in messages {
+            guard message.reply, let about = message.about, senders[about] == message.from,
+                  let emoji = PagerText.nudgeEmoji(in: message.text)
+            else { continue }
+            ids.insert(message.id)
+            if on[about]?.contains(emoji) != true { on[about, default: []].append(emoji) }
+        }
+        return (on, ids)
     }
 
     /// `button`'s chat, oldest first, as a conversation reads.
