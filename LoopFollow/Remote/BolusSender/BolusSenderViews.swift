@@ -323,6 +323,134 @@ struct SenderAvatarEditor: View {
     }
 }
 
+/// Fork: a user's photo on LF Hub, chosen and cropped on one of their own devices or an admin's.
+/// Every device of the hub shows it for them: in Settings → LF Hub → Users, in Pager's chats, and
+/// beside the meals and boluses they send on the graph.
+struct HubUserPhotoEditor: View {
+    let user: HubClient.User
+    var onChange: () -> Void = {}
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var store = SenderAvatarStore.shared
+    @State private var photoItem: PhotosPickerItem?
+    @State private var picked: Picked?
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var hasPhoto: Bool
+
+    init(user: HubClient.User, onChange: @escaping () -> Void = {}) {
+        self.user = user
+        self.onChange = onChange
+        _hasPhoto = State(initialValue: user.photo != nil)
+    }
+
+    private struct Picked: Identifiable {
+        let id = UUID()
+        let image: UIImage
+    }
+
+    /// The names the photo shows for: theirs on LF Hub, and the one they send remote commands under.
+    private var names: [String] {
+        [user.name] + (user.senderName.map { [$0] } ?? [])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Spacer()
+                        VStack(spacing: 8) {
+                            SenderAvatarView(name: user.name, size: 96)
+                            Text(user.name)
+                                .font(.title2.weight(.bold))
+                        }
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                Section(footer: Text("Everyone on LF Hub sees this photo for \(user.name): in Pager’s chats, and beside the meals and boluses \(user.me ? "you send" : "they send") on the graph.")) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(hasPhoto ? "Choose a New Photo" : "Choose a Photo", systemImage: "photo.on.rectangle")
+                    }
+                    .disabled(busy)
+                    if hasPhoto {
+                        Button("Remove Photo", role: .destructive) {
+                            Task { await remove() }
+                        }
+                        .disabled(busy)
+                    }
+                }
+                if busy {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Saving…").foregroundColor(.secondary)
+                        }
+                    }
+                }
+                if let problem {
+                    Section {
+                        Text(problem).foregroundColor(.red)
+                    }
+                }
+            }
+            .navigationTitle("Photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .fullScreenCover(item: $picked) { picked in
+                SenderPhotoCropView(image: picked.image) { cropped, _, _ in
+                    Task { await upload(cropped) }
+                }
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        await MainActor.run { picked = Picked(image: image) }
+                    }
+                    await MainActor.run { photoItem = nil }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func upload(_ image: UIImage) async {
+        guard let jpeg = SenderAvatarStore.hubJPEG(image) else { return }
+        busy = true
+        problem = nil
+        do {
+            try await HubClient.shared.setUserPhoto(user.id, jpeg: jpeg)
+            store.setHubPhoto(jpeg, version: Date().timeIntervalSince1970, for: names)
+            hasPhoto = true
+            onChange()
+        } catch {
+            problem = "Couldn't save the photo: \(HubClient.userMessage(for: error))"
+        }
+        busy = false
+    }
+
+    @MainActor
+    private func remove() async {
+        busy = true
+        problem = nil
+        do {
+            try await HubClient.shared.removeUserPhoto(user.id)
+            store.removeHubPhoto(for: names)
+            hasPhoto = false
+            onChange()
+        } catch {
+            problem = "Couldn't remove the photo: \(HubClient.userMessage(for: error))"
+        }
+        busy = false
+    }
+}
+
 /// Everyone who has sent a remote bolus, to set their pictures.
 struct SenderPicturesSection: View {
     @ObservedObject private var store = SenderAvatarStore.shared

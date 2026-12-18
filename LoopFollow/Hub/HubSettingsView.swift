@@ -47,6 +47,7 @@ struct HubSettingsView: View {
     @State private var users: HubClient.Users? // Fork: users, each with their devices
     @State private var renaming: HubClient.User? // Fork
     @State private var newUserName = "" // Fork
+    @State private var photoUser: HubClient.User? // Fork: a user's photo being chosen
     @State private var deviceToRemove: HubClient.Device?
     /// This phone, about to stop being an admin.
     @State private var deviceToDemote: HubClient.Device?
@@ -208,6 +209,10 @@ struct HubSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { user in
                 Text("Pages, replies and Pager show \(user.me ? "your" : "this") name on every device. At most \(HubClient.userNameLimit) characters.")
+            }
+            // Fork: a user's photo, for every device of the hub.
+            .sheet(item: $photoUser) { user in
+                HubUserPhotoEditor(user: user) { Task { await reload() } }
             }
     }
 
@@ -763,14 +768,13 @@ struct HubSettingsView: View {
         return "Each person's name shows everywhere on Pager: pages, replies, ✅ Done and the Pager buttons. \(rename)\(devices)"
     }
 
-    /// The user's name, large, with "You" for this device's user; theirs or an admin's to rename.
+    /// The user's photo and name, large, with "You" for this device's user; theirs or an admin's to
+    /// rename and give a photo.
     @ViewBuilder
     private func userRow(_ user: HubClient.User) -> some View {
         let canRename = user.me || isAdmin
         let label = HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.title2)
-                .foregroundColor(.accentColor)
+            SenderAvatarView(name: user.name, size: 34)
             Text(user.name)
                 .font(.headline)
                 .foregroundColor(.primary)
@@ -783,13 +787,22 @@ struct HubSettingsView: View {
             }
         }
         if canRename {
-            Button {
-                newUserName = user.name
-                renaming = user
+            Menu {
+                Button {
+                    photoUser = user
+                } label: {
+                    Label(user.photo == nil ? "Choose Photo…" : "Change Photo…", systemImage: "person.crop.circle")
+                }
+                Button {
+                    newUserName = user.name
+                    renaming = user
+                } label: {
+                    Label("Rename…", systemImage: "pencil")
+                }
             } label: {
                 label.contentShape(Rectangle())
             }
-            .accessibilityHint("Renames \(user.name)")
+            .accessibilityHint("Photo and name of \(user.name)")
         } else {
             label
         }
@@ -898,7 +911,7 @@ struct HubSettingsView: View {
         // Fork: the users, each with their devices; Pager's buttons follow their names.
         if offers("users"), let list = try? await HubClient.shared.users() {
             users = list
-            PagerNames.follow(Dictionary(list.users.map { ($0.id.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first }))
+            await HubPeople.apply(list)
         } else {
             users = nil
         }

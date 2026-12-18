@@ -251,6 +251,41 @@ struct PagerPerson: Decodable, Identifiable {
     }
 }
 
+/// Fork: LF Hub's users on this device: their names on Pager's buttons, and their photos as the
+/// pictures LoopFollow shows for them, by their names on LF Hub and the names they send remote
+/// commands under: beside their meals and boluses on the graph, and in Pager.
+@MainActor
+enum HubPeople {
+    /// How often the hub sync reads the users again.
+    private static let every: TimeInterval = 15 * 60
+    private static var readAt: Date?
+
+    /// Reads the users from LF Hub, at most every 15 minutes unless `now`; quiet when it can't.
+    static func refresh(now: Bool = false) async {
+        guard HubClient.shared.isConnected else { return }
+        if !now, let readAt, Date().timeIntervalSince(readAt) < every { return }
+        readAt = Date()
+        guard let list = try? await HubClient.shared.users() else { return }
+        await apply(list)
+    }
+
+    /// Takes the users' names for Pager's buttons, and their photos, fetching only those that changed.
+    static func apply(_ list: HubClient.Users) async {
+        PagerNames.follow(Dictionary(list.users.map { ($0.id.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first }))
+        for user in list.users {
+            let names = [user.name] + (user.senderName.map { [$0] } ?? [])
+            guard let version = user.photo else {
+                SenderAvatarStore.shared.removeHubPhoto(for: names)
+                continue
+            }
+            if SenderAvatarStore.shared.hasHubPhoto(version: version, for: names) { continue }
+            if let data = try? await HubClient.shared.userPhoto(user.id) {
+                SenderAvatarStore.shared.setHubPhoto(data, version: version, for: names)
+            }
+        }
+    }
+}
+
 /// Fork: each person's Pager button follows their user's name on LF Hub (Settings → LF Hub → Users),
 /// here and on the watch, so a name shows the same everywhere.
 @MainActor
@@ -1290,11 +1325,24 @@ private struct PhonePagerView: View {
         Button {
             showMessages = true
         } label: {
-            Image(systemName: "text.bubble.fill")
-                .font(.system(size: 15 * k, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 34 * k, height: 34 * k)
-                .background(Circle().fill(Color.white.opacity(0.17)))
+            if let current, !current.pagesEveryone {
+                // The person's photo, as Messages shows whom a chat is with, and a bubble on it.
+                SenderAvatarView(name: name(current), size: 34 * k, fallbackColor: PagerSettingsView.color(current.color))
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "text.bubble.fill")
+                            .font(.system(size: 9 * k, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3 * k)
+                            .background(Circle().fill(Color.black))
+                            .offset(x: 4 * k, y: 4 * k)
+                    }
+            } else {
+                Image(systemName: "text.bubble.fill")
+                    .font(.system(size: 15 * k, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34 * k, height: 34 * k)
+                    .background(Circle().fill(Color.white.opacity(0.17)))
+            }
         }
         .buttonStyle(.plain)
         .disabled(phase == .sending)
@@ -1450,8 +1498,8 @@ private struct PhonePagerView: View {
 
 /// Fork: the iPhone Pager's message button: the chat with a button's person, or Everyone, the
 /// family's group chat, as in Messages. Oldest at the top, newest at the bottom by the message field;
-/// this person's messages on the right in blue, the others' on the left in gray, and in Everyone, who
-/// sent them. A page to this person still open has ✅ Done under it; a long press on one of theirs
+/// this person's messages on the right in blue, the others' on the left in the color of their Pager
+/// button, with their photo and name. A page to this person still open has ✅ Done under it; a long press on one of theirs
 /// still open cancels it. Their newest message says how it went, Sent, Delivered or Read; a page
 /// marked done says by whom. The Quick Messages sit above the message field.
 private struct PhonePagerConversationView: View {
@@ -1590,11 +1638,11 @@ private struct PhonePagerConversationView: View {
                             newest: Bool) -> some View
     {
         let mine = message.from == me
-        let group = button.pagesEveryone
         let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
         let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-            if group, !mine, startsRun {
+            // Who sent it, by name and photo, in every chat, as in a group chat in Messages.
+            if !mine, startsRun {
                 Text(senderName(message))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -1605,29 +1653,33 @@ private struct PhonePagerConversationView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .padding(mine ? .trailing : .leading, group && !mine ? 46 : 8)
+                    .padding(mine ? .trailing : .leading, mine ? 8 : 46)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if mine { Spacer(minLength: 56) }
-                if group, !mine { avatar(message, shown: endsRun) }
+                if !mine { avatar(message, shown: endsRun) }
                 bubble(message, mine: mine, tail: endsRun)
                     .contextMenu { menu(message, me: me) }
                 if !mine { Spacer(minLength: 56) }
             }
             under(message, mine: mine, me: me, newest: newest)
-                .padding(mine ? .trailing : .leading, group && !mine ? 46 : 8)
+                .padding(mine ? .trailing : .leading, mine ? 8 : 46)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(.top, startsRun ? 8 : 0)
     }
 
     private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool) -> some View {
-        Text(bubbleText(message))
+        // Theirs in the color of their Pager button; gray for someone without one.
+        let hex = mine ? nil : senderColor(message)
+        let fill = mine ? Color.blue : hex.map(PagerSettingsView.color) ?? Color(.systemGray5)
+        let ink = mine ? Color.white : hex.map { PagerColors.isLight($0) ? Color.black : Color.white } ?? Color.primary
+        return Text(bubbleText(message))
             .font(.body)
-            .foregroundStyle(mine ? Color.white : Color.primary)
+            .foregroundStyle(ink)
             .padding(.horizontal, 13)
             .padding(.vertical, 8)
-            .background(PagerBubbleShape(mine: mine, tail: tail).fill(mine ? Color.blue : Color(.systemGray5)))
+            .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
             .overlay(alignment: mine ? .topLeading : .topTrailing) {
                 // ✅ on a page marked done, as a tapback sits in Messages.
                 if message.isDone {
@@ -1707,27 +1759,22 @@ private struct PhonePagerConversationView: View {
         }
     }
 
-    /// The sender's initials in a circle of their Pager color, beside the last of a run of their
-    /// messages in Everyone, as in a group chat in Messages.
+    /// The sender's photo, set on LF Hub, else their initial in their Pager color, beside the last of
+    /// a run of their messages, as in a group chat in Messages.
     @ViewBuilder
     private func avatar(_ message: PagerMessage, shown: Bool) -> some View {
         if shown {
-            let color = settings.buttons.first { $0.target == message.from }?.color ?? PagerColors.purple
-            Text(Self.initials(senderName(message)))
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(PagerColors.isLight(color) ? Color.black : Color.white)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(PagerSettingsView.color(color)))
+            SenderAvatarView(name: senderName(message), size: 30,
+                             fallbackColor: PagerSettingsView.color(senderColor(message) ?? PagerColors.purple))
                 .accessibilityHidden(true)
         } else {
             Color.clear.frame(width: 30, height: 30)
         }
     }
 
-    /// "D" for Dad, "GM" for Grand Ma.
-    private static func initials(_ name: String) -> String {
-        let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
-        return letters.isEmpty ? "?" : String(letters).uppercased()
+    /// The color of the sender's Pager button; nil without one.
+    private func senderColor(_ message: PagerMessage) -> String? {
+        settings.buttons.first { $0.target == message.from }?.color
     }
 
     private func senderName(_ message: PagerMessage) -> String {
