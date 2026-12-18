@@ -333,7 +333,6 @@ class BGFetcher: ObservableObject {
         do {
             let entries = try JSONDecoder().decode([NSEntry].self, from: data)
             var readings: [BGReading] = []
-            let manual = Set(entries.filter { $0.sgv == nil && $0.mbg != nil }.map { Date(timeIntervalSince1970: $0.date / 1000) })
 
             for (index, entry) in entries.enumerated() {
                 guard let bgValue = entry.bgValue else { continue }
@@ -353,7 +352,6 @@ class BGFetcher: ObservableObject {
                 ))
             }
 
-            readings = Self.smoothed(readings, manual: manual, from: currentConfig?.trioSmoothingFrom)
             DispatchQueue.main.async {
                 self.bgHistory = readings
                 self.currentBG = readings.first
@@ -370,27 +368,6 @@ class BGFetcher: ObservableObject {
             }
         } catch {
             DispatchQueue.main.async { self.lastError = "Parse error" }
-        }
-    }
-
-    /// While the Trio device smooths, its readings as its algorithm sees them, as on the iPhone:
-    /// smoothed values, deltas and arrows from `from` on. Finger sticks stay as they are.
-    /// Newest first, as given.
-    static func smoothed(_ readings: [BGReading], manual: Set<Date>, from: Double?) -> [BGReading] {
-        guard let from, !readings.isEmpty else { return readings }
-        let input = readings.map {
-            TrioSmoothing.Reading(date: $0.timestamp.timeIntervalSince1970, sgv: $0.bgValue, isManual: manual.contains($0.timestamp))
-        }
-        let smoothed = TrioSmoothing.smoothedWithArrows(input)
-        return readings.indices.map { index in
-            guard !input[index].isManual, input[index].date >= from else { return readings[index] }
-            let prior = readings.indices.contains(index + 1) ? smoothed[index + 1].sgv : nil
-            return BGReading(
-                bgValue: smoothed[index].sgv,
-                direction: BGReading.directionArrow(smoothed[index].direction ?? "NONE"),
-                timestamp: readings[index].timestamp,
-                delta: prior.map { smoothed[index].sgv - $0 }
-            )
         }
     }
 
@@ -1617,7 +1594,6 @@ class BGFetcher: ObservableObject {
             fallbackToNightscout(config: config, dexError: "No Dexcom readings")
             return
         }
-        readings = Self.smoothed(readings, manual: [], from: config.trioSmoothingFrom)
 
         DispatchQueue.main.async {
             self.bgHistory = readings

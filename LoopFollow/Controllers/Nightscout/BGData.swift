@@ -160,7 +160,6 @@ extension MainViewController {
             return
         }
 
-        SmoothedBG.received(data) // Fork: Trio's smoothing
         let latestReading = data[0]
         let sensorTimestamp = latestReading.date
         let now = dateTimeUtils.getNowTimeIntervalUTC()
@@ -218,7 +217,7 @@ extension MainViewController {
 
             // Evaluate speak conditions if there is a previous value.
             if data.count > 1 {
-                self.evaluateSpeakConditions(currentValue: SmoothedBG.smoothed(data[0]).sgv, previousValue: SmoothedBG.smoothed(data[1]).sgv) // Fork: as Trio sees it
+                self.evaluateSpeakConditions(currentValue: data[0].sgv, previousValue: data[1].sgv)
             }
         }
 
@@ -241,8 +240,6 @@ extension MainViewController {
                 bgData.append(reading)
             }
         }
-
-        bgData = SmoothedBG.shown(bgData) // Fork: what Trio's algorithm sees while it smooths
 
         LogManager.shared.log(category: .nightscout,
                               message: "Graph data updated with \(bgData.count) entries.",

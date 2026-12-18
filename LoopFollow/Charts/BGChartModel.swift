@@ -481,9 +481,8 @@ final class BGChartModel: ObservableObject {
         let maxDisplay = globalVariables.maxDisplayGlucose
         func clampSgv(_ sgv: Int) -> Double { Double(min(max(sgv, minDisplay), maxDisplay)) }
 
-        let readings = SmoothedBG.chartReadings(vc.bgData) // Fork: the sensor's readings while Trio smooths
-        scrubSlots = BGChartScrubSlots(readingDates: readings.map { Date(timeIntervalSince1970: $0.date) })
-        bg = readings.map { BGPoint(date: Date(timeIntervalSince1970: $0.date), value: clampSgv($0.sgv), color: colorFor($0.sgv, thresholds: thresholds)) }
+        scrubSlots = BGChartScrubSlots(readingDates: vc.bgData.map { Date(timeIntervalSince1970: $0.date) })
+        bg = vc.bgData.map { BGPoint(date: Date(timeIntervalSince1970: $0.date), value: clampSgv($0.sgv), color: colorFor($0.sgv, thresholds: thresholds)) }
         bgRuns = Self.makeRuns(bg)
 
         // Yesterday comparison overlay (#665): already +24h shifted, dimmed gray, no dots.
@@ -569,7 +568,7 @@ final class BGChartModel: ObservableObject {
         }
 
         sensorStates = (showOtherTreatments ? vc.cgmSensorStates : []).compactMap { state in
-            guard let sgv = CGMSensorState.anchorSGV(at: state.date.timeIntervalSince1970, readings: SmoothedBG.chartReadings(vc.bgData)) // Fork else { return nil }
+            guard let sgv = CGMSensorState.anchorSGV(at: state.date.timeIntervalSince1970, readings: vc.bgData) else { return nil }
             return TreatmentPoint(
                 date: state.date,
                 value: Double(sgv),
