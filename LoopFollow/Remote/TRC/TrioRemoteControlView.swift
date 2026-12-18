@@ -40,6 +40,7 @@ struct TrioRemoteControlView: View {
             }
         }
         .padding(.bottom, 16)
+        .ignoresSafeArea(.keyboard) // Fork: a keyboard in Pager's sheet must not shrink Pager away, closing the sheet
         .navigationBarTitle("Trio Remote Control", displayMode: .inline)
     }
 }
