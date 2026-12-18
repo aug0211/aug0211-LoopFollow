@@ -107,7 +107,12 @@ final class WatchPager: ObservableObject {
         if page.kind == .cancel, let voice = lastVoice, voice.id == page.id { expireVoice(voice) }
         if page.kind != .update, page.kind != .cancel {
             received(page)
-            Self.playPageHaptic()
+            // A page taps its rhythm, to be answered; a ✅ Done taps once.
+            if page.kind == .done {
+                WKInterfaceDevice.current().play(.success)
+            } else {
+                Self.playPageHaptic()
+            }
         }
         loadConversation()
     }
