@@ -288,6 +288,17 @@ final class WatchPager: ObservableObject {
         }
     }
 
+    /// A reply from the conversation, after a long press on a message: pages its sender back with
+    /// `text`, as a reply to it.
+    func reply(to message: PagerMessage, text: String) async -> WatchHub.PageResult {
+        let result = await WatchHub.shared.page(to: message.from, text: text, about: message.id)
+        if case .sent = result {
+            paged(message.from) { $0 == message.from }
+            loadConversation()
+        }
+        return result
+    }
+
     /// A page went to `target`: it is noted, and the page waiting from someone it reached is answered.
     private func paged(_ target: String, reaches: (String) -> Bool) {
         lastPages[target] = Date()

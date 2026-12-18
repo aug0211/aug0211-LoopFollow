@@ -1533,6 +1533,8 @@ private struct PhonePagerConversationView: View {
     @State private var problem: String?
     /// The page Cancel Page asks about.
     @State private var confirming: PagerMessage?
+    /// The message the field's next message replies to, from Reply… on it.
+    @State private var replyingTo: PagerMessage?
 
     private static let bottom = "bottom"
 
@@ -1543,7 +1545,7 @@ private struct PhonePagerConversationView: View {
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 4) {
                     if chat.isEmpty, going.isEmpty {
                         Text(button.pagesEveryone
                             ? "Pages and messages to everyone show here, for a day."
@@ -1596,7 +1598,11 @@ private struct PhonePagerConversationView: View {
         // load could rebuild it and take the keyboard away.
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
-                quickMessages
+                if let replyingTo {
+                    replyBanner(replyingTo)
+                } else {
+                    quickMessages
+                }
                 composer
             }
         }
@@ -1654,22 +1660,23 @@ private struct PhonePagerConversationView: View {
         let mine = message.from == me
         let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
         let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
-        VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
             // Who sent it, by name and photo, in every chat, as in a group chat in Messages.
             if !mine, startsRun {
                 Text(senderName(message))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 46)
+                    .padding(.leading, 50)
             }
             if message.reply, let quoted = answered(message) {
                 Label(quoted.summary, systemImage: "arrowshape.turn.up.left.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .padding(mine ? .trailing : .leading, mine ? 8 : 46)
+                    .padding(mine ? .trailing : .leading, mine ? 8 : 50)
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            // Room for the tail between the photo and the bubble.
+            HStack(alignment: .bottom, spacing: 12) {
                 if mine { Spacer(minLength: 56) }
                 if !mine { avatar(message, shown: endsRun) }
                 bubble(message, mine: mine, tail: endsRun)
@@ -1677,10 +1684,11 @@ private struct PhonePagerConversationView: View {
                 if !mine { Spacer(minLength: 56) }
             }
             under(message, mine: mine, me: me, newest: newest)
-                .padding(mine ? .trailing : .leading, mine ? 8 : 46)
+                .padding(mine ? .trailing : .leading, mine ? 8 : 50)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, startsRun ? 8 : 0)
+        .padding(.top, startsRun ? 10 : 0)
+        .padding(.bottom, hasUnder(message, mine: mine, me: me, newest: newest) ? 6 : 0)
     }
 
     private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool) -> some View {
@@ -1747,9 +1755,32 @@ private struct PhonePagerConversationView: View {
         }
     }
 
-    /// A long press on a message: copy it; mark a page to do done; cancel one of this person's still open.
+    /// Whether a line shows under the message, for the room after it.
+    private func hasUnder(_ message: PagerMessage, mine: Bool, me: String?, newest: Bool) -> Bool {
+        (message.isOpen && !mine && (message.to == nil || message.to == me))
+            || (!message.reply && (message.isDone || message.isCanceled))
+            || (mine && newest)
+    }
+
+    /// A long press, or a right click on a Mac, on a message: reply to someone else's with a Quick
+    /// Reply or one of your own; copy it; mark a page to do done; cancel one of yours still open.
     @ViewBuilder
     private func menu(_ message: PagerMessage, me: String?) -> some View {
+        if message.from != me {
+            Menu {
+                ForEach(Array(settings.replies.enumerated()), id: \.offset) { _, reply in
+                    Button(reply) { sendText(reply, replyingTo: message) }
+                }
+                Button {
+                    replyingTo = message
+                    composing = true
+                } label: {
+                    Label("Reply…", systemImage: "keyboard")
+                }
+            } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+        }
         if let text = message.text, !text.isEmpty {
             Button {
                 UIPasteboard.general.string = text
@@ -1869,7 +1900,8 @@ private struct PhonePagerConversationView: View {
     private var composer: some View {
         let canSend = !PagerText.clean(draft).isEmpty
         return HStack(spacing: 6) {
-            TextField(button.pagesEveryone ? "Message everyone" : "Message \(name)", text: $draft)
+            TextField(replyingTo.map { "Reply to \(senderName($0))" }
+                ?? (button.pagesEveryone ? "Message everyone" : "Message \(name)"), text: $draft)
                 .focused($composing)
                 .submitLabel(.send)
                 .onSubmit(sendDraft)
@@ -1894,7 +1926,8 @@ private struct PhonePagerConversationView: View {
         let text = PagerText.clean(draft)
         guard !text.isEmpty else { return }
         draft = ""
-        sendText(text)
+        sendText(text, replyingTo: replyingTo)
+        replyingTo = nil
         // The keyboard stays up for the next one, as in Messages.
         composing = true
     }
@@ -1903,6 +1936,10 @@ private struct PhonePagerConversationView: View {
     private struct Outgoing: Identifiable, Equatable {
         let id = UUID()
         let text: String
+        /// Whom it pages: the chat's person or everyone, or the sender of the message it replies to.
+        let target: String
+        /// The message it replies to; nil for a page.
+        let about: String?
         let at: Date
         var sent = false
         /// Why it did not go; nil while it is going, or once it went.
@@ -1911,18 +1948,19 @@ private struct PhonePagerConversationView: View {
 
     /// Pages with `text` and stays here; the message shows going out, then with how it went once LF
     /// Hub's list has it, or why it did not go.
-    private func sendText(_ text: String) {
+    private func sendText(_ text: String, replyingTo answered: PagerMessage? = nil) {
         let message = PagerText.clean(text)
         guard !message.isEmpty else { return }
         problem = nil
-        let item = Outgoing(text: message, at: Date())
+        // A reply goes to the one who sent the message; in Everyone it stays in Everyone, beside the page.
+        let item = Outgoing(text: message, target: answered?.from ?? button.target, about: answered?.id, at: Date())
         outgoing.append(item)
         go(item)
     }
 
     private func go(_ item: Outgoing) {
         Task { @MainActor in
-            let outcome = await PhonePager.shared.page(to: button.target, text: item.text)
+            let outcome = await PhonePager.shared.page(to: item.target, text: item.text, about: item.about)
             guard let index = outgoing.firstIndex(where: { $0.id == item.id }) else { return }
             switch outcome {
             case .sent:
@@ -1944,6 +1982,36 @@ private struct PhonePagerConversationView: View {
         return conversation.messages.contains {
             $0.from == conversation.me && $0.text == item.text && $0.at >= item.at.addingTimeInterval(-60)
         }
+    }
+
+    /// Over the field while it replies to a message: whose and what, and ✕ to page instead.
+    private func replyBanner(_ message: PagerMessage) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Reply to \(senderName(message))")
+                    .font(.caption.weight(.semibold))
+                Text(bubbleText(message))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button {
+                replyingTo = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Don't reply")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .modifier(PagerComposerBackground())
+        .padding(.horizontal)
     }
 
     /// A message going out, on the right, faded until LF Hub takes it; one that did not go has a red
@@ -2005,7 +2073,7 @@ private struct PagerBubbleShape: Shape {
     let tail: Bool
 
     func path(in rect: CGRect) -> Path {
-        var path = Path(roundedRect: rect, cornerRadius: 18, style: .continuous)
+        let path = Path(roundedRect: rect, cornerRadius: 18, style: .continuous)
         guard tail else { return path }
         // The tail on the right; mirrored for the left.
         var curl = Path()
@@ -2020,8 +2088,9 @@ private struct PagerBubbleShape: Shape {
         if !mine {
             curl = curl.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.minX + rect.maxX, ty: 0))
         }
-        path.addPath(curl)
-        return path
+        // One outline: mirrored, the tail runs the other way round, and added as a second path its
+        // overlap with the bubble would cancel out and show the background, a dark spike.
+        return Path(path.cgPath.union(curl.cgPath))
     }
 }
 
