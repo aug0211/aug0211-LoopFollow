@@ -692,6 +692,33 @@ final class WatchHub: ObservableObject {
         return answer.1 == 204
     }
 
+    /// Fork: a user of LF Hub, for their photo on Pager.
+    struct HubUser: Decodable {
+        let id: String
+        let name: String
+        /// When they set their photo, Unix seconds; nil for none.
+        let photo: Double?
+    }
+
+    /// Fork: the patient's users on LF Hub; nil when it can't be read.
+    func users() async -> [HubUser]? {
+        struct List: Decodable { let users: [HubUser] }
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("GET", "/v1/users", hubURL: joined.hubURL, key: key),
+              answer.1 == 200
+        else { return nil }
+        return (try? JSONDecoder().decode(List.self, from: answer.0))?.users
+    }
+
+    /// Fork: a user's photo on LF Hub, a JPEG; nil when it can't be read.
+    func userPhoto(_ id: String) async -> Data? {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("GET", "/v1/users/\(id.lowercased())/photo", hubURL: joined.hubURL, key: key),
+              answer.1 == 200
+        else { return nil }
+        return answer.0
+    }
+
     func messages() async -> PagerConversation? {
         guard let joined, let key = WatchHubKeychain.load(),
               let answer = try? await Self.call("GET", "/v1/pager/messages", hubURL: joined.hubURL, key: key),

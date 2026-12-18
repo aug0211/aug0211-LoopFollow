@@ -17,6 +17,7 @@ import WatchKit
 /// counts its person's pages still open.
 struct PagerView: View {
     @ObservedObject private var pager = WatchPager.shared
+    @ObservedObject private var photos = WatchPeoplePhotos.shared // Fork: on the message button
     /// The target of the button in the middle.
     @State private var selection: String?
     /// The middle button is pressed, not yet recording.
@@ -115,6 +116,7 @@ struct PagerView: View {
         }
         .onAppear {
             pager.refresh()
+            Task { await WatchPeoplePhotos.shared.refresh() } // Fork: the people's photos, on the message button
             phase = .ready
             selection = buttons.indices.contains(pager.startIndex) ? buttons[pager.startIndex].target : nil
             showFocus()
@@ -352,15 +354,48 @@ struct PagerView: View {
         Button {
             showMessages = true
         } label: {
-            Image(systemName: "text.bubble.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.white.opacity(0.17)))
+            if let current, !current.pagesEveryone {
+                // The person's photo, as Messages shows whom a chat is with, and a bubble on it.
+                personPhoto(current, id: current.target, side: 34)
+                    .frame(width: 34, height: 34)
+                    .clipShape(Circle())
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "text.bubble.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3)
+                            .background(Circle().fill(Color.black))
+                            .offset(x: 4, y: 4)
+                    }
+            } else {
+                // Everyone: the family's photos around the chat icon, as Messages shows a group.
+                let people = buttons.filter { !$0.pagesEveryone }
+                PagerGroupIcon(ids: people.map(\.target), size: 34) { id, side in
+                    personPhoto(people.first { $0.target == id }, id: id, side: side)
+                }
+            }
         }
         .buttonStyle(.plain)
         .disabled(phase == .sending)
         .accessibilityLabel("Messages")
+    }
+
+    /// A person's photo from LF Hub, else their initial on their Pager color.
+    @ViewBuilder
+    private func personPhoto(_ button: PagerButton?, id: String, side: CGFloat) -> some View {
+        if let image = photos.image(for: id) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            let hex = button?.color ?? PagerColors.purple
+            ZStack {
+                Circle().fill(Color(pagerHex: hex))
+                Text(String((button.map(name) ?? "?").prefix(1)).uppercased())
+                    .font(.system(size: side * 0.5, weight: .bold))
+                    .foregroundStyle(PagerColors.isLight(hex) ? Color.black : Color.white)
+            }
+        }
     }
 
     /// Which button of how many, by the Crown, when there are more than one.

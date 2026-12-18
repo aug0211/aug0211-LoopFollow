@@ -1351,11 +1351,13 @@ private struct PhonePagerView: View {
                             .offset(x: 4 * k, y: 4 * k)
                     }
             } else {
-                Image(systemName: "text.bubble.fill")
-                    .font(.system(size: 15 * k, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34 * k, height: 34 * k)
-                    .background(Circle().fill(Color.white.opacity(0.17)))
+                // Everyone: the family's photos around the chat icon, as Messages shows a group.
+                let people = buttons.filter { !$0.pagesEveryone }
+                PagerGroupIcon(ids: people.map(\.target), size: 34 * k) { id, side in
+                    let person = people.first { $0.target == id }
+                    SenderAvatarView(name: person.map(name) ?? "", size: side,
+                                     fallbackColor: PagerSettingsView.color(person?.color ?? PagerColors.purple))
+                }
             }
         }
         .buttonStyle(.plain)

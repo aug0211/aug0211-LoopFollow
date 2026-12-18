@@ -182,3 +182,46 @@ struct PagerBubbleShape: Shape {
         return Path(path.cgPath.union(curl.cgPath))
     }
 }
+
+/// Fork: Everyone's message button on Pager: the chat icon, with the family around it in small
+/// circles, as Messages shows a group. `avatar` draws one person, by their hub id, at a side.
+struct PagerGroupIcon<Avatar: View>: View {
+    /// The people, by hub id; the first five show.
+    let ids: [String]
+    /// The chat icon's diameter.
+    let size: CGFloat
+    @ViewBuilder let avatar: (String, CGFloat) -> Avatar
+
+    var body: some View {
+        let shown = Array(ids.prefix(5))
+        let small = (size * 0.46).rounded()
+        let radius = size * 0.64
+        ZStack {
+            Image(systemName: "text.bubble.fill")
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.white.opacity(0.17)))
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, id in
+                let angle = Self.angle(index, of: shown.count)
+                avatar(id, small)
+                    .frame(width: small, height: small)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Color.black, lineWidth: max(1, size * 0.045)))
+                    .offset(x: cos(angle) * radius, y: sin(angle) * radius)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    /// Spread over the top of the icon, from its upper left round to its right, clear of the
+    /// corner it sits in.
+    static func angle(_ index: Int, of count: Int) -> CGFloat {
+        let start = -150.0 * Double.pi / 180
+        let end = 20.0 * Double.pi / 180
+        guard count > 1 else { return CGFloat(-90.0 * Double.pi / 180) }
+        return CGFloat(start + (end - start) * Double(index) / Double(count - 1))
+    }
+}
+
