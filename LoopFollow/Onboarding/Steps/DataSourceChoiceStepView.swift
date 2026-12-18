@@ -32,8 +32,8 @@ struct DataSourceChoiceStepView: View {
                     choiceCard(
                         source: .copyFromPhone,
                         icon: "qrcode",
-                        title: "Copy from another phone",
-                        detail: "Already using LoopFollow on another phone? Scan its QR code to copy the connection here."
+                        title: "Copy from another device",
+                        detail: "Already using LoopFollow on another device? Scan its QR code to copy the connection here."
                     )
                     if HubClient.isSupported {
                         choiceCard(

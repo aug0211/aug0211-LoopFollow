@@ -242,10 +242,10 @@ final class HubClient {
             switch self {
             case .notConnected: return "Not connected to a hub."
             case .invalidURL: return "The hub URL is not valid."
-            case .keyNotSaved: return "The hub's key for this phone could not be saved."
+            case .keyNotSaved: return "The hub's key for this device could not be saved."
             case .inviteNotValid: return "This invite has expired or was already used. Ask for a new one."
             case .tooManyTries: return "Too many tries. Wait a minute and try again."
-            case .invitedPhone: return "A phone that joined with an invite does not send its own data sources to the hub."
+            case .invitedPhone: return "A device that joined with an invite does not send its own data sources to the hub."
             case let .http(code, message): return "Hub responded \(code): \(message)"
             }
         }
@@ -257,17 +257,17 @@ final class HubClient {
         case let HubError.http(code, detail):
             let lower = detail.lowercased()
             switch code {
-            case 401: return "This phone is no longer part of LF Hub."
-            case 403 where lower.contains("take over"): return "A phone that joins with an invite cannot replace an admin's phone."
+            case 401: return "This device is no longer part of LF Hub."
+            case 403 where lower.contains("take over"): return "A device that joins with an invite cannot replace an admin's device."
             case 403 where lower.contains("admin"): return "Only an admin can do this."
             case 403 where lower.contains("invite"): return HubError.inviteNotValid.errorDescription ?? ""
             case 403 where lower.contains("setup token"): return "The setup token is not right."
             case 403: return "LF Hub did not allow this."
-            case 404: return "LF Hub does not know this phone or device. It may have been removed."
+            case 404: return "LF Hub does not know this device. It may have been removed."
             case 409 where lower.contains("admin"):
-                return "LF Hub needs at least one admin. Make another phone an admin first."
+                return "LF Hub needs at least one admin. Make another device an admin first."
             case 409 where lower.contains("apns"):
-                return "LF Hub cannot notify this phone yet. Add the APN key under Settings → APN."
+                return "LF Hub cannot notify this device yet. Add the APN key under Settings → APN."
             case 409: return "LF Hub cannot do this yet. Check the Ready list."
             case 429: return HubError.tooManyTries.errorDescription ?? ""
             case 502 where lower.hasPrefix("apns:"):
@@ -280,7 +280,7 @@ final class HubClient {
         case let error as HubError: return error.errorDescription ?? ""
         case let error as URLError:
             switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost: return "This phone is offline. Try again when it is online."
+            case .notConnectedToInternet, .networkConnectionLost: return "This device is offline. Try again when it is online."
             case .timedOut: return "LF Hub did not answer in time. Try again in a moment."
             default: return "LF Hub could not be reached. Check the address, or try again in a moment."
             }
@@ -1052,7 +1052,7 @@ final class HubClient {
     static func pushFailureReason(_ status: String) -> String {
         switch pushRejection(status) {
         case .key: return "it does not accept the APN key. Check the Key ID and key under Settings → APN."
-        case .registration: return "this phone's registration is out of date. Tap Register Again in the Ready list."
+        case .registration: return "this device's registration is out of date. Tap Register Again in the Ready list."
         case .other: return status
         }
     }
@@ -1382,8 +1382,8 @@ final class HubClient {
         unrecognizedByHub.value = true
         setConfirmed(false, problems: [])
         let content = UNMutableNotificationContent()
-        content.title = "LF Hub doesn't recognize this phone"
-        content.body = "LoopFollow alarms by itself until it does. If this phone was replaced or removed, disconnect under Settings → LF Hub and join again."
+        content.title = "LF Hub doesn't recognize this device"
+        content.body = "LoopFollow alarms by itself until it does. If this device was replaced or removed, disconnect under Settings → LF Hub and join again."
         content.sound = .default
         postNotification(UNNotificationRequest(identifier: "lfhub.removed", content: content, trigger: nil))
     }
@@ -1459,14 +1459,14 @@ final class HubClient {
 
     /// What keeps the hub from delivering this device's alarms, in words for the user.
     enum Problem {
-        static let noPush = "The hub cannot notify this phone yet. Add the APN key under Settings → APN and allow notifications."
+        static let noPush = "The hub cannot notify this device yet. Add the APN key under Settings → APN and allow notifications."
         static let alarmsOff = "Alarms are not on at the hub yet."
-        static let alarmsNotReceived = "The hub does not have this phone's latest alarms yet."
+        static let alarmsNotReceived = "The hub does not have this device's latest alarms yet."
         static let notFollowed = "The hub is not reading the patient's data yet. Check the data sources under Settings → LF Hub."
         static let noPushYet = "No notification from the hub has arrived yet."
-        static let pushFailing = "Notifications from LF Hub are not reaching this phone."
-        static let apnKeyRejected = "Apple rejects the APN key, so LF Hub cannot notify this phone."
-        static let alarmsSkipped = "LF Hub could not read some of this phone's alarms, so LoopFollow checks the alarms itself. Updating LF Hub may help."
+        static let pushFailing = "Notifications from LF Hub are not reaching this device."
+        static let apnKeyRejected = "Apple rejects the APN key, so LF Hub cannot notify this device."
+        static let alarmsSkipped = "LF Hub could not read some of this device's alarms, so LoopFollow checks the alarms itself. Updating LF Hub may help."
         static let alarmKitDenied = "Alarms may not ring through silent mode. Allow it under Settings → LF Hub."
         static let alarmKitUnavailable = "Ringing through silent mode requires iOS 26."
         static let notificationsOff = "Notifications for LoopFollow are off or delivered quietly, so LF Hub's alarms would not show."

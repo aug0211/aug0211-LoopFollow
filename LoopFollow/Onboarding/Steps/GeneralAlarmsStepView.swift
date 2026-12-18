@@ -61,7 +61,7 @@ struct GeneralAlarmsStepView: View {
             } header: {
                 Text("Sound")
             } footer: {
-                Text("Overriding the system volume lets alarms be heard even when your phone is silenced or in a Focus mode.")
+                Text("Overriding the system volume lets alarms be heard even when your device is silenced or in a Focus mode.")
             }
         }
     }

@@ -288,7 +288,7 @@ final class ProfileManager {
         BannerManager.shared.report(
             source: Self.timeZoneBanner,
             severity: .warning,
-            text: "The profile in Nightscout is set to \(timezone.identifier), but the loop is running on this phone's time zone. Save any setting in the AID app so it uploads its profile again."
+            text: "The profile in Nightscout is set to \(timezone.identifier), but the loop is running on this device's time zone. Save any setting in the AID app so it uploads its profile again."
         )
     }
 

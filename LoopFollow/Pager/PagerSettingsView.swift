@@ -30,7 +30,9 @@ struct PagerSettingsView: View {
             if !HubClient.isMac { // A Mac has no critical alerts.
                 Section(
                     header: Text("Ring Through Silent Mode"),
-                    footer: Text("Pages to this device, and to its watch, which follows this device's notification settings, come as critical alerts: they sound through silent mode, Do Not Disturb and Focus.")
+                    footer: Text(UIDevice.current.userInterfaceIdiom == .phone
+                        ? "Pages to this iPhone, and to its watch, which follows the iPhone's notification settings, come as critical alerts: they sound through silent mode, Do Not Disturb and Focus."
+                        : "Pages to this device come as critical alerts: they sound through silent mode, Do Not Disturb and Focus.")
                 ) {
                     criticalRow
                 }
