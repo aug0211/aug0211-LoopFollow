@@ -1781,7 +1781,7 @@ private struct PhonePagerConversationView: View {
                 Button {
                     markDone(message)
                 } label: {
-                    Label("Done", systemImage: "checkmark.circle")
+                    Text("✅  Done")
                 }
             }
             ForEach(PagerTapback.all, id: \.self) { emoji in
