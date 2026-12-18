@@ -195,7 +195,7 @@ struct FoodLookupView: View {
                         Button("Scan Again") { self.message = nil }
                             .buttonStyle(.borderedProminent)
                     } else {
-                        Text("This phone can't scan barcodes with the camera. Type the numbers under the barcode instead.")
+                        Text("This device can't scan barcodes with the camera. Type the numbers under the barcode instead.")
                             .multilineTextAlignment(.center)
                             .foregroundColor(.secondary)
                             .padding()
@@ -236,8 +236,8 @@ struct FoodLookupView: View {
 
     private var labelContent: some View {
         List {
-            Section(footer: Text("Take the photo straight on, with the whole Nutrition Facts panel in view. It is read on this phone"
-                    + (MealPhotoEstimator.isAvailable ? ", or by \(MealPhotoEstimator.providerName) when the phone can't read it." : ".")))
+            Section(footer: Text("Take the photo straight on, with the whole Nutrition Facts panel in view. It is read on this device"
+                    + (MealPhotoEstimator.isAvailable ? ", or by \(MealPhotoEstimator.providerName) when this device can't read it." : ".")))
             {
                 PhotoInputButtons(onImage: read)
                     .disabled(working)
@@ -288,7 +288,7 @@ struct FoodLookupView: View {
                     + (MealPhotoEstimator.isAvailable ? "." : ", or add a Gemini, Claude or ChatGPT API key in Food Lookup settings so AI can read labels.")
                 return
             }
-            onDraft(values.draft(name: ""), "Read from the label photo on this phone. Check every number against the label; anything not read is 0.")
+            onDraft(values.draft(name: ""), "Read from the label photo on this device. Check every number against the label; anything not read is 0.")
         }
     }
 }
@@ -370,7 +370,7 @@ struct PlatePhotoView: View {
         NavigationStack {
             Form {
                 if !hasKey {
-                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs one API key, and only one, kept on this phone. Google's Gemini key is free and takes about a minute; the next screen walks through it. Claude and ChatGPT are paid alternatives, under Other Choices.")) {
+                    Section(footer: Text("AI estimates each item's weight, carbs, fat and protein from the photo. It needs one API key, and only one, kept on this device. Google's Gemini key is free and takes about a minute; the next screen walks through it. Claude and ChatGPT are paid alternatives, under Other Choices.")) {
                         NavigationLink(destination: APIKeySetupView(service: .gemini)) {
                             Label("Set Up a Free Gemini Key", systemImage: "key")
                         }
@@ -607,7 +607,7 @@ enum FoodLookupService: String, CaseIterable, Identifiable {
         case .usda:
             return "Optional. Makes Search Foods reliable. Without it, Search Foods uses a shared demo key that allows only a few searches an hour, and Open Food Facts results still show."
         case .gemini:
-            return "Optional. Lets LoopFollow estimate a meal from a photo, and read labels this phone can't. This is the free choice: you only need it, or one of the paid ones, not all of them. On the free tier Google may use what's sent to improve its products."
+            return "Optional. Lets LoopFollow estimate a meal from a photo, and read labels this device can't. This is the free choice: you only need it, or one of the paid ones, not all of them. On the free tier Google may use what's sent to improve its products."
         case .claude:
             return "Optional, and paid. An alternative to Gemini for meal photos, at about 1 to 3 cents a photo. Only needed if you'd rather use Claude than Gemini. A Claude.ai subscription doesn't include this."
         case .chatGPT:
@@ -706,7 +706,7 @@ struct FoodLookupSettingsView: View {
             }
 
             Section {
-                Text("Keys are kept in this phone's Keychain only. They are not shared through Nightscout, settings exports or backups, so add them on each phone that needs them.")
+                Text("Keys are kept in this device's Keychain only. They are not shared through Nightscout, settings exports or backups, so add them on each device that needs them.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
@@ -806,7 +806,7 @@ struct APIKeySetupView: View {
                 }
             }
 
-            Section(header: Text("Key"), footer: Text("Kept in this phone's Keychain only.")) {
+            Section(header: Text("Key"), footer: Text("Kept in this device's Keychain only.")) {
                 HStack {
                     if key.isEmpty {
                         SecureField(service.keyHint, text: $key)

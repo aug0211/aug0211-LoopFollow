@@ -212,7 +212,7 @@ struct HubSettingsView: View {
                 TextField("Name", text: $newUserName)
                     .textInputAutocapitalization(.words)
                 Button("Save") { Task { await rename(user, to: newUserName) } }
-                Button("Use the Phone's Name") { Task { await rename(user, to: "") } }
+                Button("Use the Device's Name") { Task { await rename(user, to: "") } }
                 Button("Cancel", role: .cancel) {}
             } message: { user in
                 Text("Pages, replies and Pager show \(user.me ? "your" : "this") name on every device. At most \(HubClient.userNameLimit) characters.")
@@ -226,7 +226,7 @@ struct HubSettingsView: View {
                 Button("Save") { Task { await renameDevice(device, to: newDeviceName) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("Every device on LF Hub shows the new name at once. A person without a name of their own goes by their phone's.")
+                Text("Every device on LF Hub shows the new name at once. A person without a name of their own goes by their device's.")
             }
             // Fork: a user's photo, for every device of the hub.
             .sheet(item: $photoUser) { user in
@@ -350,9 +350,9 @@ struct HubSettingsView: View {
         } else {
             let replaceable: [HubClient.Device] = HubClient.isMac ? [] : invite == nil ? devices : devices.filter { $0.role != .admin } // Fork: a Mac replaces no device
             Section(
-                header: Text(HubClient.isMac ? "This Mac" : "This Phone"), // Fork
+                header: Text("This Device"), // Fork
                 footer: Text(HubClient.isMac ? "Copy another device's alarms to this Mac, or join as a new device." // Fork
-                    : "Replace a phone you no longer use, or copy another phone's alarms to this one.")
+                    : "Replace a device you no longer use, or copy another device's alarms to this one.")
             ) {
                 ForEach(replaceable) { device in
                     joinRow("Replace \(device.name)", detail: deviceDetail(device), .replace(device.id),
