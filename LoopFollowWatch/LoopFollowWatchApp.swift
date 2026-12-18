@@ -128,6 +128,8 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         }
         if let page = PagePayload(userInfo: userInfo) { // Fork: Pager, with its rhythm while the app is open
             Task { @MainActor in WatchPager.shared.arrived(page) }
+            // Fork: the app is in front, on a raised wrist: the page is seen, so no alerts follow it.
+            if WKApplication.shared().applicationState == .active { PagerFollowUps.stop(pageID: page.id) }
             // A page's update, once it is done or canceled, goes quietly into Notification Center.
             if page.kind == .update || page.kind == .cancel {
                 completionHandler([.list])
@@ -233,6 +235,7 @@ struct LoopFollowWatchApp: App {
             .onChange(of: scenePhase) { phase in
                 // Picks up meal reminders started or cancelled while the app was closed.
                 if phase == .active {
+                    PagerFollowUps.stopAll() // Fork: Pager's pages show here; no more alerts follow them.
                     WatchMealReminders.shared.readDeliveredReplies()
                     WatchProfileCommandSender.shared.checkDeliveredReplies()
                     WatchProfileSource.refreshIfDirect()
@@ -255,5 +258,8 @@ struct LoopFollowWatchApp: App {
                 }
             }
         }
+        // Fork: Pager's alerts in their long look: looking at one drops the alerts that follow it.
+        WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.category)
+        WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.replyCategory)
     }
 }
