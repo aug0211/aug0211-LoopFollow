@@ -456,3 +456,69 @@ final class PagerVoiceRecorder {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
+
+/// Fork: LF Hub's users' photos on the watch, read from LF Hub with the watch's own key and kept by
+/// each user's hub id, for Pager's message button: the person's photo, or Everyone's around it.
+@MainActor
+final class WatchPeoplePhotos: ObservableObject {
+    static let shared = WatchPeoplePhotos()
+
+    @Published private(set) var images: [String: UIImage] = [:]
+    private var readAt: Date?
+    /// How often Pager reads the photos again.
+    private static let every: TimeInterval = 15 * 60
+    private static let versionsKey = "pagerPhotoVersions"
+
+    private var versions: [String: Double] {
+        get { (UserDefaults.standard.dictionary(forKey: Self.versionsKey) as? [String: Double]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.versionsKey) }
+    }
+
+    private static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("PagerPhotos", isDirectory: true)
+    }
+
+    private init() {
+        for id in versions.keys {
+            if let image = UIImage(contentsOfFile: Self.file(id).path) { images[id] = image }
+        }
+    }
+
+    private static func file(_ id: String) -> URL {
+        folder.appendingPathComponent(id + ".jpg")
+    }
+
+    /// The photo of the user `id` (a hub id); nil without one.
+    func image(for id: String) -> UIImage? {
+        images[PagerID.normalized(id)]
+    }
+
+    /// Reads the users' photos from LF Hub, at most every 15 minutes unless `now`, fetching only
+    /// those that changed.
+    func refresh(now: Bool = false) async {
+        if !now, let readAt, Date().timeIntervalSince(readAt) < Self.every { return }
+        readAt = Date()
+        guard let users = await WatchHub.shared.users() else { return }
+        var known = versions
+        for user in users {
+            let id = PagerID.normalized(user.id)
+            guard let version = user.photo else {
+                if known.removeValue(forKey: id) != nil {
+                    images[id] = nil
+                    try? FileManager.default.removeItem(at: Self.file(id))
+                }
+                continue
+            }
+            if known[id] == version, images[id] != nil { continue }
+            guard let data = await WatchHub.shared.userPhoto(user.id), let image = UIImage(data: data) else { continue }
+            try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try? data.write(to: Self.file(id), options: .atomic)
+            images[id] = image
+            known[id] = version
+        }
+        versions = known
+    }
+}
+
