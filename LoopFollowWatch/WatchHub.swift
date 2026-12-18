@@ -692,6 +692,19 @@ final class WatchHub: ObservableObject {
         return answer.1 == 204
     }
 
+    /// Fork: waits, up to `wait` seconds, until Pager changes past `since`; the last change, nil when
+    /// LF Hub can't be reached. Without `since`, at once.
+    func pagerChange(since: Int64?, wait: Int) async -> Int64? {
+        guard let joined, let key = WatchHubKeychain.load() else { return nil }
+        var path = "/v1/pager/changes"
+        if let since { path += "?since=\(since)&wait=\(wait)" }
+        guard let answer = try? await Self.call("GET", path, hubURL: joined.hubURL, key: key, timeout: TimeInterval(wait + 15)),
+              answer.1 == 200,
+              let object = (try? JSONSerialization.jsonObject(with: answer.0)) as? [String: Any]
+        else { return nil }
+        return (object["change"] as? NSNumber)?.int64Value
+    }
+
     /// Fork: a user of LF Hub, for their photo on Pager.
     struct HubUser: Decodable {
         let id: String
@@ -732,12 +745,13 @@ final class WatchHub: ObservableObject {
     /// The response body and status code of a call to the hub; `key` nil sends no key. `raw` sends
     /// bytes of a content type rather than a JSON `body`.
     private static func call(_ method: String, _ path: String, hubURL: String, key: String?,
-                             body: [String: Any]? = nil, raw: (Data, String)? = nil) async throws -> (Data, Int)
+                             body: [String: Any]? = nil, raw: (Data, String)? = nil,
+                             timeout: TimeInterval? = nil) async throws -> (Data, Int)
     {
         guard let url = URL(string: hubURL + path), url.scheme == "https" || url.scheme == "http" else {
             throw URLError(.badURL)
         }
-        var request = URLRequest(url: url, timeoutInterval: raw == nil ? 15 : 30)
+        var request = URLRequest(url: url, timeoutInterval: timeout ?? (raw == nil ? 15 : 30))
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let key { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }

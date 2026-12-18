@@ -762,6 +762,26 @@ final class PhonePagerInbox: ObservableObject {
     /// Pages and replies LF Hub was told this person read, so each is told once.
     private var readSent: Set<String> = []
 
+    /// Follows Pager while a chat is open on a device without the live bundle, as a Mac out of Hub
+    /// mode: LF Hub holds each request until Pager changes, then the conversation is read again, so a
+    /// status shows at once without asking every few seconds. Ends when the task is canceled.
+    func follow() async {
+        var known: Int64?
+        while !Task.isCancelled {
+            do {
+                let change = try await HubClient.shared.pagerChange(since: known, wait: 25)
+                if let known, change != known { load() }
+                known = change
+            } catch {
+                if Task.isCancelled { return }
+                // The hub can't be reached: try again shortly, and read what changed meanwhile.
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                known = nil
+                load()
+            }
+        }
+    }
+
     /// Tells LF Hub this person read these pages and replies, each once; those it could not take
     /// go again next time.
     func markRead(_ ids: [String]) {
@@ -1626,12 +1646,10 @@ private struct PhonePagerConversationView: View {
         }
         // LF Hub tells the open app at once when a page comes, is read, done or canceled (the
         // bundle's pager part), and a page's push reloads it too; this only covers a missed one.
-        // Without it, as on a Mac out of Hub mode, every few seconds while the chat is open.
+        // Without it, as on a Mac out of Hub mode, the chat waits on LF Hub for each change instead.
         .task {
-            while !Task.isCancelled {
-                inbox.load()
-                try? await Task.sleep(nanoseconds: HubBundle.shared.isActive ? 60_000_000_000 : 5_000_000_000)
-            }
+            inbox.load()
+            if !HubBundle.shared.isActive { await inbox.follow() }
         }
         // What shows here, sent to this person, they have now read.
         .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }

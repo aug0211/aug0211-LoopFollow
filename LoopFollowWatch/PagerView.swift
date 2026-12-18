@@ -724,14 +724,9 @@ private struct PagerConversationSheet: View {
             Text("Their alert changes to Canceled, quietly.")
         }
         .onAppear { pager.loadConversation() }
-        // How each message went, Delivered and Read, while the chat is open: the watch has no live
-        // connection to LF Hub, so it asks every few seconds.
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                pager.loadConversation()
-            }
-        }
+        // How each message went, Delivered and Read, while the chat is open: LF Hub holds a request
+        // until Pager changes, so each status shows the moment it does.
+        .task { await pager.follow() }
         // What shows here, sent to this person, they have now read.
         .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
     }

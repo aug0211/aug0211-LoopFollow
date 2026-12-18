@@ -842,6 +842,17 @@ final class HubClient {
         try await PagerConversation(data: send("GET", "/v1/pager/messages"))
     }
 
+    /// Fork: Pager. Waits, up to `wait` seconds, until Pager changes past `since` (a page, reply, Done,
+    /// cancel, delivery or read, or a user's name or photo); the last change. Without `since`, at once.
+    func pagerChange(since: Int64?, wait: Int) async throws -> Int64 {
+        var path = "/v1/pager/changes"
+        if let since { path += "?since=\(since)&wait=\(wait)" }
+        let (data, code) = try await request("GET", path, timeout: TimeInterval(wait + 15))
+        guard code == 200 else { throw Self.httpError(code, data) }
+        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (answer?["change"] as? NSNumber)?.int64Value ?? 0
+    }
+
     /// Fork: Pager. This phone's person read these pages and replies, so their senders see them read.
     func pagerRead(_ ids: [String]) async throws {
         _ = try await send("POST", "/v1/pager/read", body: ["ids": ids.map { PagerID.normalized($0) }])
