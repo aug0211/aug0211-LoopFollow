@@ -36,7 +36,7 @@ struct PagerSettingsView: View {
 
             Section(
                 header: Text("Hold for Voice"),
-                footer: Text("A tap on a Pager button on the watch pages at once. Hold it this long to record a voice message instead; letting go sends it with the page.")
+                footer: Text("Hold a Pager button 1 second, until the tap on the wrist, and let go to page; a tap alone does nothing. Keep holding this long to record a voice message instead; letting go sends it with the page.")
             ) {
                 Stepper(value: $stored.value.holdSeconds, in: PagerSettings.holdRange) {
                     HStack {
@@ -866,8 +866,8 @@ final class PhonePagerRecorder {
 }
 
 /// Fork: Pager on the iPhone, in the open space above Remote's buttons: the watch's Pager, the same
-/// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; tap to
-/// page; hold to record a voice message; the message button opens the conversation, with pages to
+/// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; hold 1
+/// second and let go to page; hold longer to record a voice message; the message button opens the conversation, with pages to
 /// mark ✅ Done and the Quick Messages; a badge counts a person's pages still open. Nothing shows, and
 /// the space stays open, without LF Hub or Pager buttons.
 struct PhonePagerArea: View {
@@ -908,6 +908,17 @@ private struct PhonePagerView: View {
     @State private var phase: Phase = .ready
     @State private var holdTask: Task<Void, Never>?
     @State private var showMessages = false
+    /// The press lasted long enough to page: when, for the button's words while it is held.
+    @State private var armedAt: Date?
+    /// Letting go pages: the press lasted long enough, and no voice message began.
+    @State private var releaseToPage = false
+    /// A tap alone: the button says to hold it, until then.
+    @State private var hintUntil: Date?
+    /// With VoiceOver, a double tap pages, as holding cannot be done the same way.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    /// How long a hold lasts before a voice message records.
+    private var voiceAfter: TimeInterval { TimeInterval(settings.hold) }
 
     private enum Phase: Equatable {
         case ready
@@ -1017,7 +1028,12 @@ private struct PhonePagerView: View {
             if !isCurrent {
                 withAnimation { selection = button.target }
             } else if !pressRecorded, phase != .sending {
-                send(button)
+                if releaseToPage || voiceOver {
+                    releaseToPage = false
+                    send(button)
+                } else {
+                    hintHold()
+                }
             }
         } label: {
             face(button, isCurrent: isCurrent)
@@ -1070,13 +1086,15 @@ private struct PhonePagerView: View {
     }
 
     private func curve(isCurrent: Bool) -> String {
-        guard isCurrent else { return "TAP TO PAGE" }
+        guard isCurrent else { return "HOLD TO PAGE" }
         if recordStart != nil { return "LET GO TO SEND" }
+        if holdStart != nil { return armedAt == nil ? "KEEP HOLDING" : "LET GO TO PAGE" }
+        if hintUntil != nil { return "HOLD 1 SECOND" }
         switch phase {
-        case .ready: return "TAP TO PAGE"
+        case .ready: return "HOLD TO PAGE"
         case .sending: return "SENDING"
         case .sent: return "PAGED"
-        case .failed: return "TAP TO RETRY"
+        case .failed: return "HOLD TO RETRY"
         }
     }
 
@@ -1109,19 +1127,26 @@ private struct PhonePagerView: View {
         if let recordStart {
             progressRing(from: recordStart, over: PhonePagerRecorder.longest)
         } else if let holdStart {
-            progressRing(from: holdStart, over: Double(settings.hold))
+            // White over the second to a page, then red over the rest of the way to a voice message.
+            ZStack {
+                progressRing(from: holdStart, over: PagerHold.page)
+                progressRing(from: holdStart.addingTimeInterval(PagerHold.page),
+                             over: max(voiceAfter - PagerHold.page, 0.5), color: .red, track: false)
+            }
         } else if phase == .sending || phase == .sent {
             Circle().stroke(.white, lineWidth: 4 * k).padding(2 * k)
         }
     }
 
-    private func progressRing(from start: Date, over seconds: TimeInterval) -> some View {
+    private func progressRing(from start: Date, over seconds: TimeInterval, color: Color = .white,
+                              track: Bool = true) -> some View
+    {
         TimelineView(.animation) { context in
-            let progress = min(context.date.timeIntervalSince(start) / seconds, 1)
+            let progress = min(max(context.date.timeIntervalSince(start) / seconds, 0), 1)
             ZStack {
-                Circle().stroke(.white.opacity(0.16), lineWidth: 4 * k)
+                if track { Circle().stroke(.white.opacity(0.16), lineWidth: 4 * k) }
                 Circle().trim(from: 0, to: progress)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             .padding(2 * k)
@@ -1176,35 +1201,69 @@ private struct PhonePagerView: View {
 
     // MARK: Holding
 
+    /// The press begins: taps wind up to the page's mark at 1 second, closer together and stronger,
+    /// like a spring tightening, then again to the voice message's (`PagerHold`). The page's mark is
+    /// a firm, sharp tap.
     private func pressBegan(_ button: PagerButton) {
         guard holdStart == nil, recordStart == nil, phase != .sending else { return }
         pressRecorded = false
+        releaseToPage = false
+        armedAt = nil
+        hintUntil = nil
         phase = .ready
         let start = Date()
         holdStart = start
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let seconds = settings.hold
         holdTask?.cancel()
+        let beats = PagerHold.beats(voiceAfter: voiceAfter)
+        let tick = UIImpactFeedbackGenerator(style: .medium)
+        let mark = UIImpactFeedbackGenerator(style: .rigid)
+        tick.prepare()
+        mark.prepare()
         holdTask = Task { @MainActor in
-            for second in 1 ... seconds {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            for (at, beat) in beats {
+                let wait = at - Date().timeIntervalSince(start)
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                 guard !Task.isCancelled, holdStart == start else { return }
-                if second < seconds { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                switch beat {
+                case let .tick(strength):
+                    tick.impactOccurred(intensity: CGFloat(strength))
+                    tick.prepare()
+                case .page:
+                    armedAt = Date()
+                    releaseToPage = true
+                    mark.impactOccurred(intensity: 1)
+                case .voice:
+                    startRecording(button)
+                }
             }
-            startRecording(button)
         }
     }
 
+    /// Let go, or a drag began: a voice message being recorded goes out. A press held long enough
+    /// pages through the button's action, which only a let-go brings, never a drag.
     private func pressEnded(_ button: PagerButton) {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
+        armedAt = nil
         if recordStart != nil { finishRecording(button) }
+    }
+
+    /// A tap alone: the button says to hold it, for a moment.
+    private func hintHold() {
+        let until = Date().addingTimeInterval(1.5)
+        hintUntil = until
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if hintUntil == until { hintUntil = nil }
+        }
     }
 
     private func startRecording(_ button: PagerButton) {
         holdTask = nil
         holdStart = nil
+        armedAt = nil
+        releaseToPage = false
         pressRecorded = true
         guard PhonePagerRecorder.shared.microphoneGranted else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -1242,6 +1301,8 @@ private struct PhonePagerView: View {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
+        armedAt = nil
+        releaseToPage = false
         if recordStart != nil {
             PhonePagerRecorder.shared.cancel()
             recordStart = nil
