@@ -243,6 +243,7 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
 
         DeviceStatusHistory.shared.onChange = { [weak self] in
             self?.chartModel.rebuild()
+            SmoothedBG.loopsChanged() // Fork: follows Trio's smoothing
         }
         DeviceStatusHistory.shared.start()
 

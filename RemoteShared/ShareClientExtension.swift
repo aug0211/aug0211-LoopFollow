@@ -12,6 +12,8 @@ public struct ShareGlucoseData: Decodable {
     var direction: String?
     /// Where an LF Hub bundle reading was fetched: "dexcom" or "nightscout".
     var source: String?
+    /// Fork: a finger stick (an "mbg" entry), which Trio never smooths.
+    var isManual = false
 
     enum CodingKeys: String, CodingKey {
         case sgv // Sensor Blood Glucose
@@ -30,6 +32,7 @@ public struct ShareGlucoseData: Decodable {
             sgv = Int(glucoseValue.rounded())
         } else if let mbgValue = try? container.decode(Double.self, forKey: .mbg) {
             sgv = Int(mbgValue.rounded())
+            isManual = true // Fork
         } else if let mbgValue = try? container.decode(Double.self, forKey: .glucose) {
             sgv = Int(mbgValue.rounded())
         } else {
