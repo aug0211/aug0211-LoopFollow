@@ -2176,10 +2176,10 @@ private struct PagerTapbackOverlay<Bubble: View>: View {
 
     @State private var shown = false
 
-    private static let barHeight: CGFloat = 56
-    private static let rowHeight: CGFloat = 46
-    private static let menuWidth: CGFloat = 260
-    private static let gap: CGFloat = 10
+    private static var barHeight: CGFloat { 56 }
+    private static var rowHeight: CGFloat { 46 }
+    private static var menuWidth: CGFloat { 260 }
+    private static var gap: CGFloat { 10 }
 
     private var rows: Int { replies.count + (mine ? 0 : 1) + (canCopy ? 1 : 0) + (canCancel ? 1 : 0) }
 
