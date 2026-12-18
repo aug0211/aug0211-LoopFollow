@@ -527,6 +527,17 @@ final class NamedMealStore {
         return saved
     }
 
+    /// Saves a new meal from typed amounts, without sending anything. Nil when it can't be
+    /// saved: no Nightscout write access, no amounts, or a saved meal already has the name.
+    func saveNewMeal(name: String, carbs: Int, fat: Int, protein: Int) -> NamedMeal? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canWrite, carbs > 0 || fat > 0 || protein > 0, mealNameProblem(name, excluding: nil) == nil else { return nil }
+        let meal = NamedMeal(id: UUID().uuidString, name: name, carbs: carbs, fat: fat, protein: protein, createdAt: Date(), nightscoutID: nil)
+        replace(meal)
+        Task { await self.uploadMeals(ids: [meal.id]) }
+        return meal
+    }
+
     /// Works out every built meal's totals again; returns the IDs of those that changed.
     @discardableResult
     private func recalculateBuiltMeals() -> [String] {
