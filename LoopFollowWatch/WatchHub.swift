@@ -10,11 +10,15 @@ import WatchKit
 
 /// The notification categories and actions of LoopFollow Hub's alarms on the watch; the hub
 /// names the categories. Acknowledge stops the alarm without snoozing it, as on the iPhone.
+/// Each of the iPhone's alarms has its own category too, "lfhub-watch-alarm-" and its id, with
+/// its own snoozes, "Snooze (15 min)" and "Snooze (30 min)", as the iPhone sends them.
 enum WatchHubAlarms {
     static let category = "lfhub-watch"
     static let acknowledgeCategory = "lfhub-watch-ack"
     static let snoozeAction = "lfhub.snooze"
     static let acknowledgeAction = "lfhub.acknowledge"
+    private static let alarmCategoryPrefix = "lfhub-watch-alarm-"
+    private static let snoozesKey = "hubAlarmSnoozes"
 
     static var categories: [UNNotificationCategory] {
         let snooze = UNNotificationAction(identifier: snoozeAction, title: "Snooze", options: [])
@@ -22,21 +26,53 @@ enum WatchHubAlarms {
         return [
             UNNotificationCategory(identifier: category, actions: [snooze, acknowledge], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: acknowledgeCategory, actions: [acknowledge], intentIdentifiers: [], options: []),
-        ]
+        ] + alarmCategories(stored, acknowledge: acknowledge)
     }
 
-    /// The hub alarm a Snooze or Acknowledge answers; nil for any other response.
-    static func answer(_ response: UNNotificationResponse) -> (alarmID: UUID, snooze: Bool)? {
+    private static func alarmCategories(_ entries: [AlarmSnoozeActions.Entry],
+                                        acknowledge: UNNotificationAction) -> [UNNotificationCategory]
+    {
+        entries.map { entry in
+            let snoozes = entry.snoozes.map {
+                UNNotificationAction(identifier: AlarmSnoozeActions.identifier(units: $0.units), title: $0.title, options: [])
+            }
+            return UNNotificationCategory(identifier: alarmCategoryPrefix + entry.id.uuidString,
+                                          actions: snoozes + [acknowledge], intentIdentifiers: [], options: [])
+        }
+    }
+
+    private static var stored: [AlarmSnoozeActions.Entry] {
+        UserDefaults.standard.data(forKey: snoozesKey)
+            .flatMap { try? JSONDecoder().decode([AlarmSnoozeActions.Entry].self, from: $0) } ?? []
+    }
+
+    /// The iPhone's alarms' snoozes, from its config; a change goes on the alerts at once.
+    static func receive(snoozes data: Data?) {
+        guard let data, let entries = try? JSONDecoder().decode([AlarmSnoozeActions.Entry].self, from: data),
+              entries != stored
+        else { return }
+        UserDefaults.standard.set(data, forKey: snoozesKey)
+        let acknowledge = UNNotificationAction(identifier: acknowledgeAction, title: "Acknowledge", options: [])
+        let fresh = alarmCategories(entries, acknowledge: acknowledge)
+        PagerReplies.register(fresh, replacingPrefix: alarmCategoryPrefix)
+    }
+
+    /// The hub alarm a Snooze or Acknowledge answers, and the length of one of the alarm's own
+    /// snoozes in its snooze units; nil for any other response.
+    static func answer(_ response: UNNotificationResponse) -> (alarmID: UUID, snooze: Bool, units: Int?)? {
         let snooze: Bool
+        let units = AlarmSnoozeActions.units(response.actionIdentifier)
         switch response.actionIdentifier {
         case snoozeAction: snooze = true
         case acknowledgeAction: snooze = false
-        default: return nil
+        default:
+            guard units != nil else { return nil }
+            snooze = true
         }
         guard let id = response.notification.request.content.userInfo["lfhubAlarmId"] as? String,
               let alarmID = UUID(uuidString: id)
         else { return nil }
-        return (alarmID, snooze)
+        return (alarmID, snooze, units)
     }
 }
 
@@ -113,14 +149,15 @@ enum WatchHubPhone {
         session.transferUserInfo([WatchHubMessage.watchDevice: device])
     }
 
-    static func sendHandled(alarmID: UUID, snooze: Bool, at: Date) {
+    static func sendHandled(alarmID: UUID, snooze: Bool, units: Int? = nil, at: Date) {
         let session = WCSession.default
         guard session.activationState == .activated else { return }
-        let report: [String: Any] = [
+        var report: [String: Any] = [
             "alarmID": alarmID.uuidString,
             "snooze": snooze,
             "at": at.timeIntervalSince1970,
         ]
+        if let units { report["units"] = units }
         session.transferUserInfo([WatchHubMessage.alarmHandled: report])
     }
 }
@@ -187,6 +224,8 @@ final class WatchHub: ObservableObject {
         var alarmID: UUID
         var snooze: Bool
         var at: Date
+        /// The length of one of the alarm's own snoozes; nil for its Default Snooze.
+        var units: Int?
     }
 
     private struct Claim: Decodable {
@@ -528,9 +567,9 @@ final class WatchHub: ObservableObject {
     /// Snooze or Acknowledge on one of the hub's alarms: the hub is told, which handles it on
     /// the iPhone too, and so is the iPhone, which keeps the snooze. Returns once the hub took
     /// it or could not be reached; what it did not take is sent again later.
-    func handled(alarmID: UUID, snooze: Bool) async {
-        let report = Handled(alarmID: alarmID, snooze: snooze, at: Date())
-        WatchHubPhone.sendHandled(alarmID: alarmID, snooze: snooze, at: report.at)
+    func handled(alarmID: UUID, snooze: Bool, units: Int? = nil) async {
+        let report = Handled(alarmID: alarmID, snooze: snooze, at: Date(), units: snooze ? units : nil)
+        WatchHubPhone.sendHandled(alarmID: alarmID, snooze: snooze, units: report.units, at: report.at)
         pending = pending.filter { $0.alarmID != alarmID } + [report]
         guard let joined, let key = WatchHubKeychain.load() else { return }
         await sendPending(joined, key: key)
@@ -548,7 +587,8 @@ final class WatchHub: ObservableObject {
             }
             let action = report.snooze ? "snooze" : "acknowledge"
             let at = Int(report.at.timeIntervalSince1970)
-            let path = "/v1/device/alarm/\(report.alarmID.uuidString)/handled?action=\(action)&at=\(at)"
+            var path = "/v1/device/alarm/\(report.alarmID.uuidString)/handled?action=\(action)&at=\(at)"
+            if let units = report.units { path += "&units=\(units)" }
             do {
                 let (_, code) = try await Self.call("POST", path, hubURL: joined.hubURL, key: key)
                 if code == 401 {

@@ -44,6 +44,7 @@ enum CriticalAlarmRinger {
             content.body = body
         }
         content.categoryIdentifier = "category"
+        AlarmQuickSnooze.useAlarmCategory(content)
         CriticalAlarms.makeCritical(content)
 
         let identifier = UUID().uuidString

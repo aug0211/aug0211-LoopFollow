@@ -101,6 +101,8 @@ class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
         // Pager's hold time and buttons, set on the iPhone.
         let pagerSettings = PagerSettings(data: dict["pager"] as? Data)
         Task { @MainActor in WatchPager.shared.receive(settings: pagerSettings) }
+        // Each of the iPhone's alarms' own snoozes, for its alerts here.
+        WatchHubAlarms.receive(snoozes: dict[AlarmSnoozeActions.configKey] as? Data)
 
         DispatchQueue.main.async {
             var newConfig = WatchConfig(from: dict)

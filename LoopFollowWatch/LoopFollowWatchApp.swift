@@ -184,7 +184,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         // Snooze or Acknowledge on an LF Hub alarm: the hub and the iPhone are told before the app is suspended.
         if let answer = WatchHubAlarms.answer(response) {
             Task { @MainActor in
-                await WatchHub.shared.handled(alarmID: answer.alarmID, snooze: answer.snooze)
+                await WatchHub.shared.handled(alarmID: answer.alarmID, snooze: answer.snooze, units: answer.units)
                 completionHandler()
             }
             return

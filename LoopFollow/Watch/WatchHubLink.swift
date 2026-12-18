@@ -194,10 +194,13 @@ enum WatchHubLink {
         else { return }
         let at = Date(timeIntervalSince1970: seconds)
         let snooze = info["snooze"] as? Bool ?? false
+        // One of the alarm's own snoozes carries its length; Snooze alone is the Default Snooze.
+        let units = (info["units"] as? NSNumber)?.intValue
         var alarms = Storage.shared.alarms.value
         if snooze, let index = alarms.firstIndex(where: { $0.id == alarmID }) {
             let alarm = alarms[index]
-            let until = at.addingTimeInterval(Double(alarm.snoozeDuration) * alarm.type.snoozeTimeUnit.seconds)
+            let length = units.map { min($0, alarm.type.snoozeRange.upperBound) } ?? alarm.snoozeDuration
+            let until = at.addingTimeInterval(Double(length) * alarm.type.snoozeTimeUnit.seconds)
             if until > Date(), until > (alarm.snoozedUntil ?? .distantPast) {
                 alarms[index].snoozedUntil = until
                 Storage.shared.alarms.value = alarms

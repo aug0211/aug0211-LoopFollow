@@ -243,6 +243,7 @@ class AlarmManager {
             content.body = body
         }
         content.categoryIdentifier = "category"
+        AlarmQuickSnooze.useAlarmCategory(content) // Fork: the alarm's own snoozes
         content.sound = .default
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
@@ -265,11 +266,11 @@ class AlarmManager {
         // Fork: Acknowledge next to Snooze; it stops the alarm without snoozing it.
         let acknowledgeOnly = UNNotificationAction(identifier: "acknowledge", title: "Acknowledge", options: [])
         let alarmActions = snoozeTitle == "Acknowledge" ? [snooze] : [snooze, acknowledgeOnly]
-        UNUserNotificationCenter.current().setNotificationCategories([
+        UNUserNotificationCenter.current().setNotificationCategories(Set([
             UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier, actions: [openApp], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "category", actions: alarmActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: HubAppGroup.acknowledgeCategory, actions: [acknowledge], intentIdentifiers: [], options: []),
-        ])
+        ] + AlarmQuickSnooze.categories)) // Fork: each alarm's own snoozes
         PagerReplies.register(PagerReplies.categories(Storage.shared.pagerSettings.value.replies)) // Fork: Pager's ✅ Done and Quick Replies
     }
 }

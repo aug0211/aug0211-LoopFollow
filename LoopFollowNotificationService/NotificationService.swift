@@ -99,6 +99,7 @@ final class NotificationService: UNNotificationServiceExtension {
             Self.log("alarm \(alarmID.uuidString.prefix(8)) sound \(named) missing, ringing the default sound")
         }
         let acknowledge = request.content.categoryIdentifier == HubAppGroup.acknowledgeCategory
+            || AlarmSnoozes.acknowledges(category: request.content.categoryIdentifier) // Fork: each alarm's own category
         let symbol = userInfo["lfhubIcon"] as? String ?? "moon.zzz"
         let ringOnce = (userInfo["lfhubRingOnce"] as? Int) == 1
         let started = Date()

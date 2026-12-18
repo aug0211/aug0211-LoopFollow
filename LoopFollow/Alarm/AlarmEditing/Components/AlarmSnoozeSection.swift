@@ -58,6 +58,7 @@ struct AlarmSnoozeSection: View {
                         .foregroundColor(.secondary)
                 }
             }
+            SecondSnoozeRow(alarm: alarm) // Fork: the alert's second snooze
 
             Toggle("Snoozed", isOn: isSnoozed)
 
