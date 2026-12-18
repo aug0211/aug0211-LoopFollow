@@ -203,21 +203,6 @@ struct MealView: View {
                         MealReminderSection(minutes: $reminderMinutes, suggestedMinutes: suggestedReminderMinutes)
                     }
                 }
-                // Fork: Save Meal Without Sending, above the Send bar.
-                .safeAreaInset(edge: .bottom) {
-                    if isNewMealName {
-                        Button { saveMealOnly() } label: {
-                            Label("Save Meal Without Sending", systemImage: "square.and.arrow.down")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .disabled(isLoading || !hasEnteredAmounts)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        .background(.bar)
-                    }
-                }
                 .safeAreaInset(edge: .bottom) {
                     Button {
                         carbsFieldIsFocused = false
@@ -257,6 +242,21 @@ struct MealView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                     .background(.bar)
+                }
+                // Fork: Save Meal Without Sending, below the Send bar.
+                .safeAreaInset(edge: .bottom) {
+                    if isNewMealName {
+                        Button { saveMealOnly() } label: {
+                            Label("Save Meal Without Sending", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(isLoading || !hasEnteredAmounts)
+                        .padding(.horizontal)
+                        .padding(.bottom, 8)
+                        .background(.bar)
+                    }
                 }
                 .navigationTitle("Meal")
                 .navigationBarTitleDisplayMode(.inline)
