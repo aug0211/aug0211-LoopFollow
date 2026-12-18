@@ -792,8 +792,9 @@ final class HubClient {
     }
 
     /// Fork: Pager on the iPhone. Pages a person, by their hub id, or everyone ("all"), with a short
-    /// message and a voice clip when there are; the people it reached, of those it went to.
-    func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?) async throws
+    /// message and a voice clip when there are; the people it reached, of those it went to. With
+    /// `about`, the page it answers, it is a reply.
+    func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?, about: String? = nil) async throws
         -> (reached: Int, people: Int)
     {
         var query = CharacterSet.urlQueryAllowed
@@ -808,10 +809,24 @@ final class HubClient {
         } else {
             var body: [String: Any] = ["to": target]
             if let text { body["text"] = text }
+            if let about { body["about"] = PagerID.normalized(about) }
             data = try await send("POST", "/v1/pager/page", body: body)
         }
         let outcome = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return ((outcome?["reached"] as? NSNumber)?.intValue ?? 0, (outcome?["people"] as? NSNumber)?.intValue ?? 0)
+    }
+
+    /// Fork: Pager. Marks a page done; LF Hub tells its sender. Whether someone had marked it done
+    /// already, and their name.
+    func pagerDone(_ pageID: String) async throws -> (already: Bool, by: String?) {
+        let data = try await send("POST", "/v1/pager/done/\(PagerID.normalized(pageID))")
+        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (answer?["already"] as? Bool ?? false, answer?["doneByName"] as? String)
+    }
+
+    /// Fork: Pager. This phone's person's pages and replies of the last day.
+    func pagerMessages() async throws -> PagerConversation? {
+        try await PagerConversation(data: send("GET", "/v1/pager/messages"))
     }
 
     /// Removes another device of the patient from the hub; its key stops working. Admins only.

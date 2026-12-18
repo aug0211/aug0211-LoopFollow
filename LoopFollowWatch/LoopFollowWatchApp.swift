@@ -11,7 +11,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.startSession()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories(Set([WatchMealReminderAlerts.category, WatchPagerAlerts.category] // Fork: Pager
+        center.setNotificationCategories(Set([WatchMealReminderAlerts.category] + WatchPagerAlerts.categories // Fork: Pager
             + WatchHubAlarms.categories))
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
 
@@ -127,9 +127,11 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
         }
         if let page = PagePayload(userInfo: userInfo) { // Fork: Pager, with its rhythm while the app is open
-            Task { @MainActor in
-                WatchPager.shared.received(page)
-                WatchPager.playPageHaptic()
+            Task { @MainActor in WatchPager.shared.arrived(page) }
+            // A page's update, once it is done, goes quietly into Notification Center.
+            if page.kind == .update {
+                completionHandler([.list])
+                return
             }
         }
         completionHandler([.banner, .sound])
@@ -149,6 +151,13 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         // Pager, on the button that pages the sender back.
         if let page = PagePayload(userInfo: response.notification.request.content.userInfo) {
             PagerFollowUps.stop(pageID: page.id)
+        }
+        if let page = PagerReplies.done(response) { // Fork: ✅ Done marks the page done and tells its sender
+            Task { @MainActor in
+                await WatchPager.shared.done(page)
+                completionHandler()
+            }
+            return
         }
         if let reply = PagerReplies.reply(response) { // Fork: a Quick Reply pages the sender back, the app unopened
             Task { @MainActor in

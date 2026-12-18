@@ -246,6 +246,24 @@ struct PagePayload: Codable, Equatable {
     let voice: PageVoice?
     /// The short message it carries, if any ("take 1 tab").
     let text: String?
+    /// What it is besides a page; nil for a page.
+    let kind: Kind?
+    /// The page a reply answers, or that was marked done.
+    let about: String?
+    /// A page's update: who marked it done, and their name as LF Hub gives it, "you" on their own.
+    let doneBy: String?
+    let doneByName: String?
+
+    /// What a Pager push is besides a page, which is open until one of the people it went to marks
+    /// it done.
+    enum Kind: String, Codable {
+        /// A reply to a page, never done.
+        case reply
+        /// To a page's sender, from the person who marked it done: "Linc: ✅ Done", as loud as a page.
+        case done
+        /// To the people a page went to, quietly, in place of its alert, once it is done.
+        case update
+    }
 
     init?(userInfo: [AnyHashable: Any]) {
         guard let page = userInfo["lfPage"] as? [String: Any], let id = page["id"] as? String,
@@ -258,7 +276,17 @@ struct PagePayload: Codable, Equatable {
         at = (page["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
         voice = PageVoice(page["voice"])
         text = (page["text"] as? String).map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
+        kind = (page["kind"] as? String).flatMap(Kind.init(rawValue:))
+        about = (page["about"] as? String).map(PagerID.normalized)
+        doneBy = (page["doneBy"] as? String).map(PagerID.normalized)
+        doneByName = page["doneByName"] as? String
     }
+
+    /// The page this is about: itself, or the page a reply answers or that was marked done.
+    var pageID: String { PagerID.normalized(about ?? id) }
+
+    /// A page, which ✅ Done answers, not a reply, a Done or an update.
+    var isPage: Bool { kind == nil }
 
     static let category = "lfhub-page"
 }
@@ -354,10 +382,19 @@ enum PagerAppGroup {
         reply = page
     }
 
-    /// The alert's title and body, with the name this watch gives the sender.
+    /// The alert's title and body, with the names this watch gives the people. A Done's body, what
+    /// was done, is LF Hub's: nil here.
     static func alert(for page: PagePayload) -> (title: String, body: String?) {
-        PagerText.alert(name: settings.label(for: page.from) ?? page.fromName, text: page.text, all: page.all,
-                        voiceSeconds: page.voice?.seconds)
+        let name = settings.label(for: page.from) ?? page.fromName
+        switch page.kind {
+        case .done:
+            return (PagerText.doneTitle(name: name), nil)
+        case .update:
+            let doer = page.doneBy.flatMap { settings.label(for: $0) } ?? page.doneByName ?? "someone"
+            return PagerText.update(name: name, text: page.text, doneBy: doer)
+        case .reply, nil:
+            return PagerText.alert(name: name, text: page.text, all: page.all, voiceSeconds: page.voice?.seconds)
+        }
     }
 }
 
@@ -468,11 +505,12 @@ enum PagerText {
     static let titleLimit = 15
     /// The longest message a page carries; LF Hub refuses longer.
     static let maxLength = 100
-    /// The Quick Replies a page's alert offers, the first in the list; Reply… comes after them.
-    static let alertReplies = 3
+    /// The Quick Replies an alert offers, the first in the list: after ✅ Done on a page's, and
+    /// Reply… after them.
+    static let alertReplies = 2
 
     static let defaultMessages = ["Take 1 tab", "Check your BG", "Call me", "Come home"]
-    static let defaultReplies = ["On it", "Done", "Call me"]
+    static let defaultReplies = ["On it", "Call me", "OK"]
 
     /// The message's words with single spaces, line breaks included, at most `maxLength` characters.
     static func clean(_ raw: String) -> String {
@@ -492,6 +530,16 @@ enum PagerText {
         guard let cut = cutIndex(title, nameLength: name.count) else { return ("\(name): \(text)", info) }
         let shown = trimmingTrailingSpace(String(title[..<cut])) + "…"
         return (shown, info.map { "\(text)\n\($0)" } ?? text)
+    }
+
+    /// A page marked done, to its sender: "Linc: ✅ Done" (LF Hub's PageAlertText.Done).
+    static func doneTitle(name: String) -> String {
+        "\(name): ✅ Done"
+    }
+
+    /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by Linc" (PageAlertText.Update).
+    static func update(name: String, text: String?, doneBy: String) -> (title: String, body: String?) {
+        ("✅ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, "Done by \(doneBy)")
     }
 
     /// What of the message shows on the title line after "Name: ", and the rest, which shows only
@@ -529,26 +577,43 @@ enum PagerText {
     }
 }
 
-/// The Quick Replies on a page's alert: the first `PagerText.alertReplies`, each a button that pages
-/// the sender back with it, and Reply…, to say or type one. They answer without opening the app.
+/// The buttons on Pager's alerts, which answer without opening the app. A page's: ✅ Done, which marks
+/// it done and tells its sender, then the first `PagerText.alertReplies` Quick Replies, each paging
+/// the sender back with it, and Reply…, to say or type one. A reply's, and a Done's: the same without
+/// ✅ Done. A page's update, once it is done, has none.
 enum PagerReplies {
     /// A Quick Reply's action: this, then the reply itself.
     static let actionPrefix = "lfhub.page.reply:"
     /// Reply…, which asks for the message.
     static let typedAction = "lfhub.page.reply.typed"
+    /// ✅ Done.
+    static let doneAction = "lfhub.page.done"
+    /// The category of a reply, and of a Done (LF Hub's PageReplyCategory).
+    static let replyCategory = "lfhub-reply"
 
-    /// A page's alert category with `replies`, the first `PagerText.alertReplies` of them, and Reply….
-    static func category(_ replies: [String]) -> UNNotificationCategory {
+    /// The page's alert category and the reply's, with `replies`.
+    static func categories(_ replies: [String]) -> [UNNotificationCategory] {
         var seen = Set<String>()
         let quick = replies.map(PagerText.clean).filter { !$0.isEmpty && seen.insert($0).inserted }
-        var actions: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
+        var answers: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
             UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
         }
-        actions.append(UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
+        answers.append(UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
                                                      textInputButtonTitle: "Send", textInputPlaceholder: "Message"))
-        // Dismissing the page reaches the app too, which stops the alerts that follow it on the watch.
-        return UNNotificationCategory(identifier: PagePayload.category, actions: actions, intentIdentifiers: [],
-                                      options: [.customDismissAction])
+        let done = UNNotificationAction(identifier: doneAction, title: "✅ Done", options: [])
+        // Dismissing a page reaches the app too, which stops the alerts that follow it on the watch.
+        return [
+            UNNotificationCategory(identifier: PagePayload.category, actions: [done] + answers, intentIdentifiers: [],
+                                   options: [.customDismissAction]),
+            UNNotificationCategory(identifier: replyCategory, actions: answers, intentIdentifiers: [],
+                                   options: [.customDismissAction]),
+        ]
+    }
+
+    /// The page whose alert's ✅ Done was tapped; nil for any other answer.
+    static func done(_ response: UNNotificationResponse) -> PagePayload? {
+        guard response.actionIdentifier == doneAction else { return nil }
+        return PagePayload(userInfo: response.notification.request.content.userInfo)
     }
 
     /// The page a reply on its alert answers, and the reply; nil for any other answer.
@@ -567,13 +632,164 @@ enum PagerReplies {
         return text.isEmpty ? nil : (page, text)
     }
 
-    /// Puts `category` in place of the page category among those registered, keeping the others.
-    static func register(_ category: UNNotificationCategory) {
+    /// Puts `categories` in place of Pager's among those registered, keeping the others.
+    static func register(_ categories: [UNNotificationCategory]) {
+        let ids = Set(categories.map(\.identifier))
         let center = UNUserNotificationCenter.current()
         center.getNotificationCategories { current in
-            var categories = current.filter { $0.identifier != PagePayload.category }
-            categories.insert(category)
-            center.setNotificationCategories(categories)
+            var all = current.filter { !ids.contains($0.identifier) }
+            all.formUnion(categories)
+            center.setNotificationCategories(all)
         }
+    }
+
+    /// Takes the alert of page `pageID` out of Notification Center, the page's own or its update, once
+    /// it is done here.
+    static func removeAlert(pageID: String) {
+        let id = PagerID.normalized(pageID)
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let alerts = delivered.filter {
+                guard let page = PagePayload(userInfo: $0.request.content.userInfo) else { return false }
+                return (page.isPage || page.kind == .update) && PagerID.normalized(page.id) == id
+            }.map(\.request.identifier)
+            if !alerts.isEmpty { center.removeDeliveredNotifications(withIdentifiers: alerts) }
+        }
+    }
+}
+
+// Fork: Pager's conversations. LF Hub keeps each page, and each reply to one, for a day. A page is
+// open until one of the people it went to marks it done; then its sender is told, as loud as a page,
+// and its alert, where the others got it, reads as done. The message button's list shows, with a
+// person: their pages still open, to mark done, then the Quick Messages, then the last day's pages
+// and replies between them, each with whether it is done.
+
+/// A page or a reply of the last day, as LF Hub lists them (GET /v1/pager/messages).
+struct PagerMessage: Decodable, Equatable, Identifiable {
+    let id: String
+    let from: String
+    let fromName: String
+    /// The person it went to; nil for everyone.
+    let to: String?
+    /// The page a reply answers.
+    let about: String?
+    let reply: Bool
+    let text: String?
+    let voiceSeconds: Int?
+    let at: Date
+    var doneBy: String?
+    var doneByName: String?
+    var doneAt: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try PagerID.normalized(c.decode(String.self, forKey: .id))
+        from = try PagerID.normalized(c.decode(String.self, forKey: .from))
+        fromName = try c.decodeIfPresent(String.self, forKey: .fromName) ?? "Someone"
+        to = try c.decodeIfPresent(String.self, forKey: .to).map(PagerID.normalized)
+        about = try c.decodeIfPresent(String.self, forKey: .about).map(PagerID.normalized)
+        reply = try c.decodeIfPresent(Bool.self, forKey: .reply) ?? false
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        voiceSeconds = try c.decodeIfPresent(Int.self, forKey: .voiceSeconds)
+        at = try Date(timeIntervalSince1970: c.decode(Double.self, forKey: .at))
+        doneBy = try c.decodeIfPresent(String.self, forKey: .doneBy).map(PagerID.normalized)
+        doneByName = try c.decodeIfPresent(String.self, forKey: .doneByName)
+        doneAt = try c.decodeIfPresent(Double.self, forKey: .doneAt).map { Date(timeIntervalSince1970: $0) }
+    }
+
+    var isDone: Bool { doneBy != nil }
+
+    /// Who sent it, and to whom, as Pager names them: "Dad", "Dad to All", "To Linc", "Mom to Dad".
+    func people(me: String?, settings: PagerSettings) -> String {
+        let target = to.map { settings.label(for: $0) ?? "them" } ?? "All"
+        if from == me { return "To \(target)" }
+        let sender = settings.label(for: from) ?? fromName
+        if to == nil { return "\(sender) to All" }
+        return to == me ? sender : "\(sender) to \(target)"
+    }
+
+    /// A page's state: "✅ Done by Linc, 3:42 PM", "✅ Done by you", or "Not done yet".
+    func status(me: String?, settings: PagerSettings) -> String {
+        guard let doneBy else { return "Not done yet" }
+        let who = doneBy == me ? "you" : (settings.label(for: doneBy) ?? doneByName ?? "someone")
+        return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
+    }
+
+    /// What it said: its message, else its voice message's length, else that it paged.
+    var summary: String {
+        if let text, !text.isEmpty { return text }
+        if let voiceSeconds { return "Voice message, \(voiceSeconds)s" }
+        return "Paged"
+    }
+}
+
+/// Times in Pager's conversations, which go back a day: "3:40 PM", "Yesterday 9:15 PM".
+enum PagerTime {
+    static func short(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? time : "Yesterday \(time)"
+    }
+}
+
+/// This person's pages and replies of the last day, as LF Hub lists them, oldest first.
+struct PagerConversation: Equatable {
+    /// This person on LF Hub; nil for a watch no phone names.
+    var me: String?
+    var messages: [PagerMessage]
+
+    init(me: String?, messages: [PagerMessage]) {
+        self.me = me
+        self.messages = messages
+    }
+
+    /// GET /v1/pager/messages's answer; nil for anything else.
+    init?(data: Data) {
+        struct Answer: Decodable {
+            let me: String?
+            let messages: [PagerMessage]
+        }
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { return nil }
+        self.init(me: answer.me.map(PagerID.normalized), messages: answer.messages)
+    }
+
+    /// The pages and replies the message button shows with `button`, newest first: with a person,
+    /// those between them and this person, and their pages to everyone; with everyone, all of them.
+    func thread(for button: PagerButton) -> [PagerMessage] {
+        guard !button.pagesEveryone else { return Array(messages.reversed()) }
+        let them = button.target
+        let between: [PagerMessage] = messages.filter { message in
+            let fromThem = message.from == them && (message.to == nil || message.to == me)
+            let toThem = message.from == me && message.to == them
+            return fromThem || toThem
+        }
+        return Array(between.reversed())
+    }
+
+    /// The pages to this person, or to everyone, from `button`'s person, or from anyone with
+    /// everyone, that no one has marked done yet, newest first: theirs to do.
+    func open(for button: PagerButton) -> [PagerMessage] {
+        let open: [PagerMessage] = messages.filter { message in
+            guard !message.reply, !message.isDone, message.from != me else { return false }
+            guard message.to == nil || message.to == me else { return false }
+            return button.pagesEveryone || message.from == button.target
+        }
+        return Array(open.reversed())
+    }
+
+    /// The page `id` marked done by this person, named `name`, until LF Hub's list says so too.
+    func markingDone(_ id: String, name: String) -> PagerConversation {
+        var marked = self
+        if let index = marked.messages.firstIndex(where: { $0.id == PagerID.normalized(id) }),
+           !marked.messages[index].isDone
+        {
+            marked.messages[index].doneBy = me ?? ""
+            marked.messages[index].doneByName = name
+            marked.messages[index].doneAt = Date()
+        }
+        return marked
     }
 }

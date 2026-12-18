@@ -81,7 +81,7 @@ struct PagerSettingsView: View {
 
             Section(
                 header: Text("Messages"),
-                footer: Text("Quick Messages go with a page, from Pager's message button. Quick Replies answer a page right from its alert.")
+                footer: Text("Quick Messages go with a page, from Pager's message button. Quick Replies answer a page right from its alert, next to ✅ Done.")
             ) {
                 NavigationLink {
                     PagerTextsEditor(kind: .messages, texts: $stored.value.messages, name: myName)
@@ -112,7 +112,7 @@ struct PagerSettingsView: View {
         .onChange(of: stored.value) { old, new in
             PhoneSessionManager.shared.sendConfig()
             // New Quick Replies go on page alerts at once.
-            if old.replies != new.replies { PagerReplies.register(PagerReplies.category(new.replies)) }
+            if old.replies != new.replies { PagerReplies.register(PagerReplies.categories(new.replies)) }
         }
     }
 
@@ -407,7 +407,7 @@ private struct PagerTextsEditor: View {
         case .messages:
             Text("Touch and hold to drag into order; the watch lists them the same way. Dimmed words don't fit on the alert's first line after “\(name):” and show in the message below it.")
         case .replies:
-            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), show on a page's alert, with Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
+            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), show on alerts: after ✅ Done on a page's, then Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
         }
     }
 
@@ -565,11 +565,14 @@ final class PhonePager {
     }
 
     /// Pages a person, by their hub id, or everyone, with a short message or a voice message when
-    /// there is one.
-    func page(to target: String, text: String? = nil, voice: (clip: Data, ms: Int)? = nil) async -> Outcome {
+    /// there is one. With `about`, the page it answers, it is a reply. The conversation is read again.
+    func page(to target: String, text: String? = nil, voice: (clip: Data, ms: Int)? = nil,
+              about: String? = nil) async -> Outcome
+    {
         let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
         do {
-            let outcome = try await HubClient.shared.pagerPage(to: target, text: message, voice: voice)
+            let outcome = try await HubClient.shared.pagerPage(to: target, text: message, voice: voice, about: about)
+            PhonePagerInbox.shared.load()
             guard outcome.reached > 0 else { return .failed(outcome.people == 0 ? "No one to page" : "No one reached") }
             return .sent
         } catch let error as HubClient.HubError {
@@ -584,10 +587,10 @@ final class PhonePager {
         }
     }
 
-    /// A Quick Reply, or one typed with Reply…, on a page's alert: pages the sender back with it. When
-    /// it cannot go, an alert says so, since the app may not be open to show it.
+    /// A Quick Reply, or one typed with Reply…, on a page's alert: pages the sender back with it, as a
+    /// reply to the page. When it cannot go, an alert says so, since the app may not be open to show it.
     func reply(to page: PagePayload, text: String) async {
-        guard case let .failed(why) = await self.page(to: page.from, text: text) else { return }
+        guard case let .failed(why) = await self.page(to: page.from, text: text, about: page.pageID) else { return }
         let content = UNMutableNotificationContent()
         content.title = "Reply not sent"
         content.body = "\(Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName): \(text). \(why)."
@@ -596,10 +599,23 @@ final class PhonePager {
             .add(UNNotificationRequest(identifier: "lfpage-reply-\(page.id)", content: content, trigger: nil))
     }
 
+    /// ✅ Done on a page's alert: marks it done, and LF Hub tells its sender. When it cannot be, an
+    /// alert says so, since the app may not be open to show it.
+    func done(_ page: PagePayload) async {
+        guard case let .failed(why) = await PhonePagerInbox.shared.markDone(page.pageID) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Not marked done"
+        content.body = "\(Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName): \(page.text ?? "Page"). \(why)."
+        content.sound = .default
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "lfpage-done-\(page.id)", content: content, trigger: nil))
+    }
+
     /// A page's alert was opened on the iPhone: its voice message plays, out loud, once, as on the
     /// watch. LF Hub keeps a clip five minutes; when it can no longer play, an alert says so, so
     /// opening it is never just silent.
     func opened(_ page: PagePayload) async {
+        PhonePagerInbox.shared.load()
         guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id) else { return }
         PagerVoiceFiles.removeOld()
         if PagerVoiceFiles.playable(page),
@@ -621,6 +637,76 @@ final class PhonePager {
             }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
+    }
+}
+
+/// Fork: this phone's person's pages and replies of the last day, as LF Hub lists them, for Pager on
+/// the iPhone: its badges, its conversations, and marking pages done.
+@MainActor
+final class PhonePagerInbox: ObservableObject {
+    static let shared = PhonePagerInbox()
+
+    @Published private(set) var conversation: PagerConversation?
+    private var loading = false
+    private var loadAgain = false
+
+    enum DoneResult: Equatable {
+        case done
+        /// Someone had marked it done already: their name on LF Hub.
+        case already(String?)
+        case failed(String)
+    }
+
+    /// Reads the conversation from LF Hub again; a read asked for while one runs follows it.
+    func load() {
+        guard HubClient.shared.isHubMode else { return }
+        guard !loading else {
+            loadAgain = true
+            return
+        }
+        loading = true
+        Task {
+            repeat {
+                loadAgain = false
+                if let fresh = try? await HubClient.shared.pagerMessages() { conversation = fresh }
+            } while loadAgain
+            loading = false
+        }
+    }
+
+    /// The pages from `button`'s person, or from anyone with everyone, still to be marked done here.
+    func open(for button: PagerButton) -> [PagerMessage] {
+        conversation?.open(for: button) ?? []
+    }
+
+    /// Marks page `pageID` done: LF Hub tells its sender, and its alert here goes. A page someone
+    /// else marked done first counts as done.
+    @discardableResult
+    func markDone(_ pageID: String) async -> DoneResult {
+        let result: DoneResult
+        do {
+            let answer = try await HubClient.shared.pagerDone(pageID)
+            result = answer.already ? .already(answer.by) : .done
+        } catch let error as HubClient.HubError {
+            switch error {
+            case .notConnected: result = .failed("Not on LF Hub")
+            case let .http(code, _) where code == 403: result = .failed("Not a page to you")
+            case let .http(code, _) where code == 404: result = .failed("More than a day old")
+            case let .http(code, _) where code == 429: result = .failed("Too many. Wait a minute")
+            default: result = .failed("No connection to LF Hub")
+            }
+        } catch {
+            result = .failed("No connection to LF Hub")
+        }
+        switch result {
+        case .done, .already:
+            PagerReplies.removeAlert(pageID: pageID)
+            conversation = conversation?.markingDone(pageID, name: "You")
+        case .failed:
+            break
+        }
+        load()
+        return result
     }
 }
 
@@ -753,8 +839,9 @@ final class PhonePagerRecorder {
 
 /// Fork: Pager on the iPhone, in the open space above Remote's buttons: the watch's Pager, the same
 /// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; tap to
-/// page; hold to record a voice message; the message button pages with a Quick Message or one said
-/// or typed. Nothing shows, and the space stays open, without LF Hub or Pager buttons.
+/// page; hold to record a voice message; the message button opens the conversation, with pages to
+/// mark ✅ Done and the Quick Messages; a badge counts a person's pages still open. Nothing shows, and
+/// the space stays open, without LF Hub or Pager buttons.
 struct PhonePagerArea: View {
     @ObservedObject private var stored = Storage.shared.pagerSettings
 
@@ -780,6 +867,7 @@ struct PhonePagerArea: View {
 private struct PhonePagerView: View {
     let settings: PagerSettings
     let side: CGFloat
+    @ObservedObject private var inbox = PhonePagerInbox.shared
 
     /// The target of the button in the middle.
     @State private var selection: String?
@@ -851,9 +939,19 @@ private struct PhonePagerView: View {
                 if phase != .sending { phase = .ready }
             }
             .sheet(isPresented: $showMessages) {
-                PhonePagerMessagesSheet(to: current.map(name) ?? "", messages: settings.messages) { text in
-                    showMessages = false
-                    if let current { send(current, text: text) }
+                if let current {
+                    PhonePagerConversationSheet(button: current, name: name(current), settings: settings) { text in
+                        showMessages = false
+                        send(current, text: text)
+                    }
+                }
+            }
+            // The badges and conversations stay current while Pager shows: a page's Done may reach
+            // this person's watch rather than this iPhone.
+            .task {
+                while !Task.isCancelled {
+                    inbox.load()
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
                 }
             }
     }
@@ -895,6 +993,7 @@ private struct PhonePagerView: View {
             }
         } label: {
             face(button, isCurrent: isCurrent)
+                .overlay(alignment: .topTrailing) { badge(inbox.open(for: button).count) }
                 .padding(ringRoom)
                 .overlay { if isCurrent { ring } }
         }
@@ -903,6 +1002,24 @@ private struct PhonePagerView: View {
             pressed ? pressBegan(button) : pressEnded(button)
         })
         .frame(width: d + 2 * ringRoom, height: d + 2 * ringRoom)
+    }
+
+    /// How many of the button's person's pages are still open, on the button's edge, up and to the
+    /// right, as on an app's icon; nothing for none.
+    @ViewBuilder
+    private func badge(_ count: Int) -> some View {
+        if count > 0 {
+            let size = 22 * k
+            Text(count > 9 ? "9+" : "\(count)")
+                .font(.system(size: 13 * k, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6 * k)
+                .frame(minWidth: size, minHeight: size)
+                .background(Capsule().fill(Color.red))
+                .offset(x: size / 2 - d * 0.146, y: d * 0.146 - size / 2)
+                .allowsHitTesting(false)
+                .accessibilityLabel("\(count) open")
+        }
     }
 
     private func face(_ button: PagerButton, isCurrent: Bool) -> some View {
@@ -1009,7 +1126,7 @@ private struct PhonePagerView: View {
         }
         .buttonStyle(.plain)
         .disabled(phase == .sending)
-        .accessibilityLabel("Send a message")
+        .accessibilityLabel("Messages")
     }
 
     @ViewBuilder
@@ -1123,31 +1240,52 @@ private struct PhonePagerView: View {
     }
 }
 
-/// Fork: the iPhone Pager's message button: the Quick Messages, in their order, and a field to say
-/// (with the keyboard's microphone) or type one. Picking or sending one pages with it at once.
-private struct PhonePagerMessagesSheet: View {
-    let to: String
-    let messages: [String]
+/// Fork: the iPhone Pager's message button: the conversation with a button's person, or with
+/// everyone, as on the watch. Their pages still open, each with ✅ Done; the Quick Messages, in their
+/// order, and a field to say (with the keyboard's microphone) or type one, any of which pages at
+/// once; and the last day's pages and replies, each page with whether it is done, and by whom.
+private struct PhonePagerConversationSheet: View {
+    let button: PagerButton
+    /// The button's name.
+    let name: String
+    let settings: PagerSettings
     let send: (String) -> Void
 
+    @ObservedObject private var inbox = PhonePagerInbox.shared
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    /// Pages being marked done.
+    @State private var marking: Set<String> = []
+    /// Why a page could not be marked done.
+    @State private var problem: String?
 
     var body: some View {
+        let open = inbox.open(for: button)
+        let openIDs = Set(open.map(\.id))
+        let earlier = (inbox.conversation?.thread(for: button) ?? []).filter { !openIDs.contains($0.id) }
         NavigationStack {
             List {
-                if !messages.isEmpty {
+                if !open.isEmpty {
                     Section {
-                        ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
-                            Button {
-                                send(message)
-                            } label: {
-                                Text(message).foregroundStyle(.primary)
-                            }
+                        ForEach(open) { message in
+                            openRow(message)
+                        }
+                    } header: {
+                        Text("To Do")
+                    } footer: {
+                        if let problem {
+                            Text(problem).foregroundStyle(.red)
                         }
                     }
                 }
                 Section {
+                    ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
+                        Button {
+                            send(message)
+                        } label: {
+                            Text(message).foregroundStyle(.primary)
+                        }
+                    }
                     HStack(spacing: 10) {
                         TextField("Say or type a message", text: $draft)
                             .submitLabel(.send)
@@ -1159,20 +1297,108 @@ private struct PhonePagerMessagesSheet: View {
                         .buttonStyle(.borderless)
                         .disabled(PagerText.clean(draft).isEmpty)
                     }
+                } header: {
+                    Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
+                }
+                if !earlier.isEmpty {
+                    Section {
+                        ForEach(earlier) { message in
+                            earlierRow(message)
+                        }
+                    } header: {
+                        Text("Last 24 Hours")
+                    }
                 }
             }
-            .navigationTitle(to.isEmpty ? "Message" : "To \(to)")
+            .navigationTitle(name.isEmpty ? "Messages" : name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
             }
             .onChange(of: draft) { _, new in
                 if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
             }
+            .refreshable { inbox.load() }
         }
         .presentationDetents([.medium, .large])
+        .onAppear { inbox.load() }
+    }
+
+    /// A page to mark done: who sent it and when, what it said, and ✅ Done.
+    private func openRow(_ message: PagerMessage) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                caption(message)
+                Text(message.summary)
+                    .font(.body.weight(.semibold))
+            }
+            Spacer(minLength: 0)
+            Button {
+                markDone(message)
+            } label: {
+                if marking.contains(message.id) {
+                    ProgressView()
+                } else {
+                    Label("Done", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .disabled(marking.contains(message.id))
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// A page or reply of the last day: who and when, what it said, and, for a page, whether it is done.
+    private func earlierRow(_ message: PagerMessage) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            caption(message)
+            Text(message.summary)
+                .font(message.reply ? .subheadline : .body)
+                .foregroundStyle(message.reply ? .secondary : .primary)
+            if !message.reply {
+                Text(message.status(me: inbox.conversation?.me, settings: settings))
+                    .font(.footnote)
+                    .foregroundStyle(message.isDone ? Color.green : Color.secondary)
+            }
+        }
+        .padding(.vertical, 1)
+    }
+
+    /// "Dad · 3:40 PM", "To Linc · 3:40 PM"; a reply's with an arrow.
+    private func caption(_ message: PagerMessage) -> some View {
+        let people = message.people(me: inbox.conversation?.me, settings: settings)
+        return HStack(spacing: 4) {
+            if message.reply {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+            }
+            Text("\(people) · \(PagerTime.short(message.at))")
+                .lineLimit(1)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func markDone(_ message: PagerMessage) {
+        guard !marking.contains(message.id) else { return }
+        marking.insert(message.id)
+        problem = nil
+        Task { @MainActor in
+            let result = await inbox.markDone(message.id)
+            marking.remove(message.id)
+            switch result {
+            case .done:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case .already:
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case let .failed(why):
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                problem = why
+            }
+        }
     }
 
     private func sendDraft() {
