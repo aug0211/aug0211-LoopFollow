@@ -74,6 +74,8 @@ struct MealView: View {
         case statusSuccess
         case statusFailure
         case validationError
+        case mealSaved // Fork
+        case mealNotSaved // Fork
     }
 
     var body: some View {
@@ -199,6 +201,21 @@ struct MealView: View {
 
                     if mealReminderEnabled.value {
                         MealReminderSection(minutes: $reminderMinutes, suggestedMinutes: suggestedReminderMinutes)
+                    }
+                }
+                // Fork: Save Meal Without Sending, above the Send bar.
+                .safeAreaInset(edge: .bottom) {
+                    if isNewMealName {
+                        Button { saveMealOnly() } label: {
+                            Label("Save Meal Without Sending", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(isLoading || !hasEnteredAmounts)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                        .background(.bar)
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
@@ -454,6 +471,19 @@ struct MealView: View {
                         message: Text(alertMessage ?? ""),
                         dismissButton: .default(Text("OK"))
                     )
+                case .mealSaved: // Fork
+                    return Alert(
+                        title: Text("Meal Saved"),
+                        message: Text(statusMessage ?? ""),
+                        primaryButton: .default(Text("Close"), action: { presentationMode.wrappedValue.dismiss() }),
+                        secondaryButton: .cancel(Text("Stay"))
+                    )
+                case .mealNotSaved: // Fork
+                    return Alert(
+                        title: Text("Meal Not Saved"),
+                        message: Text(statusMessage ?? ""),
+                        dismissButton: .default(Text("OK"))
+                    )
                 case .none:
                     return Alert(title: Text("Unknown Alert"))
                 }
@@ -675,11 +705,56 @@ struct MealView: View {
         selectedNamedMealID.flatMap { id in namedMeals.value.first { $0.id == id } }
     }
 
+    // Fork: saving a new meal without sending anything.
+
+    /// A new name typed (not a saved meal's), with Nightscout write access.
+    private var isNewMealName: Bool {
+        nsWriteAuth.value && selectedNamedMealID == nil && !trimmedMealName.isEmpty
+            && NamedMealStore.shared.mealNameProblem(trimmedMealName, excluding: nil) == nil
+    }
+
+    private var hasEnteredAmounts: Bool {
+        let entered = enteredMacros
+        return entered.carbs > 0 || entered.fat > 0 || entered.protein > 0
+    }
+
+    /// Saves the typed name and amounts as a meal for everyone. Sends no carbs and no insulin.
+    private func saveMealOnly() {
+        mealNameFocused = false
+        carbsFieldIsFocused = false
+        proteinFieldIsFocused = false
+        fatFieldIsFocused = false
+        bolusFieldIsFocused = false
+        UIApplication.shared.endEditing()
+
+        // The amount fields commit their text when editing ends; save after that.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            guard !showAlert else { return }
+            let entered = enteredMacros
+            let name = trimmedMealName
+            if let meal = NamedMealStore.shared.saveNewMeal(name: name, carbs: entered.carbs, fat: entered.fat, protein: entered.protein) {
+                optionalMealName = meal.name
+                selectedNamedMealID = meal.id
+                let macros = NamedMealFormat.macros(carbs: meal.carbs, fat: meal.fat, protein: meal.protein, includeFatProtein: mealWithFatProtein.value)
+                statusMessage = "“\(meal.name)” (\(macros)) is saved for everyone. No carbs or insulin were sent."
+                alertType = .mealSaved
+            } else if !hasEnteredAmounts {
+                statusMessage = "Enter the meal’s carbs first."
+                alertType = .mealNotSaved
+            } else {
+                statusMessage = NamedMealStore.shared.mealNameProblem(name, excluding: nil)
+                    ?? "Saving meals needs Nightscout write access."
+                alertType = .mealNotSaved
+            }
+            showAlert = true
+        }
+    }
+
     @ViewBuilder
     private var mealNameSection: some View {
         Section(
             header: QuickPickSectionHeader(title: "Meal", infoText: QuickPickSectionHeader.mealInfoText),
-            footer: Text("Type to find a saved meal, or a new name to save this meal under it. All optional. Pre-bolus is minutes between the bolus and starting to eat; choose After if insulin went in after eating started.")
+            footer: Text("Type to find a saved meal, or a new name to save this meal under it when sent. To save a new meal without sending anything, enter its amounts and tap Save Meal Without Sending. All optional. Pre-bolus is minutes between the bolus and starting to eat; choose After if insulin went in after eating started.")
         ) {
             TextField("Meal name (optional)", text: $optionalMealName)
                 .focused($mealNameFocused)
@@ -731,11 +806,18 @@ struct MealView: View {
                         }
                     }
                 }
-                if !results.contains(where: { NamedMealFormat.nameKey($0.name) == NamedMealFormat.nameKey(trimmedMealName) }) {
-                    Button {
-                        mealNameFocused = false
-                    } label: {
-                        Label("Save as new meal “\(trimmedMealName)”", systemImage: "plus.circle")
+                if isNewMealName { // Fork: saves now when amounts are in, else moves on to them.
+                    if hasEnteredAmounts {
+                        Button { saveMealOnly() } label: {
+                            Label("Save “\(trimmedMealName)” as a new meal now", systemImage: "square.and.arrow.down")
+                        }
+                    } else {
+                        Button {
+                            mealNameFocused = false
+                            carbsFieldIsFocused = true
+                        } label: {
+                            Label("New meal “\(trimmedMealName)”: enter its amounts", systemImage: "plus.circle")
+                        }
                     }
                 }
             } else if trimmedMealName.isEmpty, !quickPickMeals.quickPickMeals.isEmpty {
