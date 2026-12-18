@@ -22,7 +22,7 @@ struct HubSettingsView: View {
     @State private var urlInput = Storage.shared.hubURL.value
     @State private var setupToken = ""
     @State private var patientName = ""
-    @State private var deviceName = UIDevice.current.model
+    @State private var deviceName = HubClient.defaultDeviceName // Fork: "Mac" on a Mac, not "iPad"
     /// The hub's devices offered when joining; nil until the address and token, or the
     /// invite, are checked.
     @State private var joinableDevices: [HubClient.Device]?
@@ -343,9 +343,9 @@ struct HubSettingsView: View {
                 }
                 ForEach(devices) { device in
                     joinRow("Copy Settings from \(device.name)", detail: nil, .copy(device.id),
-                            name: UIDevice.current.model)
+                            name: HubClient.defaultDeviceName) // Fork: "Mac" on a Mac, not "iPad"
                 }
-                joinRow("New Device", detail: nil, .new, name: UIDevice.current.model)
+                joinRow("New Device", detail: nil, .new, name: HubClient.defaultDeviceName) // Fork: "Mac" on a Mac, not "iPad"
             }
             Section {
                 TextField("This device's name", text: $deviceName)
@@ -883,7 +883,7 @@ struct HubSettingsView: View {
             let list = try await HubClient.shared.joinableDevices(url: urlInput, setupToken: setupToken)
             joinInvite = nil
             join = .new
-            deviceName = UIDevice.current.model
+            deviceName = HubClient.defaultDeviceName // Fork: "Mac" on a Mac, not "iPad"
             joinPatientName = list.patientName
             joinableDevices = list.devices
         }
@@ -903,7 +903,7 @@ struct HubSettingsView: View {
             do {
                 let list = try await HubClient.shared.joinableDevices(invite: invite)
                 join = .new
-                deviceName = UIDevice.current.model
+                deviceName = HubClient.defaultDeviceName // Fork: "Mac" on a Mac, not "iPad"
                 joinInvite = invite
                 joinPatientName = list.patientName
                 joinableDevices = list.devices

@@ -24,7 +24,7 @@ struct HubJoinStepView: View {
     @State private var join = HubClient.Join.new
     /// A recently used device about to be replaced, with the question to ask first.
     @State private var replaceWarning: (device: HubClient.Device, warning: String)?
-    @State private var deviceName = UIDevice.current.model
+    @State private var deviceName = HubClient.defaultDeviceName // Fork: "Mac" on a Mac, not "iPad"
     @State private var inviteLink = ""
     @State private var scanning = false
     @State private var busy = false
@@ -266,7 +266,7 @@ struct HubJoinStepView: View {
             if case let .replace(id) = join, let device = devices.first(where: { $0.id == id }) {
                 deviceName = device.name
             } else {
-                deviceName = UIDevice.current.model
+                deviceName = HubClient.defaultDeviceName // Fork: "Mac" on a Mac, not "iPad"
             }
             page = .name
         case .name:
