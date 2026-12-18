@@ -194,8 +194,9 @@ struct PagerGroupIcon<Avatar: View>: View {
 
     var body: some View {
         let shown = Array(ids.prefix(5))
-        let small = (size * 0.46).rounded()
-        let radius = size * 0.64
+        // The photos twice the size they first were, and out far enough to sit round the icon.
+        let small = (size * 0.92).rounded()
+        let radius = size * 0.88
         ZStack {
             Image(systemName: "text.bubble.fill")
                 .font(.system(size: size * 0.42, weight: .semibold))
@@ -215,11 +216,11 @@ struct PagerGroupIcon<Avatar: View>: View {
         .frame(width: size, height: size)
     }
 
-    /// Spread over the top of the icon, from its upper left round to its right, clear of the
-    /// corner it sits in.
+    /// Spread over the top of the icon, from its left round to its right, clear of the corner it
+    /// sits in and of the Pager button beside it.
     static func angle(_ index: Int, of count: Int) -> CGFloat {
-        let start = -150.0 * Double.pi / 180
-        let end = 20.0 * Double.pi / 180
+        let start = -165.0 * Double.pi / 180
+        let end = -15.0 * Double.pi / 180
         guard count > 1 else { return CGFloat(-90.0 * Double.pi / 180) }
         return CGFloat(start + (end - start) * Double(index) / Double(count - 1))
     }
