@@ -83,13 +83,13 @@ enum HubWatchdog {
         switch cause {
         case .keyRejected:
             return ("⚠️ Apple rejects LF Hub's APN key",
-                    "LF Hub's alarms cannot reach this phone, so LoopFollow alarms by itself while it runs. Open LoopFollow → Settings → LF Hub to fix it.")
+                    "LF Hub's alarms cannot reach this device, so LoopFollow alarms by itself while it runs. Open LoopFollow → Settings → LF Hub to fix it.")
         case .noPushYet, .registrationRejected, .pushFailing:
-            return ("⚠️ LF Hub can't reach this phone",
-                    "LF Hub answers, but its notifications have not reached this phone for \(minutes) minutes. LoopFollow alarms by itself while it runs. Open LoopFollow → Settings → LF Hub.")
+            return ("⚠️ LF Hub can't reach this device",
+                    "LF Hub answers, but its notifications have not reached this device for \(minutes) minutes. LoopFollow alarms by itself while it runs. Open LoopFollow → Settings → LF Hub.")
         case .noAnswer, nil:
             return ("⚠️ LF Hub not responding",
-                    "No working connection to LF Hub for \(minutes) minutes, so its alarms may not reach this phone. Open LoopFollow.")
+                    "No working connection to LF Hub for \(minutes) minutes, so its alarms may not reach this device. Open LoopFollow.")
         }
     }
 

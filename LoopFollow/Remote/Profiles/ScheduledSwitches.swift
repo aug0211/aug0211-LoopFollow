@@ -191,7 +191,7 @@ enum ScheduledSwitches {
     static func timeZoneNote(_ timeZone: TimeZone, now: Date = Date()) -> String? {
         guard timeZone.secondsFromGMT(for: now) != TimeZone.current.secondsFromGMT(for: now) else { return nil }
         let name = timeZone.localizedName(for: .generic, locale: .current) ?? timeZone.identifier
-        return "Times are in the profile's time zone (\(name)), not this phone's."
+        return "Times are in the profile's time zone (\(name)), not this device's."
     }
 }
 

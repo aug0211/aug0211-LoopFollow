@@ -36,13 +36,13 @@ struct HubManagedSources<Content: View>: View {
                     } else if sync.differsFromHub {
                         notShared(sync.state.failure)
                     } else {
-                        Text("LF Hub shares this data source with every phone following \(patient).")
+                        Text("LF Hub shares this data source with every device following \(patient).")
                             .foregroundColor(.secondary)
                         Button("Change Data Source") { confirming = true }
                     }
                 } else {
                     Label("Managed by LF Hub", systemImage: "lock.fill")
-                    Text("An admin sets \(patient)'s data source for every phone.")
+                    Text("An admin sets \(patient)'s data source for every device.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -88,7 +88,7 @@ struct HubManagedSources<Content: View>: View {
         Label("Not shared with LF Hub", systemImage: "exclamationmark.triangle.fill")
             .foregroundColor(.orange)
         Text((reason.map { $0 + " " } ?? "")
-            + "Until it is, this phone's data source is not the one other phones use.")
+            + "Until it is, this device's data source is not the one other devices use.")
             .font(.footnote)
             .foregroundColor(.secondary)
         Button("Undo") { Task { await sync.undo() } }
@@ -120,7 +120,7 @@ struct HubManagedApnKey<Content: View>: View {
         if shared {
             Section {
                 Label("Shared by LF Hub", systemImage: "person.2.fill")
-                Text("LF Hub notifies this phone with the APN key an admin added. Remote Control needs a key here as well.")
+                Text("LF Hub notifies this device with the APN key an admin added. Remote Control needs a key here as well.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }

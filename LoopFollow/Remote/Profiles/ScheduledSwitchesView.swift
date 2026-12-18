@@ -19,7 +19,7 @@ enum ScheduledSwitchEditing {
 /// The note shown with the scheduled switches and before a change to them is sent.
 struct ScheduledSwitchDosingNote: View {
     var body: some View {
-        Text("A scheduled switch changes the profile that doses insulin at the set time, also when nobody is looking at the phone.")
+        Text("A scheduled switch changes the profile that doses insulin at the set time, also when nobody is looking.")
     }
 }
 

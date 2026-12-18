@@ -95,13 +95,13 @@ enum HubChecklist {
         } else {
             if !facts.ownKeyAllowed {
                 items.append(Item(id: .apnKey, title: "APN key shared by an admin",
-                                  problem: "No admin phone shares an APN key for this LoopFollow yet. An admin's key works only for LoopFollow built with the same Apple Developer account. Ask an admin to add theirs, or install LoopFollow from the same build as the admin.",
+                                  problem: "No admin device shares an APN key for this LoopFollow yet. An admin's key works only for LoopFollow built with the same Apple Developer account. Ask an admin to add theirs, or install LoopFollow from the same build as the admin.",
                                   fix: .askAdmin))
             } else {
                 items.append(Item(id: .apnKey, title: "APN key added",
                                   problem: facts.hubSharesKeys && !facts.isAdmin
-                                      ? "No admin phone shares an APN key yet. Ask an admin to add theirs, or add one here."
-                                      : "LF Hub needs an APN key to notify this phone.",
+                                      ? "No admin device shares an APN key yet. Ask an admin to add theirs, or add one here."
+                                      : "LF Hub needs an APN key to notify this device.",
                                   fix: .goToAPN))
             }
         }
@@ -109,7 +109,7 @@ enum HubChecklist {
         items.append(sourceItem(status, facts: facts))
 
         if facts.hubMode {
-            var confirmed = Item(id: .confirmed, title: "LF Hub sends this phone's alarms")
+            var confirmed = Item(id: .confirmed, title: "LF Hub sends this device's alarms")
             if !facts.drivesAlarms {
                 let covered = [HubClient.Problem.noPush, HubClient.Problem.notFollowed, HubClient.Problem.noPushYet,
                                HubClient.Problem.pushFailing, HubClient.Problem.apnKeyRejected,
@@ -146,7 +146,7 @@ enum HubChecklist {
 
         var alarmKit = Item(id: .alarmKit, title: "Alarms ring through silent mode")
         if HubClient.alarmKitProblem(authorized: facts.alarmKit == .allowed) != nil {
-            alarmKit.problem = "LF Hub sends this phone's alarms only when they may ring through silent mode. Until then, LoopFollow checks the alarms itself."
+            alarmKit.problem = "LF Hub sends this device's alarms only when they may ring through silent mode. Until then, LoopFollow checks the alarms itself."
             alarmKit.fix = facts.alarmKit == .notAsked ? .askAlarmKit : .openSettings
         }
         if !HubClient.isMac { items.append(alarmKit) } // Fork: a Mac's alarms come as notifications.
@@ -218,7 +218,7 @@ enum HubChecklist {
     private static func pushItem(_ status: HubClient.Status, ownApnKey: Bool, now: Date) -> Item {
         var item = Item(id: .push, title: "Notifications from LF Hub arrive")
         if !status.device.apnsConfigured {
-            item.problem = "LF Hub has not registered this phone for notifications yet."
+            item.problem = "LF Hub has not registered this device for notifications yet."
             item.fix = .registerAgain
             return item
         }
@@ -234,7 +234,7 @@ enum HubChecklist {
                 item.fix = .askAdmin
             }
         case .registrationRejected:
-            item.problem = HubClient.Problem.pushFailing + " Apple says this phone's registration is out of date."
+            item.problem = HubClient.Problem.pushFailing + " Apple says this device's registration is out of date."
             item.fix = .registerAgain
         case .pushFailing, .noAnswer:
             item.problem = HubClient.Problem.pushFailing
@@ -259,7 +259,7 @@ enum HubChecklist {
         if item.problem != nil {
             item.fix = facts.isAdmin ? .dataSource(dexcom: patient.dexcom == true) : .askAdmin
         } else if facts.isAdmin, facts.sourcesDiffer {
-            item.problem = "This phone's data source has not reached LF Hub."
+            item.problem = "This device's data source has not reached LF Hub."
             item.fix = .sendSources
         }
         return item

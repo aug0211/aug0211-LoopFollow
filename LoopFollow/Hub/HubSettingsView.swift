@@ -195,7 +195,7 @@ struct HubSettingsView: View {
             } message: { _ in
                 Text("The hub stops sending to it.")
             }
-            .alert("Make this phone a member?",
+            .alert("Make this device a member?",
                    isPresented: Binding(get: { deviceToDemote != nil },
                                         set: { if !$0 { deviceToDemote = nil } }),
                    presenting: deviceToDemote)
@@ -203,7 +203,7 @@ struct HubSettingsView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Make Member") { Task { await setRole(.member, of: device) } }
             } message: { _ in
-                Text("This phone can no longer change the data source, invite or manage phones. Only another admin can make it an admin again.")
+                Text("This device can no longer change the data source, invite or manage devices. Only another admin can make it an admin again.")
             }
             // Fork: rename a user.
             .alert("Rename User", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
@@ -252,7 +252,7 @@ struct HubSettingsView: View {
                 }
             } message: { action in
                 Text(action == .take ? "This app's Nightscout and Dexcom settings are replaced."
-                    : "The hub's Nightscout and Dexcom settings are replaced for every phone.")
+                    : "The hub's Nightscout and Dexcom settings are replaced for every device.")
             }
             .alert("Use LF Hub for Background Refresh?", isPresented: $offeringHubMode) {
                 Button("Not Now", role: .cancel) {}
@@ -268,7 +268,7 @@ struct HubSettingsView: View {
             .confirmationDialog("Disconnect from LF Hub?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) { Task { await disconnect() } }
             } message: {
-                Text("This phone stops getting LF Hub's alarms. LoopFollow goes back to alarming by itself.")
+                Text("This device stops getting LF Hub's alarms. LoopFollow goes back to alarming by itself.")
             }
     }
 
@@ -312,7 +312,7 @@ struct HubSettingsView: View {
 
             Section(
                 header: Text("Set Up as Owner"),
-                footer: Text("The owner connects with the hub's setup token. The hub stores this phone's APN key, encrypted, to send it notifications.")
+                footer: Text("The owner connects with the hub's setup token. The hub stores this device's APN key, encrypted, to send it notifications.")
             ) {
                 TextField("https://hub.example.com", text: $urlInput)
                     .keyboardType(.URL)
@@ -414,9 +414,9 @@ struct HubSettingsView: View {
     private var connectedSections: some View {
         if unrecognizedByHub.value {
             Section {
-                Label("LF Hub doesn't recognize this phone", systemImage: "exclamationmark.triangle.fill")
+                Label("LF Hub doesn't recognize this device", systemImage: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)
-                Text("Another phone may have replaced it, an admin may have removed it, or the address may lead to a different server. LoopFollow alarms by itself and keeps trying. If this phone was replaced or removed, disconnect and join again with an invite.")
+                Text("Another device may have replaced it, an admin may have removed it, or the address may lead to a different server. LoopFollow alarms by itself and keeps trying. If this device was replaced or removed, disconnect and join again with an invite.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                 Button("Disconnect", role: .destructive) { confirmingDisconnect = true }
@@ -474,7 +474,7 @@ struct HubSettingsView: View {
             Text("Ready")
         } footer: {
             if hubMode {
-                Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked.")
+                Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the device is locked.")
             }
         }
 
@@ -509,7 +509,7 @@ struct HubSettingsView: View {
         }
 
         if isAdmin, offers("invites") {
-            Section(footer: Text("An invite lets one more phone follow \(patientDisplayName) as a member.")) {
+            Section(footer: Text("An invite lets one more device follow \(patientDisplayName) as a member.")) {
                 Button {
                     Task { await createInvite() }
                 } label: {
@@ -529,7 +529,7 @@ struct HubSettingsView: View {
                 Text("Devices")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    if isAdmin { Text("Tap a phone to remove it or change its role.") }
+                    if isAdmin { Text("Tap a device to remove it or change its role.") }
                     if !macs.isEmpty, !HubClient.isMac { // Fork
                         Text("Tap a Mac to claim it as yours: it then pages as you, and shows the pages that come to you.")
                     }
@@ -557,12 +557,12 @@ struct HubSettingsView: View {
 
     private var sourcesFooter: String {
         guard offers("sourceRevision") else {
-            return "The hub reads Dexcom if set, otherwise Nightscout. Every phone keeps a copy for when LoopFollow reads the data itself."
+            return "The hub reads Dexcom if set, otherwise Nightscout. Every device keeps a copy for when LoopFollow reads the data itself."
         }
         return (isAdmin
-            ? "A change made here reaches every phone following \(patientDisplayName)."
+            ? "A change made here reaches every device following \(patientDisplayName)."
             : "An admin manages \(patientDisplayName)'s data sources.")
-            + " The hub reads Dexcom if set, otherwise Nightscout. Every phone keeps a copy for when LoopFollow reads the data itself."
+            + " The hub reads Dexcom if set, otherwise Nightscout. Every device keeps a copy for when LoopFollow reads the data itself."
     }
 
     /// The checklist for the hub's last answer.
@@ -1094,7 +1094,7 @@ struct HubSettingsView: View {
     }
 
     private func remove(_ device: HubClient.Device) async {
-        await run("Could Not Remove the Phone") {
+        await run("Could Not Remove the Device") {
             try await HubClient.shared.deleteDevice(device.id)
         }
         await reload()
@@ -1104,7 +1104,7 @@ struct HubSettingsView: View {
         testAlarmInfo = nil
         await run("Could Not Send the Test Alarm") {
             try await HubClient.shared.sendTestAlarm(delaySeconds: delaySeconds)
-            testAlarmInfo = delaySeconds > 0 ? "Test alarm in \(delaySeconds) s. Lock the phone now." : "Test alarm sent."
+            testAlarmInfo = delaySeconds > 0 ? "Test alarm in \(delaySeconds) s. Lock the device now." : "Test alarm sent."
         }
     }
 
@@ -1138,7 +1138,7 @@ struct HubInviteSheet: View {
                 VStack(spacing: 20) {
                     QRCodeDisplayView(qrCodeString: invite.link, size: CGSize(width: 260, height: 260))
                         .padding(.top, 8)
-                    Text("On the other phone, open LoopFollow, go to Settings → LF Hub → Join with Invite, and scan this code.")
+                    Text("On the other device, open LoopFollow, go to Settings → LF Hub → Join with Invite, and scan this code.")
                         .multilineTextAlignment(.center)
                     Text("The invite works once, until \(expiresAt.formatted(date: .abbreviated, time: .shortened)). Share it only with someone who should follow \(patientName).")
                         .font(.footnote)
@@ -1180,7 +1180,7 @@ struct HubModeWarning: View {
         if Self.isShown {
             NavigationLink(value: SettingsRoute.hub) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("LF Hub is not sending this phone's alarms", systemImage: "exclamationmark.triangle.fill")
+                    Label("LF Hub is not sending this device's alarms", systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.red)
                     Text("LoopFollow checks the alarms itself until LF Hub is ready. See what is missing.")

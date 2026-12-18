@@ -107,7 +107,7 @@ struct HubJoinStepView: View {
     @ViewBuilder
     private var inviteContent: some View {
         header("person.2.fill", "Join a family hub",
-               "On a phone that already uses LF Hub, open Settings → LF Hub → Invite Family Member. Then scan the code it shows.")
+               "On a device that already uses LF Hub, open Settings → LF Hub → Invite Family Member. Then scan the code it shows.")
         Section {
             Button {
                 errorText = nil
@@ -158,8 +158,8 @@ struct HubJoinStepView: View {
 
     @ViewBuilder
     private var choiceContent: some View {
-        header("iphone.and.arrow.forward", "How should this phone join?",
-               "Copy another phone's alarms and settings, or start fresh and choose alarms next.")
+        header("iphone.and.arrow.forward", "How should this device join?",
+               "Copy another device's alarms and settings, or start fresh and choose alarms next.")
         hubSection
         Section {
             ForEach(devices) { device in
@@ -168,7 +168,7 @@ struct HubJoinStepView: View {
             }
             ForEach(devices.filter { $0.role != .admin && !HubClient.isMac }) { device in // Fork: a Mac replaces no device
                 choiceRow("Replace \(device.name)",
-                          detail: "This replaces my old phone. It takes over its alarms and settings.", .replace(device.id))
+                          detail: "This replaces my old device. It takes over its alarms and settings.", .replace(device.id))
                 {
                     if let warning = HubClient.recentUseWarning(device, now: Date()) {
                         replaceWarning = (device, warning)
@@ -177,17 +177,17 @@ struct HubJoinStepView: View {
                     }
                 }
             }
-            choiceRow("Start fresh", detail: "A new phone with its own alarms.", .new)
+            choiceRow("Start fresh", detail: "A new device with its own alarms.", .new)
         }
     }
 
     @ViewBuilder
     private var nameContent: some View {
-        header("character.cursor.ibeam", "Name this phone",
-               "Everyone who manages LF Hub sees this name in the list of phones.")
+        header("character.cursor.ibeam", "Name this device",
+               "Everyone who manages LF Hub sees this name in the list of devices.")
         hubSection
         Section {
-            TextField("This phone's name", text: $deviceName)
+            TextField("This device's name", text: $deviceName)
             if busy {
                 HStack {
                     ProgressView()
@@ -200,7 +200,7 @@ struct HubJoinStepView: View {
     @ViewBuilder
     private var joinedContent: some View {
         header("checkmark.circle.fill", "You're in",
-               "This phone now follows \(patientName.value.isEmpty ? "the patient" : patientName.value) with the family's data source."
+               "This device now follows \(patientName.value.isEmpty ? "the patient" : patientName.value) with the family's data source."
                    + (viewModel.hubJoin == .new ? "" : " Its alarms and settings came along."))
     }
 

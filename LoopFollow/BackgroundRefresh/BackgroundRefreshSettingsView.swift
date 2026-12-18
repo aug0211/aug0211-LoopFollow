@@ -58,7 +58,7 @@ struct BackgroundRefreshSettingsView: View {
                         .foregroundColor(.secondary)
 
                 case .hub:
-                    Text("LF Hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. Until the hub confirms, LoopFollow runs as with Silent Tune. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked. Requires a hub under Settings → LF Hub.")
+                    Text("LF Hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. Until the hub confirms, LoopFollow runs as with Silent Tune. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the device is locked. Requires a hub under Settings → LF Hub.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
 

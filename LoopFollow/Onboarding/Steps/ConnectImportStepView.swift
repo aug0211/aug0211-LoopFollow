@@ -33,8 +33,8 @@ struct ConnectImportStepView: View {
             } header: {
                 OnboardingStepHeader(
                     systemImage: "qrcode",
-                    title: "Copy from another phone",
-                    subtitle: "On your other phone, open Settings → Nightscout (or Dexcom Share) → Import/Export and export to a QR code. Then scan it here."
+                    title: "Copy from another device",
+                    subtitle: "On your other device, open Settings → Nightscout (or Dexcom Share) → Import/Export and export to a QR code. Then scan it here."
                 )
                 .textCase(nil)
                 .padding(.bottom, 8)

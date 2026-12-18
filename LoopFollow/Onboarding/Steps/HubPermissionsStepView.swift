@@ -28,7 +28,7 @@ struct HubPermissionsStepView: View {
                     OnboardingStepHeader(
                         systemImage: "bell.badge.fill",
                         title: "Let LF Hub reach you",
-                        subtitle: "LF Hub sends the alarms to this phone, rings them through silent mode, and keeps the Live Activity up to date."
+                        subtitle: "LF Hub sends the alarms to this device, rings them through silent mode, and keeps the Live Activity up to date."
                     )
                     .textCase(nil)
                     .padding(.bottom, 8)
@@ -44,7 +44,7 @@ struct HubPermissionsStepView: View {
                         }
                     }
                 } footer: {
-                    Text("Until LF Hub confirms it can send this phone's alarms, LoopFollow checks them itself. Settings → LF Hub shows what is still missing.")
+                    Text("Until LF Hub confirms it can send this device's alarms, LoopFollow checks them itself. Settings → LF Hub shows what is still missing.")
                 }
             }
 
