@@ -116,9 +116,9 @@ struct PagerSettingsView: View {
         }
     }
 
-    /// The name a page from this phone shows, as LF Hub names this phone: "Dad".
+    /// The name a page from this phone shows, as LF Hub names it: "Dad", from "Dad’s iPhone 17 Pro".
     private var myName: String {
-        people.first(where: \.me)?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Me"
+        people.first(where: \.me).map { PagerText.shortName($0.name) } ?? "Me"
     }
 
     /// The people and Everyone that have no button yet.
@@ -128,7 +128,7 @@ struct PagerSettingsView: View {
         let everyoneFree = !taken.contains(PagerButton.everyone)
         return Menu {
             ForEach(others) { person in
-                Button(person.name) { add(target: person.target, label: person.name) }
+                Button(person.name) { add(target: person.target, label: PagerText.shortName(person.name)) }
             }
             if everyoneFree {
                 Button("Everyone") { add(target: PagerButton.everyone, label: "All") }
