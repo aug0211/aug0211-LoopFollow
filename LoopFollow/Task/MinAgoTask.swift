@@ -13,7 +13,9 @@ extension MainViewController {
     }
 
     func minAgoTaskAction() {
-        guard bgData.count > 0, let lastBG = bgData.last else {
+        // Fork: or the reading held over from before the app had data (LiveActivityOpenReading).
+        let appNewest = bgData.last?.date
+        guard LiveActivityOpenReading.hasReading(appNewest: appNewest) else {
             DispatchQueue.main.async {
                 Observable.shared.minAgoText.value = ""
                 Observable.shared.bgText.value = ""
@@ -22,7 +24,7 @@ extension MainViewController {
             return
         }
 
-        let bgSeconds = LiveActivityOpenReading.readingTime(appNewest: lastBG.date) // Fork
+        let bgSeconds = LiveActivityOpenReading.readingTime(appNewest: appNewest ?? 0) // Fork
         let now = Date()
         let secondsAgo = now.timeIntervalSince1970 - bgSeconds
 

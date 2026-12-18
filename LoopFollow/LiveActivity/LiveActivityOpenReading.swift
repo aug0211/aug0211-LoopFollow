@@ -1,7 +1,7 @@
 // LoopFollow
 // LiveActivityOpenReading.swift
 
-// Fork-only: on open, the BG on screen is the Live Activity's while that is newer.
+// Fork-only: on open, the BG on screen is the newest this device already holds until the app's own is newer.
 
 #if !targetEnvironment(macCatalyst)
     @preconcurrency import ActivityKit
@@ -9,19 +9,43 @@
 import Foundation
 import SwiftUI
 
+/// A reading shown in place of the app's own older one, or before the app has one.
+struct HeldReading: Codable, Equatable {
+    let mgdl: Int
+    let delta: Int
+    /// The Nightscout direction, e.g. "Flat"; nil for none.
+    let direction: String?
+    /// When it was read, Unix seconds.
+    let at: TimeInterval
+}
+
 /// LF Hub keeps the Live Activity current by push while LoopFollow is closed, and
-/// LoopFollow fetches its own data from the hub only after it opens. Until that fetch
-/// has the activity's reading, the BG, arrow, delta, color and time since the reading
-/// on screen are the activity's, so they are current the moment the app opens.
+/// LoopFollow fetches its own data only after it opens. Until that fetch has the
+/// reading, the BG, arrow, delta, color and time since the reading on screen are the
+/// newest this device already holds, so they are there the moment the app opens:
+/// - on returning to the app in Hub mode, the Live Activity's reading while it is newer;
+/// - on launch, before the app has any data, the Live Activity's reading or the one the
+///   app last showed, whichever is newer, with its age, in place of the loading spinner.
 /// Main thread only.
 enum LiveActivityOpenReading {
-    /// The activity's reading, on screen in place of the app's older one.
-    fileprivate(set) static var shown: GlucoseSnapshot?
+    /// The held reading, on screen in place of the app's older one.
+    fileprivate(set) static var shown: HeldReading?
+
+    /// The newest reading the app showed, kept for its next launch.
+    fileprivate static let lastShown = StorageValue<HeldReading?>(key: "lastShownReading", defaultValue: nil)
+
+    /// A held reading this old is not shown on launch; the app loads as before.
+    static let launchMaxAge: TimeInterval = 60 * 60
 
     /// When the BG on screen was read: `appNewest`, the time of the app's newest
-    /// reading, or the activity's while that is on screen.
+    /// reading (0 for none), or the held one's while that is on screen.
     static func readingTime(appNewest: TimeInterval) -> TimeInterval {
-        max(appNewest, shown?.updatedAt.timeIntervalSince1970 ?? 0)
+        max(appNewest, shown?.at ?? 0)
+    }
+
+    /// Whether a reading is on screen: the app's own, or a held one.
+    static func hasReading(appNewest: TimeInterval?) -> Bool {
+        appNewest != nil || shown != nil
     }
 }
 
@@ -34,39 +58,71 @@ extension MainViewController {
         HubBundle.shared.startListening()
         #if !targetEnvironment(macCatalyst)
             guard let appNewest = bgData.last?.date, let newest = Self.liveActivityReading,
-                  newest.updatedAt.timeIntervalSince1970 > appNewest
+                  newest.at > appNewest
             else { return }
             LiveActivityOpenReading.shown = newest
             showReading(newest)
         #endif
     }
 
-    /// After the app shows its own BG: puts the activity's reading back while the app's
-    /// is older, and lets it go once the app has it.
+    /// On launch, before the app has fetched anything: shows the newest reading this
+    /// device holds, the Live Activity's or the one the app last showed, unless it is
+    /// older than `launchMaxAge`. Whether it showed one; then the Home screen need not
+    /// wait behind the loading spinner, and the rest fills in as it loads.
+    func showHeldReadingOnLaunch() -> Bool {
+        guard bgData.isEmpty else { return false }
+        var newest = LiveActivityOpenReading.lastShown.value
+        #if !targetEnvironment(macCatalyst)
+            if let activity = Self.liveActivityReading, activity.at > (newest?.at ?? 0) {
+                newest = activity
+            }
+        #endif
+        guard let held = newest else { return false }
+        // Not too old to help, nor from a clock that is ahead.
+        let age = Date().timeIntervalSince1970 - held.at
+        guard age < LiveActivityOpenReading.launchMaxAge, age > -5 * 60 else { return false }
+        LiveActivityOpenReading.shown = held
+        showReading(held)
+        return true
+    }
+
+    /// After the app shows its own BG: puts the held reading back while the app's is
+    /// older in Hub mode, and lets it go once the app has it.
     func keepLiveActivityReading() {
         guard let shown = LiveActivityOpenReading.shown else { return }
-        if HubClient.shared.isHubMode, shown.updatedAt.timeIntervalSince1970 > (bgData.last?.date ?? 0) {
+        if HubClient.shared.isHubMode, shown.at > (bgData.last?.date ?? 0) {
             showReading(shown)
         } else {
             LiveActivityOpenReading.shown = nil
         }
     }
 
+    /// Keeps the reading on screen for the next launch.
+    func rememberShownReading(_ reading: HeldReading) {
+        if LiveActivityOpenReading.lastShown.value != reading {
+            LiveActivityOpenReading.lastShown.value = reading
+        }
+    }
+
     #if !targetEnvironment(macCatalyst)
         /// The newest reading among the Live Activities on screen.
-        private static var liveActivityReading: GlucoseSnapshot? {
+        private static var liveActivityReading: HeldReading? {
             Activity<GlucoseLiveActivityAttributes>.activities
                 .filter { $0.activityState == .active || $0.activityState == .stale }
                 .map(\.content.state.snapshot)
                 .max { $0.updatedAt < $1.updatedAt }
+                .map { snapshot in
+                    HeldReading(mgdl: Int(snapshot.glucose.rounded()), delta: Int(snapshot.delta.rounded()),
+                                direction: MainViewController.directionCode(snapshot.trend),
+                                at: snapshot.updatedAt.timeIntervalSince1970)
+                }
         }
     #endif
 
     /// Shows `reading` as `viewUpdateNSBG` shows the app's newest one.
-    private func showReading(_ reading: GlucoseSnapshot) {
-        let bg = Int(reading.glucose.rounded())
-        let delta = Int(reading.delta.rounded())
-        let direction = Self.directionCode(reading.trend)
+    private func showReading(_ reading: HeldReading) {
+        let bg = reading.mgdl
+        let delta = reading.delta
 
         if bg <= globalVariables.minDisplayGlucose {
             Observable.shared.bgText.value = "LOW"
@@ -76,7 +132,7 @@ extension MainViewController {
             Observable.shared.bgText.value = Localizer.toDisplayUnits(String(bg))
         }
         Observable.shared.bg.value = bg
-        Observable.shared.directionText.value = direction.map { bgDirectionGraphic($0) } ?? ""
+        Observable.shared.directionText.value = reading.direction.map { bgDirectionGraphic($0) } ?? ""
         Observable.shared.deltaText.value = (delta < 0 ? "" : "+") + Localizer.toDisplayUnits(String(delta))
 
         // The colors of updateBGTextAppearance.
@@ -96,9 +152,10 @@ extension MainViewController {
 
         // The newest reading as the app stores it, so a Live Activity refresh from the
         // app carries this one and not the older one.
-        Storage.shared.lastBgReadingTimeSeconds.value = reading.updatedAt.timeIntervalSince1970
-        Storage.shared.lastDeltaMgdl.value = reading.delta
-        Storage.shared.lastTrendCode.value = direction
+        Storage.shared.lastBgReadingTimeSeconds.value = reading.at
+        Storage.shared.lastDeltaMgdl.value = Double(delta)
+        Storage.shared.lastTrendCode.value = reading.direction
+        rememberShownReading(reading)
 
         // The time since this reading, and whether it is stale, at once.
         TaskScheduler.shared.rescheduleTask(id: .minAgoUpdate, to: Date())
