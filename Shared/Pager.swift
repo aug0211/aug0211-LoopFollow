@@ -780,16 +780,28 @@ enum PagerReplies {
         return text.isEmpty ? nil : (page, text)
     }
 
-    /// Puts `categories` in place of Pager's among those registered, keeping the others.
-    static func register(_ categories: [UNNotificationCategory]) {
+    /// Puts `categories` in place of Pager's among those registered, keeping the others, and drops
+    /// those whose identifier starts with `replacingPrefix`. One change at a time, so two made
+    /// together both stay.
+    static func register(_ categories: [UNNotificationCategory], replacingPrefix: String? = nil) {
         let ids = Set(categories.map(\.identifier))
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationCategories { current in
-            var all = current.filter { !ids.contains($0.identifier) }
-            all.formUnion(categories)
-            center.setNotificationCategories(all)
+        registering.async {
+            let center = UNUserNotificationCenter.current()
+            let done = DispatchSemaphore(value: 0)
+            center.getNotificationCategories { current in
+                var all = current.filter { category in
+                    !ids.contains(category.identifier)
+                        && !(replacingPrefix.map { category.identifier.hasPrefix($0) } ?? false)
+                }
+                all.formUnion(categories)
+                center.setNotificationCategories(all)
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 5)
         }
     }
+
+    private static let registering = DispatchQueue(label: "PagerReplies.register")
 
     /// Takes the alert of page `pageID` out of Notification Center, the page's own or its update, once
     /// it is done here.

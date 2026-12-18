@@ -58,6 +58,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         AlarmManager.registerNotificationCategories()
+        AlarmQuickSnooze.observe() // Fork: each alarm's alert offers its own two snoozes
 
         UNUserNotificationCenter.current().delegate = self
 
@@ -213,6 +214,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         if response.actionIdentifier == "acknowledge" {
             AlarmManager.shared.performSnooze(0)
         }
+        AlarmQuickSnooze.snooze(response) // Fork: Snooze (15 min) or Snooze (30 min), the alarm's own snoozes
 
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, // Fork: an opened page plays its voice message
            let page = PagePayload(userInfo: response.notification.request.content.userInfo)

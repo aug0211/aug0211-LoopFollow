@@ -140,6 +140,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         WatchHubLink.addConfig(to: &config)
         // Pager's hold time and buttons.
         config["pager"] = Storage.shared.pagerSettings.value.data
+        // Each alarm's own snoozes for its alert on the watch.
+        config[AlarmSnoozeActions.configKey] = AlarmQuickSnooze.watchConfig
         return config
     }
 

@@ -225,7 +225,7 @@ final class HubClient {
     static let api = 1
     /// What this app supports, reported to the hub: delivery receipts for alarm pushes, and
     /// speaking the hub's Speak BG pushes.
-    static let features = ["receipts", "speak"]
+    static let features = ["receipts", "speak", "quickSnooze"] // Fork: quickSnooze, each alarm's alert in its own category
     /// What the hub must provide before this app lets it deliver the alarms.
     static let requiredHubFeatures = ["receipts"]
 

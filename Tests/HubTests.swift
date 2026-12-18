@@ -1530,3 +1530,56 @@ struct HubVersionTests {
         #expect(try JSONDecoder().decode(HubClient.Status.Hub.self, from: withChannel).channel == "latest")
     }
 }
+
+struct AlarmQuickSnoozeTests {
+    @Test("a snooze action carries its length, and no other action reads as one")
+    func actionLength() {
+        #expect(AlarmSnoozeActions.identifier(units: 30) == "lfhub.snooze.30")
+        #expect(AlarmSnoozeActions.units("lfhub.snooze.30") == 30)
+        #expect(AlarmSnoozeActions.units("lfhub.snooze") == nil)
+        #expect(AlarmSnoozeActions.units("lfhub.snooze.0") == nil)
+        #expect(AlarmSnoozeActions.units("snooze") == nil)
+        #expect(AlarmSnoozeActions.units("acknowledge") == nil)
+    }
+
+    @Test("the second snooze starts at double the default, within the alarm's range")
+    func secondDefault() {
+        var alarm = Alarm(type: .low)
+        alarm.snoozeDuration = 15
+        #expect(AlarmQuickSnooze.secondUnits(alarm, set: nil) == 30)
+        alarm.snoozeDuration = 90
+        #expect(AlarmQuickSnooze.secondUnits(alarm, set: 200) == 120)
+        #expect(AlarmQuickSnooze.secondUnits(alarm, set: 0) == 0)
+    }
+
+    @Test("an alert offers each different snooze that is on, the default first")
+    func snoozes() {
+        var alarm = Alarm(type: .high)
+        alarm.snoozeDuration = 15
+        #expect(AlarmQuickSnooze.snoozes(alarm, second: 30) == [15, 30])
+        #expect(AlarmQuickSnooze.snoozes(alarm, second: 15) == [15])
+        #expect(AlarmQuickSnooze.snoozes(alarm, second: 0) == [15])
+        alarm.snoozeDuration = 0
+        #expect(AlarmQuickSnooze.snoozes(alarm, second: 30) == [30])
+        #expect(AlarmQuickSnooze.snoozes(alarm, second: 0) == [])
+    }
+
+    @Test("snooze titles are short: minutes, whole hours, days")
+    func titles() {
+        #expect(AlarmQuickSnooze.title(15, .minute) == "Snooze (15 min)")
+        #expect(AlarmQuickSnooze.title(120, .minute) == "Snooze (2 hr)")
+        #expect(AlarmQuickSnooze.title(90, .minute) == "Snooze (90 min)")
+        #expect(AlarmQuickSnooze.title(2, .hour) == "Snooze (2 hr)")
+        #expect(AlarmQuickSnooze.title(1, .day) == "Snooze (1 day)")
+        #expect(AlarmQuickSnooze.title(3, .day) == "Snooze (3 days)")
+    }
+
+    @Test("an alarm's category names it, and only such a category does")
+    func category() {
+        let id = UUID()
+        #expect(AlarmSnoozes.category(id) == "lfhub-alarm-" + id.uuidString)
+        #expect(AlarmSnoozes.alarmID(category: AlarmSnoozes.category(id)) == id)
+        #expect(AlarmSnoozes.alarmID(category: "category") == nil)
+        #expect(AlarmSnoozes.alarmID(category: "lfhub-ack") == nil)
+    }
+}
