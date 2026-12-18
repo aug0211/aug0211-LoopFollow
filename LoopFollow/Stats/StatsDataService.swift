@@ -105,7 +105,7 @@ class StatsDataService {
         guard let mainVC = mainViewController else { return [] }
         let startTime = startDate.timeIntervalSince1970
         let endTime = endDate.timeIntervalSince1970
-        return SmoothedBG.forStats(mainVC.statsBGData).filter { $0.date >= startTime && $0.date <= endTime } // Fork: as Trio saw it
+        return mainVC.statsBGData.filter { $0.date >= startTime && $0.date <= endTime }
     }
 
     func getBolusData() -> [MainViewController.bolusGraphStruct] {

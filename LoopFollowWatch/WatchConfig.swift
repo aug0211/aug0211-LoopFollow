@@ -70,9 +70,8 @@ struct WatchConfig: Equatable {
 
     /// LF Hub pushes the complication each new reading (the iPhone uploaded its push token).
     var hubWatchPush: Bool
-    /// While the Trio device smooths its glucose: the time (seconds since 1970) from which its
-    /// algorithm ran on smoothed readings, which the watch then shows too; nil while it does not.
-    var trioSmoothingFrom: Double?
+    /// The Trio device smooths its glucose: the watch shows Trio's smoothed BG, as the iPhone does.
+    var trioSmoothing: Bool
 
     /// LF Hub as the iPhone offers it for the watch's own device (`WatchHub`): its address while
     /// the iPhone is connected to a hub that sends a phone's alarms to its watch, empty while
@@ -169,7 +168,7 @@ struct WatchConfig: Equatable {
             "mealReminderPresets": mealReminderPresets,
             "hubWatchPush": hubWatchPush,
         ]
-        if let trioSmoothingFrom { dict["trioSmoothingFrom"] = trioSmoothingFrom }
+        dict["trioSmoothing"] = trioSmoothing
         if let therapyProfilesSource {
             dict["therapyProfiles"] = therapyProfilesSource
         }
@@ -226,7 +225,7 @@ struct WatchConfig: Equatable {
             (dict["mealReminderPresets"] as? [NSNumber])?.map(\.intValue) ?? MealReminder.defaultPresets
         )
         hubWatchPush = dict["hubWatchPush"] as? Bool ?? false
-        trioSmoothingFrom = (dict["trioSmoothingFrom"] as? NSNumber)?.doubleValue
+        trioSmoothing = dict["trioSmoothing"] as? Bool ?? false
         hubURL = dict["hubURL"] as? String
         hubWatchKey = dict["hubWatchKey"] as? String ?? ""
         hubClientSettings = dict["hubClientSettings"] as? Data
@@ -247,7 +246,7 @@ struct WatchConfig: Equatable {
             shared.set(nsURL, forKey: "nsURL")
             shared.set(nsToken, forKey: "nsToken")
             // While Trio smooths, the complication shows its smoothed BG too.
-            shared.set(trioSmoothingFrom, forKey: "trioSmoothingFrom")
+            shared.set(trioSmoothing, forKey: "trioSmoothing")
 
             // Complications run in their own process and read these directly.
             shared.set(colorBGText, forKey: "colorBGText")
