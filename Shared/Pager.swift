@@ -34,7 +34,7 @@ struct PagerSettings: Codable, Equatable {
     /// How long a button is held before a voice message records; a page takes 1 second
     /// (`PagerHold.page`), so this is longer.
     var holdSeconds: Int = 3
-    var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "All", color: PagerColors.purple)]
+    var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "Everyone", color: PagerColors.purple)]
     /// Sent with a page from Pager's message button.
     var messages: [String] = PagerText.defaultMessages
     /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
@@ -52,6 +52,10 @@ struct PagerSettings: Codable, Equatable {
         let defaults = PagerSettings()
         holdSeconds = try container.decodeIfPresent(Int.self, forKey: .holdSeconds) ?? defaults.holdSeconds
         buttons = try container.decodeIfPresent([PagerButton].self, forKey: .buttons) ?? defaults.buttons
+        // "All" is "Everyone" now, the family's group chat.
+        for index in buttons.indices where buttons[index].pagesEveryone && buttons[index].label == "All" {
+            buttons[index].label = "Everyone"
+        }
         messages = try container.decodeIfPresent([String].self, forKey: .messages) ?? defaults.messages
         replies = try container.decodeIfPresent([String].self, forKey: .replies) ?? defaults.replies
     }
@@ -820,12 +824,12 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     /// A page neither done nor canceled.
     var isOpen: Bool { !reply && !isDone && !isCanceled }
 
-    /// Who sent it, and to whom, as Pager names them: "Dad", "Dad to All", "To User", "Mom to Dad".
+    /// Who sent it, and to whom, as Pager names them: "Dad", "Dad to Everyone", "To User", "Mom to Dad".
     func people(me: String?, settings: PagerSettings) -> String {
-        let target = to.map { settings.label(for: $0) ?? "them" } ?? "All"
+        let target = to.map { settings.label(for: $0) ?? "them" } ?? "Everyone"
         if from == me { return "To \(target)" }
         let sender = settings.label(for: from) ?? fromName
-        if to == nil { return "\(sender) to All" }
+        if to == nil { return "\(sender) to Everyone" }
         return to == me ? sender : "\(sender) to \(target)"
     }
 
@@ -917,38 +921,43 @@ struct PagerConversation: Equatable {
         self.init(me: answer.me.map(PagerID.normalized), messages: answer.messages)
     }
 
-    /// The pages and replies the message button shows with `button`, newest first: with a person,
-    /// those between them and this person, and their pages to everyone; with everyone, all of them.
-    func thread(for button: PagerButton) -> [PagerMessage] {
-        guard !button.pagesEveryone else { return Array(messages.reversed()) }
+    /// The pages to everyone, by id.
+    private var everyonePages: Set<String> {
+        Set(messages.filter { !$0.reply && $0.to == nil }.map(\.id))
+    }
+
+    /// Whether `message` belongs to `button`'s chat. Everyone is the family's group chat: the pages
+    /// to everyone and the replies to them. A person's chat holds what went between them and this
+    /// person alone, a reply to a page to everyone excepted, which stays in Everyone.
+    private func belongs(_ message: PagerMessage, to button: PagerButton, everyone: Set<String>) -> Bool {
+        let inEveryone = message.reply ? message.about.map(everyone.contains) ?? false : message.to == nil
+        if button.pagesEveryone { return inEveryone }
+        guard !inEveryone else { return false }
         let them = button.target
-        let between: [PagerMessage] = messages.filter { message in
-            let fromThem = message.from == them && (message.to == nil || message.to == me)
-            let toThem = message.from == me && message.to == them
-            return fromThem || toThem
-        }
-        return Array(between.reversed())
+        return message.from == them && message.to == me || message.from == me && message.to == them
     }
 
-    /// The pages to this person, or to everyone, from `button`'s person, or from anyone with
-    /// everyone, that no one has marked done yet, nor their sender canceled, newest first: theirs to do.
+    /// `button`'s chat, oldest first, as a conversation reads.
+    func chat(for button: PagerButton) -> [PagerMessage] {
+        let everyone = everyonePages
+        return messages.filter { belongs($0, to: button, everyone: everyone) }
+    }
+
+    /// `button`'s chat, newest first.
+    func thread(for button: PagerButton) -> [PagerMessage] {
+        Array(chat(for: button).reversed())
+    }
+
+    /// The pages in `button`'s chat to this person that no one has marked done yet, nor their sender
+    /// canceled, newest first: theirs to do.
     func open(for button: PagerButton) -> [PagerMessage] {
-        let open: [PagerMessage] = messages.filter { message in
-            guard message.isOpen, message.from != me else { return false }
-            guard message.to == nil || message.to == me else { return false }
-            return button.pagesEveryone || message.from == button.target
-        }
-        return Array(open.reversed())
+        thread(for: button).filter { $0.isOpen && $0.from != me && ($0.to == nil || $0.to == me) }
     }
 
-    /// This person's own pages to `button`'s person, or all of them with everyone, that no one has
-    /// marked done yet, newest first: theirs to cancel.
+    /// This person's own pages in `button`'s chat that no one has marked done yet, newest first:
+    /// theirs to cancel.
     func waiting(for button: PagerButton) -> [PagerMessage] {
-        let waiting: [PagerMessage] = messages.filter { message in
-            guard message.isOpen, message.from == me else { return false }
-            return button.pagesEveryone || message.to == button.target
-        }
-        return Array(waiting.reversed())
+        thread(for: button).filter { $0.isOpen && $0.from == me }
     }
 
     /// The page `id` canceled, until LF Hub's list says so too.
