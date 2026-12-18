@@ -543,7 +543,7 @@ private struct PagerTextSheet: View {
             }
             .onAppear { focused = true }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large]) // Opens as it looks with the keyboard up: no jump from half-height glass.
     }
 
     private var title: String {
@@ -1519,7 +1519,7 @@ private struct PhonePagerConversationSheet: View {
                 Text("Their alert changes to Canceled, quietly.")
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large]) // Opens as it looks with the keyboard up: no jump from half-height glass.
         .onAppear { inbox.load() }
     }
 
