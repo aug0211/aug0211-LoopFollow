@@ -196,8 +196,7 @@ class BGFetcher: ObservableObject {
         guard age < Self.savedReadingMaxAge, age > -5 * 60 else { return }
         let current = BGReading(bgValue: saved.bgValue, direction: saved.direction,
                                 timestamp: saved.bgTimestamp, delta: saved.delta)
-        // As a fetch leaves them: the readings newest first as they came (raw while Trio smooths),
-        // and the current reading, which is Trio's smoothed value while it smooths. The saved
+        // As a fetch leaves them: the readings newest first, and the current reading. The saved
         // history keeps no arrows; the newest reading takes the current one's.
         let points = saved.history.sorted { $0.timestamp > $1.timestamp }
         var history: [BGReading] = []
