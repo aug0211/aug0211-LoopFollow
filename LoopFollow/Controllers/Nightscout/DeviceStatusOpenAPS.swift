@@ -128,7 +128,7 @@ extension MainViewController {
             }
 
             // Smoothed BG: the glucose the algorithm ran on (smoothed in Trio)
-            if let smoothedBG = enactedOrSuggested["bg"] as? Double, smoothedBG > 0, !SmoothedBG.active.value { // Fork: Raw BG while Trio smooths
+            if let smoothedBG = enactedOrSuggested["bg"] as? Double, smoothedBG > 0 {
                 infoManager.updateInfoData(type: .smoothedBG, value: HKQuantity(unit: .milligramsPerDeciliter, doubleValue: smoothedBG))
             }
 

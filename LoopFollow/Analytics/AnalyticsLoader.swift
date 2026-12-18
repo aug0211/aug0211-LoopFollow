@@ -85,12 +85,10 @@ final class AnalyticsStore: ObservableObject {
 
             let timeZone = profiles.timeZone ?? dateTimeUtils.displayTimeZone()
             let thresholds = UnitSettingsStore.shared.effectiveThresholds()
-            // While Trio smooths, the readings as its algorithm saw them.
-            let smoothedFrom = SmoothedBG.smoothedFrom
             // A long period has tens of thousands of treatments, so parse them off the main thread too.
             let result = await Task.detached(priority: .userInitiated) { [treatments, readings] in
                 var dataset = AnalyticsLoader.dataset(treatments: treatments, start: start, end: end, timeZone: timeZone)
-                dataset.readings = SmoothedBG.forAnalytics(AnalyticsLoader.deduplicated(readings), from: smoothedFrom)
+                dataset.readings = AnalyticsLoader.deduplicated(readings)
                 dataset.profiles = profiles.profiles
                 return AnalyticsEngine.analyze(dataset, lowLine: thresholds.low, highLine: thresholds.high)
             }.value

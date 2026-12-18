@@ -17,7 +17,6 @@ enum WidgetNightscoutFetcher {
         let shared = UserDefaults(suiteName: WidgetData.appGroupID) ?? .standard
         let nsURL = shared.string(forKey: "nsURL") ?? ""
         let nsToken = shared.string(forKey: "nsToken") ?? ""
-        let smoothingFrom = shared.object(forKey: "trioSmoothingFrom") as? Double
 
         guard !nsURL.isEmpty else {
             completion(.failed(WidgetData.load()))
@@ -31,8 +30,7 @@ enum WidgetNightscoutFetcher {
         if !nsToken.isEmpty {
             queryItems.append(URLQueryItem(name: "token", value: nsToken))
         }
-        // While Trio smooths, 4 hours of readings: enough to smooth the newest as Trio does.
-        queryItems.append(URLQueryItem(name: "count", value: smoothingFrom == nil ? "3" : "48"))
+        queryItems.append(URLQueryItem(name: "count", value: "3"))
         queryItems.append(URLQueryItem(name: "find[type][$ne]", value: "cal"))
         components?.queryItems = queryItems
 
@@ -56,7 +54,7 @@ enum WidgetNightscoutFetcher {
                 return
             }
 
-            let result = mergeResponse(data: data, smoothingFrom: smoothingFrom)
+            let result = mergeResponse(data: data)
             completion(result)
         }.resume()
     }
@@ -89,33 +87,13 @@ enum WidgetNightscoutFetcher {
         "NONE": "-", "": "-",
     ]
 
-    /// While the Trio device smooths, the entries as its algorithm sees them, as on the iPhone:
-    /// smoothed values and arrows from `from` on. Finger sticks stay as they are.
-    private static func smoothed(_ entries: [NSEntry], from: Double?) -> [NSEntry] {
-        guard let from else { return entries }
-        let valued = entries.indices.compactMap { index in entries[index].bgValue.map { (index, $0) } }
-        let input = valued.map { index, value in
-            TrioSmoothing.Reading(date: entries[index].date / 1000, sgv: value,
-                                  isManual: entries[index].sgv == nil && entries[index].mbg != nil)
-        }
-        var result = entries
-        for ((index, _), (reading, value)) in zip(valued, zip(input, TrioSmoothing.smoothedWithArrows(input)))
-            where !reading.isManual && reading.date >= from
-        {
-            result[index].sgv = Double(value.sgv)
-            result[index].direction = value.direction ?? "NONE"
-        }
-        return result
-    }
-
-    private static func mergeResponse(data: Data, smoothingFrom: Double? = nil) -> FetchResult {
+    private static func mergeResponse(data: Data) -> FetchResult {
         let cache = WidgetData.load()
 
-        guard let decoded = try? JSONDecoder().decode([NSEntry].self, from: data) else {
-            return .failed(cache)
-        }
-        let entries = smoothed(decoded, from: smoothingFrom)
-        guard let latest = entries.first, let latestBG = latest.bgValue else {
+        guard let entries = try? JSONDecoder().decode([NSEntry].self, from: data),
+              let latest = entries.first,
+              let latestBG = latest.bgValue
+        else {
             return .failed(cache)
         }
 
