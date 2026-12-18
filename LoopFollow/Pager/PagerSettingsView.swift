@@ -595,10 +595,39 @@ final class PhonePager {
         try? await UNUserNotificationCenter.current()
             .add(UNNotificationRequest(identifier: "lfpage-reply-\(page.id)", content: content, trigger: nil))
     }
+
+    /// A page's alert was opened on the iPhone: its voice message plays, out loud, once, as on the
+    /// watch. LF Hub keeps a clip five minutes; when it can no longer play, an alert says so, so
+    /// opening it is never just silent.
+    func opened(_ page: PagePayload) async {
+        guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id) else { return }
+        PagerVoiceFiles.removeOld()
+        if PagerVoiceFiles.playable(page),
+           let file = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: Storage.shared.hubURL.value),
+           PhonePagerRecorder.shared.play(file)
+        {
+            PagerAppGroup.markPlayed(page.id)
+            PagerVoiceFiles.remove(pageID: page.id)
+            return
+        }
+        PagerVoiceFiles.remove(pageID: page.id)
+        let name = Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName
+        // Opened from a closed app, the screen may take a moment to be there to show the alert.
+        for _ in 0 ..< 10 {
+            if let screen = UIApplication.shared.topMost, screen.view.window != nil {
+                screen.presentSimpleAlert(title: "Can't Play \(name)'s Voice Message",
+                                          message: "A voice message plays within 5 minutes, with LF Hub reachable.")
+                return
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+    }
 }
 
 /// Fork: records the voice message while a Pager button on the iPhone is held: AAC, one channel,
-/// 16 kHz, as the watch records it, at most 30 seconds.
+/// 16 kHz, as the watch records it, at most 30 seconds; and plays the ones that come in. The audio
+/// session goes back as LoopFollow's alarm sounds give it back, so Silent Tune's loop keeps it and
+/// the app keeps running in the background.
 @MainActor
 final class PhonePagerRecorder {
     static let shared = PhonePagerRecorder()
@@ -609,6 +638,7 @@ final class PhonePagerRecorder {
 
     private var recorder: AVAudioRecorder?
     private var startedAt: Date?
+    private var player: AVAudioPlayer?
 
     private var file: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("pager-voice.m4a")
@@ -629,6 +659,7 @@ final class PhonePagerRecorder {
 
     /// Starts recording; false when the microphone cannot be used.
     func start() -> Bool {
+        stopPlaying()
         cancel()
         let session = AVAudioSession.sharedInstance()
         do {
@@ -679,8 +710,44 @@ final class PhonePagerRecorder {
         deactivate()
     }
 
+    /// Plays a voice message that came in, out loud even with the iPhone silenced, ducking other
+    /// audio; false when it cannot. Not while recording.
+    func play(_ url: URL) -> Bool {
+        guard recorder == nil, let clip = try? Data(contentsOf: url),
+              let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue)
+        else { return false }
+        stopPlaying()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: .duckOthers)
+            try session.setActive(true)
+        } catch {
+            deactivate()
+            return false
+        }
+        player.volume = 1
+        guard player.play() else {
+            deactivate()
+            return false
+        }
+        self.player = player
+        let length = player.duration + 0.5
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+            if self.player === player { self.stopPlaying() }
+        }
+        return true
+    }
+
+    func stopPlaying() {
+        guard let player else { return }
+        player.stop()
+        self.player = nil
+        deactivate()
+    }
+
     private func deactivate() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        AlarmSound.releaseAudioSession()
     }
 }
 
