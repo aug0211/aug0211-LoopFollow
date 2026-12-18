@@ -261,11 +261,12 @@ enum PagerSound {
 
 #if os(watchOS)
     /// More taps on the wrist: the watch's notification extension follows each page with a few
-    /// alerts, a couple of seconds apart, each with the beep and a tap, until the page is answered.
-    /// They go in Notification Center with the page.
+    /// alerts, 10 seconds apart, each with the beep and a tap, while the page goes unseen. Looking at
+    /// its alert (its long look), answering or opening it, or opening the app drops them, so an alert
+    /// already seen never seems to be another one.
     enum PagerFollowUps {
-        /// Seconds after the page, one alert each.
-        static let offsets: [TimeInterval] = [2, 4, 6]
+        /// Seconds after the page, one alert each: only once it has gone unseen for 10 seconds.
+        static let offsets: [TimeInterval] = [10, 20, 30]
 
         static func ids(for pageID: String) -> [String] {
             offsets.indices.map { "lfpage-\(pageID)-\($0 + 1)" }
@@ -284,11 +285,23 @@ enum PagerSound {
             }
         }
 
-        /// The page was answered, opened or dismissed: its alerts still to come are dropped, and those shown.
+        /// The page was seen, answered, opened or dismissed: its alerts still to come are dropped, and
+        /// the copies shown; the page's own alert stays.
         static func stop(pageID: String) {
             let center = UNUserNotificationCenter.current()
             center.removePendingNotificationRequests(withIdentifiers: ids(for: pageID))
             center.removeDeliveredNotifications(withIdentifiers: ids(for: pageID))
+        }
+
+        /// The app was opened, where its pages show: every page's alerts still to come are dropped.
+        static func stopAll() {
+            let center = UNUserNotificationCenter.current()
+            center.getPendingNotificationRequests { requests in
+                let ids = requests.map(\.identifier).filter {
+                    $0.hasPrefix("lfpage-") && !$0.hasPrefix("lfpage-reply-") && !$0.hasPrefix("lfpage-done-")
+                }
+                if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+            }
         }
     }
 #endif

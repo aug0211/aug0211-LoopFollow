@@ -2,6 +2,7 @@
 // PagerView.swift
 
 import SwiftUI
+import UserNotifications
 import WatchKit
 
 /// Fork: the Pager page, left of the main graph, laid out as Walkie-Talkie's. The buttons set on the
@@ -813,5 +814,46 @@ private struct PagerConversationSheet: View {
                 problem = why
             }
         }
+    }
+}
+
+/// Fork: a Pager alert in its long look, which watchOS shows once the wrist stays up on the alert.
+/// The person is looking at it, so the alerts that would follow it, to make sure it is seen, are
+/// dropped: another one coming in would seem a different alert. Who and what, as the alert says it;
+/// its actions, ✅ Done and the replies, follow under it as before.
+final class PagerNotificationController: WKUserNotificationHostingController<PagerNotificationView> {
+    private var title = ""
+    private var message = ""
+
+    override var body: PagerNotificationView {
+        PagerNotificationView(title: title, message: message)
+    }
+
+    override func didReceive(_ notification: UNNotification) {
+        let content = notification.request.content
+        title = content.title
+        message = content.body
+        // The follow-ups carry the page's own content, so they name the page too.
+        if let page = PagePayload(userInfo: content.userInfo) { PagerFollowUps.stop(pageID: page.id) }
+    }
+}
+
+struct PagerNotificationView: View {
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
