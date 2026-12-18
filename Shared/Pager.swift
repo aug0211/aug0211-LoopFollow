@@ -58,10 +58,26 @@ struct PagerSettings: Codable, Equatable {
 
     var hold: Int { min(max(holdSeconds, Self.holdRange.lowerBound), Self.holdRange.upperBound) }
 
-    /// The label this phone gives the person, for "Dad paged you"; nil without a button for them.
+    /// The label of the person's button, for "Dad paged you": their user's name on LF Hub, which the
+    /// button follows (`followNames`); nil without a button for them.
     func label(for personID: String) -> String? {
         let id = PagerID.normalized(personID)
         return buttons.first { $0.target == id }?.label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Each person's button takes their user's name, by hub id (`names`), so Pager shows the name LF
+    /// Hub gives them everywhere. Whether a name changed.
+    mutating func followNames(_ names: [String: String]) -> Bool {
+        let byID = Dictionary(names.map { (PagerID.normalized($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        var changed = false
+        for index in buttons.indices where !buttons[index].pagesEveryone {
+            guard let name = byID[buttons[index].target].map(PagerText.shortName), !name.isEmpty,
+                  name != buttons[index].label
+            else { continue }
+            buttons[index].label = name
+            changed = true
+        }
+        return changed
     }
 
     /// For the watch's settings, which travel as a property list.
