@@ -920,7 +920,7 @@ struct PhonePagerArea: View {
     /// The square's side as last laid out with no keyboard up.
     @State private var settledSide: CGFloat = 0
     /// A keyboard is up, as the conversation's message field brings one. A square too small would
-    /// take Pager away, closing the sheet Pager presents and starting Pager over. The Remote screen
+    /// take Pager away, closing the conversation Pager opens and starting Pager over. The Remote screen
     /// ignores the keyboard (TrioRemoteControlView), so it keeps its size; should anything else
     /// shrink it, the square keeps its size until the keyboard has gone. The keyboard's own
     /// notification can come after iOS has laid the screen out smaller, so this alone is not enough.
@@ -950,7 +950,7 @@ struct PhonePagerArea: View {
                 let shown = side >= 150
                 ZStack {
                     // Too small to show, the square stays in place, hidden: taking it away would
-                    // close the conversation sheet it presents, and the keyboard with it.
+                    // close the conversation it opens, and the keyboard with it.
                     PhonePagerView(settings: stored.value, side: max(side, 150))
                         .frame(width: max(side, 150), height: max(side, 150))
                         .opacity(shown ? 1 : 0)
@@ -1063,9 +1063,11 @@ private struct PhonePagerView: View {
                 endHold()
                 if phase != .sending { phase = .ready }
             }
-            .sheet(isPresented: $showMessages) {
+            // The conversation slides in from the side, as one does in Messages, and a swipe from the
+            // left edge takes it back. A message sent comes back here, where it shows going out.
+            .navigationDestination(isPresented: $showMessages) {
                 if let current {
-                    PhonePagerConversationSheet(button: current, name: name(current), settings: settings) { text in
+                    PhonePagerConversationView(button: current, name: name(current), settings: settings) { text in
                         showMessages = false
                         send(current, text: text)
                     }
@@ -1420,7 +1422,7 @@ private struct PhonePagerView: View {
 /// order, and a field to say (with the keyboard's microphone) or type one, any of which pages at
 /// once; and the last day's pages and replies, each page with whether it is done, and by whom, or
 /// canceled. This person's own pages still open come before the Quick Messages, each with Cancel Page.
-private struct PhonePagerConversationSheet: View {
+private struct PhonePagerConversationView: View {
     let button: PagerButton
     /// The button's name.
     let name: String
@@ -1428,7 +1430,6 @@ private struct PhonePagerConversationSheet: View {
     let send: (String) -> Void
 
     @ObservedObject private var inbox = PhonePagerInbox.shared
-    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
@@ -1444,83 +1445,86 @@ private struct PhonePagerConversationSheet: View {
         let waiting = inbox.conversation?.waiting(for: button) ?? []
         let shown = Set((open + waiting).map(\.id))
         let earlier = (inbox.conversation?.thread(for: button) ?? []).filter { !shown.contains($0.id) }
-        NavigationStack {
-            List {
-                if !open.isEmpty {
-                    Section {
-                        ForEach(open) { message in
-                            openRow(message)
-                        }
-                    } header: {
-                        Text("To Do")
-                    } footer: {
-                        if let problem {
-                            Text(problem).foregroundStyle(.red)
-                        }
+        List {
+            if !open.isEmpty {
+                Section {
+                    ForEach(open) { message in
+                        openRow(message)
                     }
-                }
-                if !waiting.isEmpty {
-                    Section {
-                        ForEach(waiting) { message in
-                            waitingRow(message)
-                        }
-                    } header: {
-                        Text("Waiting")
-                    } footer: {
-                        if let cancelProblem {
-                            Text(cancelProblem).foregroundStyle(.red)
-                        }
-                    }
-                }
-                if !settings.messages.isEmpty {
-                    Section {
-                        ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
-                            Button {
-                                send(message)
-                            } label: {
-                                Text(message).foregroundStyle(.primary)
-                            }
-                        }
-                    } header: {
-                        Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
-                    }
-                }
-                if !earlier.isEmpty {
-                    Section {
-                        ForEach(earlier) { message in
-                            earlierRow(message)
-                        }
-                    } header: {
-                        Text("Last 24 Hours")
+                } header: {
+                    Text("To Do")
+                } footer: {
+                    if let problem {
+                        Text(problem).foregroundStyle(.red)
                     }
                 }
             }
-            // The message field sits below the list, as in Messages: in a row, the list's updates as
-            // pages load could rebuild it and take the keyboard away.
-            .safeAreaInset(edge: .bottom) { composer }
-            .navigationTitle(name.isEmpty ? "Messages" : name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+            if !waiting.isEmpty {
+                Section {
+                    ForEach(waiting) { message in
+                        waitingRow(message)
+                    }
+                } header: {
+                    Text("Waiting")
+                } footer: {
+                    if let cancelProblem {
+                        Text(cancelProblem).foregroundStyle(.red)
+                    }
                 }
             }
-            .onChange(of: draft) { _, new in
-                if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
+            if !settings.messages.isEmpty {
+                Section {
+                    ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
+                        Button {
+                            send(message)
+                        } label: {
+                            Text(message).foregroundStyle(.primary)
+                        }
+                    }
+                } header: {
+                    Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
+                }
             }
-            .refreshable { inbox.load() }
-            .confirmationDialog("Cancel this page?", isPresented: Binding(
-                get: { confirming != nil },
-                set: { if !$0 { confirming = nil } }
-            ), titleVisibility: .visible, presenting: confirming) { message in
-                Button("Cancel Page", role: .destructive) { cancel(message) }
-                Button("Keep", role: .cancel) {}
-            } message: { _ in
-                Text("Their alert changes to Canceled, quietly.")
+            if !earlier.isEmpty {
+                Section {
+                    ForEach(earlier) { message in
+                        earlierRow(message)
+                    }
+                } header: {
+                    Text("Last 24 Hours")
+                }
             }
         }
-        .presentationDetents([.large]) // Opens as it looks with the keyboard up: no jump from half-height glass.
-        .onAppear { inbox.load() }
+        // Pulled past its top or bottom, the list bounces back, as in Messages.
+        .scrollBounceBehavior(.always)
+        // The message field sits below the list, as in Messages: in a row, the list's updates as
+        // pages load could rebuild it and take the keyboard away.
+        .safeAreaInset(edge: .bottom) { composer }
+        .navigationTitle(name.isEmpty ? "Messages" : name)
+        .navigationBarTitleDisplayMode(.inline)
+        // The back button is "<" alone, as in Messages.
+        .toolbarRole(.editor)
+        // The whole screen is the conversation, as in Messages.
+        .toolbar(.hidden, for: .tabBar)
+        .onChange(of: draft) { _, new in
+            if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
+        }
+        .confirmationDialog("Cancel this page?", isPresented: Binding(
+            get: { confirming != nil },
+            set: { if !$0 { confirming = nil } }
+        ), titleVisibility: .visible, presenting: confirming) { message in
+            Button("Cancel Page", role: .destructive) { cancel(message) }
+            Button("Keep", role: .cancel) {}
+        } message: { _ in
+            Text("Their alert changes to Canceled, quietly.")
+        }
+        // Pages done or canceled elsewhere show while the conversation is open.
+        .task {
+            while !Task.isCancelled {
+                inbox.load()
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
     }
 
     /// A message to say, with the keyboard's microphone, or type; it pages at once. A capsule with
