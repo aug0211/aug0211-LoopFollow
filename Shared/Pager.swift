@@ -614,6 +614,15 @@ enum PagerText {
         return String(words.joined(separator: " ").prefix(maxLength))
     }
 
+    /// Fork: a nudge on one of your own messages that has no answer yet, to get it seen: one of these,
+    /// sent as a reply to it, to whom it went.
+    static let nudges = ["❗️", "❓", "👀"]
+
+    /// A nudge's message: the emoji, then what the nudged message said, so its alert says what it is about.
+    static func nudge(_ emoji: String, on message: PagerMessage) -> String {
+        clean("\(emoji) \(message.summary)")
+    }
+
     /// The alert of a page: "Dad paged you" alone; "Dad: take 1 tab" with a message that fits the
     /// title, and otherwise the title cut after the last whole word that fits, with "…", and the
     /// whole message as the body's first line. The body ends with "Paged everyone" or the voice

@@ -1626,10 +1626,11 @@ private struct PhonePagerConversationView: View {
         }
         // LF Hub tells the open app at once when a page comes, is read, done or canceled (the
         // bundle's pager part), and a page's push reloads it too; this only covers a missed one.
+        // Without it, as on a Mac out of Hub mode, every few seconds while the chat is open.
         .task {
             while !Task.isCancelled {
                 inbox.load()
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                try? await Task.sleep(nanoseconds: HubBundle.shared.isActive ? 60_000_000_000 : 5_000_000_000)
             }
         }
         // What shows here, sent to this person, they have now read.
@@ -1670,7 +1671,8 @@ private struct PhonePagerConversationView: View {
                     .foregroundStyle(.secondary)
                     .padding(.leading, 50)
             }
-            if message.reply, let quoted = answered(message) {
+            // What a reply answers, but for a nudge, which says it itself.
+            if message.reply, let quoted = answered(message), !(message.text ?? "").contains(quoted.summary) {
                 Label(quoted.summary, systemImage: "arrowshape.turn.up.left.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1795,6 +1797,15 @@ private struct PhonePagerConversationView: View {
                 markDone(message)
             } label: {
                 Label("Mark Done", systemImage: "checkmark.circle")
+            }
+        }
+        if message.from == me, !message.isCanceled {
+            Menu {
+                ForEach(PagerText.nudges, id: \.self) { emoji in
+                    Button(emoji) { nudge(message, with: emoji) }
+                }
+            } label: {
+                Label("Nudge", systemImage: "hand.wave")
             }
         }
         if message.isOpen, message.from == me {
@@ -1951,11 +1962,21 @@ private struct PhonePagerConversationView: View {
     /// Pages with `text` and stays here; the message shows going out, then with how it went once LF
     /// Hub's list has it, or why it did not go.
     private func sendText(_ text: String, replyingTo answered: PagerMessage? = nil) {
+        // A reply goes to the one who sent the message; in Everyone it stays in Everyone, beside the page.
+        send(text, to: answered?.from ?? button.target, about: answered?.id)
+    }
+
+    /// A nudge on one of this person's messages: a reply to it, to whom it went, everyone for a page to
+    /// everyone, which says what it is about.
+    private func nudge(_ message: PagerMessage, with emoji: String) {
+        send(PagerText.nudge(emoji, on: message), to: message.to ?? PagerButton.everyone, about: message.id)
+    }
+
+    private func send(_ text: String, to target: String, about: String?) {
         let message = PagerText.clean(text)
         guard !message.isEmpty else { return }
         problem = nil
-        // A reply goes to the one who sent the message; in Everyone it stays in Everyone, beside the page.
-        let item = Outgoing(text: message, target: answered?.from ?? button.target, about: answered?.id, at: Date())
+        let item = Outgoing(text: message, target: target, about: about, at: Date())
         outgoing.append(item)
         go(item)
     }
