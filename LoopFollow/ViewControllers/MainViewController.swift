@@ -475,7 +475,13 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         if isDataSourceConfigured() {
             // Data source configured - show loading overlay
             setupLoadingState()
-            showLoadingOverlay()
+            // Fork: a reading this device already holds shows at once, with its age, and the rest
+            // fills in as it loads; the spinner only when there is none (LiveActivityOpenReading).
+            if showHeldReadingOnLaunch() {
+                isInitialLoad = false
+            } else {
+                showLoadingOverlay()
+            }
         } else {
             // No data source - hide all data UI and show setup buttons
             hideAllDataUI()

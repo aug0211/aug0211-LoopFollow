@@ -177,6 +177,42 @@ class BGFetcher: ObservableObject {
         return min(max(rawDelay, lateReadingPollFloor), readingGapCeiling)
     }
 
+    // MARK: - Fork: the saved reading at launch
+
+    /// A saved reading this old is not shown at launch; the app loads as before.
+    private static let savedReadingMaxAge: TimeInterval = 60 * 60
+
+    init() {
+        showSavedReading()
+    }
+
+    /// Fork: until the first fetch lands, the app shows what the complication shows: the last
+    /// reading and the history saved in the App Group, with their age, so a cold launch opens on
+    /// a reading rather than a spinner. The first fetch replaces them. A dose is never calculated
+    /// from them alone: the calculator still needs a fresh loop status (staleInputReason).
+    private func showSavedReading() {
+        guard let saved = WidgetData.load() else { return }
+        let age = Date().timeIntervalSince(saved.bgTimestamp)
+        guard age < Self.savedReadingMaxAge, age > -5 * 60 else { return }
+        let current = BGReading(bgValue: saved.bgValue, direction: saved.direction,
+                                timestamp: saved.bgTimestamp, delta: saved.delta)
+        // As a fetch leaves them: the readings newest first as they came (raw while Trio smooths),
+        // and the current reading, which is Trio's smoothed value while it smooths. The saved
+        // history keeps no arrows; the newest reading takes the current one's.
+        let points = saved.history.sorted { $0.timestamp > $1.timestamp }
+        var history: [BGReading] = []
+        for (index, point) in points.enumerated() {
+            let delta: Int? = index + 1 < points.count ? point.value - points[index + 1].value : nil
+            let isCurrent = point.timestamp == saved.bgTimestamp
+            history.append(BGReading(bgValue: point.value,
+                                     direction: isCurrent ? saved.direction : BGReading.directionArrow(""),
+                                     timestamp: point.timestamp, delta: delta ?? (isCurrent ? saved.delta : nil)))
+        }
+        if history.first?.timestamp != saved.bgTimestamp { history.insert(current, at: 0) }
+        currentBG = current
+        bgHistory = history
+    }
+
     func start(config: WatchConfig) {
         stop()
         profileLoaded = false
