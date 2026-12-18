@@ -410,7 +410,7 @@ struct HubSettingsView: View {
                 if let alarm = status.device.activeAlarm {
                     row("Sounding alarm", "\(alarm.title) · \(relative(alarm.firedAt))")
                 }
-                if hubMode {
+                if hubMode, !HubClient.isMac { // Fork: a Mac has no Live Activity.
                     let la = status.device.liveActivity
                     row("Live Activity", la.registered ? "Registered" : "No activity")
                     row("Push-to-start", la.pushToStartRegistered ? "Registered" : "Missing")
@@ -424,20 +424,18 @@ struct HubSettingsView: View {
             }
         }
 
-        if !HubClient.isMac { // Fork: a Mac is on the hub for Pager alone.
-            Section {
-                let items = checklist
-                if items.isEmpty {
-                    ProgressView()
-                } else {
-                    HubChecklistRows(items: items) { fix in Task { await apply(fix) } }
-                }
-            } header: {
-                Text("Ready")
-            } footer: {
-                if hubMode {
-                    Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked.")
-                }
+        Section {
+            let items = checklist
+            if items.isEmpty {
+                ProgressView()
+            } else {
+                HubChecklistRows(items: items) { fix in Task { await apply(fix) } }
+            }
+        } header: {
+            Text("Ready")
+        } footer: {
+            if hubMode {
+                Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked.")
             }
         }
 
@@ -498,14 +496,12 @@ struct HubSettingsView: View {
             }
         }
 
-        if !HubClient.isMac { // Fork: a Mac is on the hub for Pager alone.
-            Section(header: Text("Hub Mode")) {
-                row("Background Refresh", backgroundRefreshType.value.rawValue)
-                Button("Send Test Alarm") { Task { await testAlarm() } }
-                Button("Send Test Alarm in 30 s") { Task { await testAlarm(delaySeconds: 30) } }
-                if let testAlarmInfo {
-                    Text(testAlarmInfo).font(.footnote).foregroundColor(.secondary)
-                }
+        Section(header: Text("Hub Mode")) {
+            row("Background Refresh", backgroundRefreshType.value.rawValue)
+            Button("Send Test Alarm") { Task { await testAlarm() } }
+            Button("Send Test Alarm in 30 s") { Task { await testAlarm(delaySeconds: 30) } }
+            if let testAlarmInfo {
+                Text(testAlarmInfo).font(.footnote).foregroundColor(.secondary)
             }
         }
 
@@ -617,7 +613,7 @@ struct HubSettingsView: View {
     private var macSection: some View {
         Section(
             header: Text("This Mac"),
-            footer: Text("LoopFollow on a Mac uses LF Hub for Pager. Alarms on this Mac come from LoopFollow itself, while it runs.")
+            footer: Text("In Hub mode, LF Hub sends this Mac's alarms as notifications, even with LoopFollow closed, while the Mac is awake. A Mac has no critical alerts, so Do Not Disturb or a Focus can quiet them.")
         ) {
             if let id = myDeviceID, let claim = macs[id] {
                 if let name = claim.claimedByName {
@@ -820,7 +816,7 @@ struct HubSettingsView: View {
             }
         }
         await reload()
-        if connected, backgroundRefreshType.value != .hub, !HubClient.isMac { offeringHubMode = true } // Fork: a Mac joins for Pager alone
+        if connected, backgroundRefreshType.value != .hub { offeringHubMode = true }
     }
 
     private func sendSources() async {

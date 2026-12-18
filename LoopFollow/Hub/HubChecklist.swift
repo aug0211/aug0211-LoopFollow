@@ -149,9 +149,9 @@ enum HubChecklist {
             alarmKit.problem = "LF Hub sends this phone's alarms only when they may ring through silent mode. Until then, LoopFollow checks the alarms itself."
             alarmKit.fix = facts.alarmKit == .notAsked ? .askAlarmKit : .openSettings
         }
-        items.append(alarmKit)
+        if !HubClient.isMac { items.append(alarmKit) } // Fork: a Mac's alarms come as notifications.
 
-        if liveActivity {
+        if liveActivity, !HubClient.isMac { // Fork: a Mac has no Live Activity.
             items.append(Item(id: .liveActivity, title: "Live Activity on",
                               problem: facts.liveActivityOn ? nil : "Live Activity is off.",
                               fix: facts.liveActivityOn ? nil : .turnOnLiveActivity))
