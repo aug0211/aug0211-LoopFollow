@@ -1920,4 +1920,9 @@ extension HubClient {
     func renameUser(_ id: UUID, to name: String) async throws {
         _ = try await send("PUT", "/v1/users/\(id.uuidString.lowercased())/name", body: ["name": name])
     }
+
+    /// Fork: an admin renames one of the patient's devices; every open app follows.
+    func renameDevice(_ id: UUID, to name: String) async throws {
+        _ = try await send("PUT", "/v1/devices/\(id.uuidString.lowercased())/name", body: ["name": name])
+    }
 }
