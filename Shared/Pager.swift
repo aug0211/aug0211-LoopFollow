@@ -273,7 +273,7 @@ struct PagePayload: Codable, Equatable {
         else { return nil }
         self.id = id
         self.from = PagerID.normalized(from)
-        fromName = page["fromName"] as? String ?? "Someone"
+        fromName = (page["fromName"] as? String).map(PagerText.shortName) ?? "Someone"
         all = page["all"] as? Bool ?? false
         at = (page["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
         voice = PageVoice(page["voice"])
@@ -281,7 +281,7 @@ struct PagePayload: Codable, Equatable {
         kind = (page["kind"] as? String).flatMap(Kind.init(rawValue:))
         about = (page["about"] as? String).map(PagerID.normalized)
         doneBy = (page["doneBy"] as? String).map(PagerID.normalized)
-        doneByName = page["doneByName"] as? String
+        doneByName = (page["doneByName"] as? String).map(PagerText.shortName)
     }
 
     /// The page this is about: itself, or the page a reply answers or that was marked done.
@@ -518,6 +518,22 @@ enum PagerText {
     /// None: the Quick Replies are the ones set under Settings → Pager.
     static let defaultReplies: [String] = []
 
+    /// A person's name on Pager: the part of their phone's name before a possessive, "Dad" from
+    /// "Dad’s iPhone 17 Pro", so the alert's title has room for the message; the whole name without
+    /// one. LF Hub shortens names the same way (PageAlertText.ShortName).
+    static func shortName(_ name: String) -> String {
+        let characters = Array(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        for index in characters.indices where index > 0 && index + 1 < characters.count {
+            guard characters[index] == "'" || characters[index] == "’",
+                  characters[index + 1] == "s" || characters[index + 1] == "S",
+                  index + 2 == characters.count || characters[index + 2].isWhitespace
+            else { continue }
+            let prefix = String(characters[..<index]).trimmingCharacters(in: .whitespaces)
+            if !prefix.isEmpty { return prefix }
+        }
+        return String(characters)
+    }
+
     /// The message's words with single spaces, line breaks included, at most `maxLength` characters.
     static func clean(_ raw: String) -> String {
         let words = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
@@ -705,7 +721,7 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try PagerID.normalized(c.decode(String.self, forKey: .id))
         from = try PagerID.normalized(c.decode(String.self, forKey: .from))
-        fromName = try c.decodeIfPresent(String.self, forKey: .fromName) ?? "Someone"
+        fromName = try c.decodeIfPresent(String.self, forKey: .fromName).map(PagerText.shortName) ?? "Someone"
         to = try c.decodeIfPresent(String.self, forKey: .to).map(PagerID.normalized)
         about = try c.decodeIfPresent(String.self, forKey: .about).map(PagerID.normalized)
         reply = try c.decodeIfPresent(Bool.self, forKey: .reply) ?? false
@@ -713,7 +729,7 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         voiceSeconds = try c.decodeIfPresent(Int.self, forKey: .voiceSeconds)
         at = try Date(timeIntervalSince1970: c.decode(Double.self, forKey: .at))
         doneBy = try c.decodeIfPresent(String.self, forKey: .doneBy).map(PagerID.normalized)
-        doneByName = try c.decodeIfPresent(String.self, forKey: .doneByName)
+        doneByName = try c.decodeIfPresent(String.self, forKey: .doneByName).map(PagerText.shortName)
         doneAt = try c.decodeIfPresent(Double.self, forKey: .doneAt).map { Date(timeIntervalSince1970: $0) }
         canceledAt = try c.decodeIfPresent(Double.self, forKey: .canceledAt).map { Date(timeIntervalSince1970: $0) }
     }
