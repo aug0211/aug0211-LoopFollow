@@ -304,6 +304,15 @@ final class WatchPager: ObservableObject {
         return result
     }
 
+    /// A nudge on one of this person's messages, from a long press on it: a reply to it, to whom it went,
+    /// everyone for a page to everyone.
+    func nudge(_ message: PagerMessage, with emoji: String) async -> WatchHub.PageResult {
+        let result = await WatchHub.shared.page(to: message.to ?? PagerButton.everyone,
+                                                text: PagerText.nudge(emoji, on: message), about: message.id)
+        if case .sent = result { loadConversation() }
+        return result
+    }
+
     /// A page went to `target`: it is noted, and the page waiting from someone it reached is answered.
     private func paged(_ target: String, reaches: (String) -> Bool) {
         lastPages[target] = Date()

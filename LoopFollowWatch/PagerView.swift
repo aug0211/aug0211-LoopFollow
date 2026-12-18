@@ -605,6 +605,8 @@ private struct PagerConversationSheet: View {
     @State private var confirming: PagerMessage?
     /// The message a long press is replying to.
     @State private var replyingTo: PagerMessage?
+    /// One of this person's messages a long press is nudging, or canceling.
+    @State private var nudging: PagerMessage?
     /// Messages sent from here until LF Hub's list has them: going, or why they did not go.
     @State private var outgoing: [Outgoing] = []
 
@@ -688,6 +690,30 @@ private struct PagerConversationSheet: View {
                 }
             }
         }
+        // A long press on one of this person's own: nudge it with ❗️, ❓ or 👀, or cancel it while open.
+        .sheet(item: $nudging) { message in
+            List {
+                Section {
+                    ForEach(PagerText.nudges, id: \.self) { emoji in
+                        Button {
+                            sendNudge(emoji, on: message)
+                        } label: {
+                            Text(emoji).font(.title2).frame(maxWidth: .infinity)
+                        }
+                    }
+                } header: {
+                    Text("Nudge")
+                } footer: {
+                    Text(message.summary).lineLimit(2)
+                }
+                if message.isOpen {
+                    Button("Cancel Page", role: .destructive) {
+                        nudging = nil
+                        confirming = message
+                    }
+                }
+            }
+        }
         .confirmationDialog("Cancel this page?", isPresented: Binding(
             get: { confirming != nil },
             set: { if !$0 { confirming = nil } }
@@ -698,6 +724,14 @@ private struct PagerConversationSheet: View {
             Text("Their alert changes to Canceled, quietly.")
         }
         .onAppear { pager.loadConversation() }
+        // How each message went, Delivered and Read, while the chat is open: the watch has no live
+        // connection to LF Hub, so it asks every few seconds.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                pager.loadConversation()
+            }
+        }
         // What shows here, sent to this person, they have now read.
         .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
     }
@@ -726,7 +760,8 @@ private struct PagerConversationSheet: View {
                     .foregroundStyle(.secondary)
                     .padding(.leading, 8)
             }
-            if message.reply, let quoted = answered(message) {
+            // What a reply answers, but for a nudge, which says it itself.
+            if message.reply, let quoted = answered(message), !(message.text ?? "").contains(quoted.summary) {
                 Label(quoted.summary, systemImage: "arrowshape.turn.up.left.fill")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -739,8 +774,8 @@ private struct PagerConversationSheet: View {
                     .onLongPressGesture {
                         if !mine {
                             replyingTo = message
-                        } else if message.isOpen {
-                            confirming = message
+                        } else if !message.isCanceled {
+                            nudging = message
                         }
                     }
                 if !mine { Spacer(minLength: 20) }
@@ -938,6 +973,19 @@ private struct PagerConversationSheet: View {
         }
     }
 
+    private func sendNudge(_ emoji: String, on message: PagerMessage) {
+        nudging = nil
+        Task { @MainActor in
+            switch await pager.nudge(message, with: emoji) {
+            case .sent:
+                WKInterfaceDevice.current().play(.success)
+            case let .failed(why):
+                WKInterfaceDevice.current().play(.failure)
+                problem = "Nudge not sent: \(why)"
+            }
+        }
+    }
+
     private func sendReply(_ text: String, to message: PagerMessage) {
         replyingTo = nil
         Task { @MainActor in
@@ -1012,7 +1060,13 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
         title = content.title
         message = content.body
         // The follow-ups carry the page's own content, so they name the page too.
-        if let page = PagePayload(userInfo: content.userInfo) { PagerFollowUps.stop(pageID: page.id) }
+        if let page = PagePayload(userInfo: content.userInfo) {
+            PagerFollowUps.stop(pageID: page.id)
+            // Seen: its sender sees it read.
+            if page.kind == nil || page.kind == .reply {
+                Task { @MainActor in WatchPager.shared.markRead([page.id]) }
+            }
+        }
     }
 }
 
