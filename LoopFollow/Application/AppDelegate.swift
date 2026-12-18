@@ -320,11 +320,11 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             message: "Will present notification: keys=\(userInfoKeys), interruption=\(content.interruptionLevel.rawValue), title=\(content.title.isEmpty ? "empty" : "set"), body=\(content.body.isEmpty ? "empty" : "set")"
         )
 
-        // Fork: Pager's conversation is read again; a page's update, once it is done, goes quietly
-        // into Notification Center in place of the page.
+        // Fork: Pager's conversation is read again; a page's update, once it is done or canceled,
+        // goes quietly into Notification Center in place of the page.
         if let page = PagePayload(userInfo: content.userInfo) {
             Task { @MainActor in PhonePagerInbox.shared.load() }
-            if page.kind == .update {
+            if page.kind == .update || page.kind == .cancel {
                 completionHandler([.list])
                 return
             }

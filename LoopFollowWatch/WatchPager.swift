@@ -77,11 +77,12 @@ final class WatchPager: ObservableObject {
     }
 
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
-    /// rhythm; an update, once a page is done, only changes the conversation, which is read again.
+    /// rhythm; an update, once a page is done or canceled, only changes the conversation, which is
+    /// read again.
     func arrived(_ page: PagePayload) {
         // A canceled page's voice message, not played yet, never plays.
         if page.kind == .cancel, let voice = lastVoice, voice.id == page.id { expireVoice(voice) }
-        if page.kind != .update {
+        if page.kind != .update, page.kind != .cancel {
             received(page)
             Self.playPageHaptic()
         }
