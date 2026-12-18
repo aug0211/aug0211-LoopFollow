@@ -154,3 +154,31 @@ struct PagerCurvedLabel: View {
         return (middles, width)
     }
 }
+
+/// Fork: a chat bubble, as in Messages, on the iPhone, the Mac and the watch: rounded, with a tail at the bottom on the sender's side on
+/// the last of a run of their messages.
+struct PagerBubbleShape: Shape {
+    let mine: Bool
+    let tail: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let path = Path(roundedRect: rect, cornerRadius: 18, style: .continuous)
+        guard tail else { return path }
+        // The tail on the right; mirrored for the left.
+        var curl = Path()
+        curl.move(to: CGPoint(x: rect.maxX - 12, y: rect.maxY - 18))
+        curl.addCurve(to: CGPoint(x: rect.maxX + 6, y: rect.maxY),
+                      control1: CGPoint(x: rect.maxX - 10, y: rect.maxY - 7),
+                      control2: CGPoint(x: rect.maxX - 2, y: rect.maxY - 1))
+        curl.addCurve(to: CGPoint(x: rect.maxX - 22, y: rect.maxY - 3),
+                      control1: CGPoint(x: rect.maxX - 6, y: rect.maxY + 1),
+                      control2: CGPoint(x: rect.maxX - 14, y: rect.maxY))
+        curl.closeSubpath()
+        if !mine {
+            curl = curl.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.minX + rect.maxX, ty: 0))
+        }
+        // One outline: mirrored, the tail runs the other way round, and added as a second path its
+        // overlap with the bubble would cancel out and show the background, a dark spike.
+        return Path(path.cgPath.union(curl.cgPath))
+    }
+}

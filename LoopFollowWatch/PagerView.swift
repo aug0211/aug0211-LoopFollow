@@ -110,10 +110,7 @@ struct PagerView: View {
         }
         .sheet(isPresented: $showMessages) {
             if let current {
-                PagerConversationSheet(button: current, name: name(current)) { text in
-                    showMessages = false
-                    send(current, text: text)
-                }
+                PagerConversationSheet(button: current, name: name(current))
             }
         }
         .onAppear {
@@ -552,106 +549,82 @@ private struct PressReporting: ButtonStyle {
     }
 }
 
-/// Fork: the message button's conversation with a button's person, or with everyone: their pages
-/// still open, each with ✅ Done; this person's own still open, each with Cancel Page; the Quick
-/// Messages, in the order set on the iPhone, then Say or Type…, for the watch's dictation, Scribble
-/// or keyboard, any of which pages at once; and the last day's pages and replies, each page with
-/// whether it is done, and by whom, or canceled.
+/// Fork: the message button's chat with a button's person, or Everyone, the family's group chat, as
+/// in Messages on the watch: oldest at the top, newest at the bottom, where it opens; this person's
+/// messages on the right in blue, the others' on the left in the color of their Pager button, under
+/// their name. A page to this person still open has ✅ Done under it; their newest message says Sent,
+/// Delivered or Read, and a page marked done says by whom. A long press on someone's message replies
+/// to it; on one of this person's still open, cancels it. Below the chat, Say or Type… and the Quick
+/// Messages, any of which pages at once; the chat stays, with how it went.
 private struct PagerConversationSheet: View {
     @ObservedObject private var pager = WatchPager.shared
     let button: PagerButton
     /// The button's name.
     let name: String
-    let send: (String) -> Void
 
     /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
-    /// Why a page could not be marked done.
+    /// Why a page could not be marked done or canceled, or a reply not sent.
     @State private var problem: String?
-    /// Why a page could not be canceled.
-    @State private var cancelProblem: String?
     /// The page Cancel Page asks about.
     @State private var confirming: PagerMessage?
     /// The message a long press is replying to.
     @State private var replyingTo: PagerMessage?
+    /// Messages sent from here until LF Hub's list has them: going, or why they did not go.
+    @State private var outgoing: [Outgoing] = []
+
+    private static let newest = "newest"
 
     var body: some View {
-        let open = pager.open(for: button)
-        let waiting = pager.conversation?.waiting(for: button) ?? []
-        let shown = Set((open + waiting).map(\.id))
-        let earlier = (pager.conversation?.thread(for: button) ?? []).filter { !shown.contains($0.id) }
+        let me = pager.conversation?.me
+        let chat = pager.conversation?.chat(for: button) ?? []
+        let going = outgoing.filter { !arrived($0) }
+        let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         NavigationStack {
-            List {
-                if !open.isEmpty {
-                    Section {
-                        ForEach(open) { message in
-                            openRow(message)
-                                .onLongPressGesture { replyingTo = message }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 3) {
+                        if chat.isEmpty, going.isEmpty {
+                            Text(button.pagesEveryone
+                                ? "Pages and messages to everyone show here, for a day."
+                                : "Pages and messages between you and \(name) show here, for a day.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.vertical, 12)
                         }
-                    } header: {
-                        Text("To Do")
-                    } footer: {
+                        ForEach(Array(chat.enumerated()), id: \.element.id) { index, message in
+                            let previous = index > 0 ? chat[index - 1] : nil
+                            let next = index + 1 < chat.count ? chat[index + 1] : nil
+                            if Self.startsTime(message, after: previous) {
+                                Text(PagerTime.short(message.at))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, 8)
+                            }
+                            messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine)
+                        }
+                        ForEach(going) { item in
+                            outgoingRow(item)
+                        }
                         if let problem {
-                            Text(problem).foregroundStyle(.red)
+                            Text(problem)
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
                         }
+                        Color.clear.frame(height: 1).id(Self.newest)
+                        compose
                     }
+                    .padding(.horizontal, 2)
                 }
-                if !waiting.isEmpty {
-                    Section {
-                        ForEach(waiting) { message in
-                            waitingRow(message)
-                        }
-                    } header: {
-                        Text("Waiting")
-                    } footer: {
-                        if let cancelProblem {
-                            Text(cancelProblem).foregroundStyle(.red)
-                        }
-                    }
-                }
-                Section {
-                    ForEach(Array(pager.settings.messages.enumerated()), id: \.offset) { _, message in
-                        Button {
-                            send(message)
-                        } label: {
-                            Text(message)
-                                .font(.body.weight(.medium))
-                                .lineLimit(3)
-                        }
-                    }
-                    TextFieldLink(prompt: Text("Message")) {
-                        Label("Say or Type…", systemImage: "mic.fill")
-                            .foregroundStyle(.secondary)
-                    } onSubmit: { typed in
-                        let text = PagerText.clean(typed)
-                        if !text.isEmpty { send(text) }
-                    }
-                } header: {
-                    if !open.isEmpty || !waiting.isEmpty { Text("Send") }
-                }
-                if !earlier.isEmpty {
-                    Section {
-                        ForEach(earlier) { message in
-                            earlierRow(message)
-                                .onLongPressGesture {
-                                    if message.from != pager.conversation?.me { replyingTo = message }
-                                }
-                        }
-                    } header: {
-                        Text("Last 24 Hours")
-                    }
+                .onAppear { proxy.scrollTo(Self.newest, anchor: .bottom) }
+                .onChange(of: chat.count + going.count) { _, _ in
+                    withAnimation { proxy.scrollTo(Self.newest, anchor: .bottom) }
                 }
             }
             .navigationTitle(name.isEmpty ? "Messages" : name)
-        }
-        .confirmationDialog("Cancel this page?", isPresented: Binding(
-            get: { confirming != nil },
-            set: { if !$0 { confirming = nil } }
-        ), presenting: confirming) { message in
-            Button("Cancel Page", role: .destructive) { cancel(message) }
-            Button("Keep", role: .cancel) {}
-        } message: { _ in
-            Text("Their alert changes to Canceled, quietly.")
         }
         // A long press on someone's message: reply with a Quick Reply, or say or type one.
         .sheet(item: $replyingTo) { message in
@@ -674,39 +647,260 @@ private struct PagerConversationSheet: View {
                         if !text.isEmpty { sendReply(text, to: message) }
                     }
                 } header: {
-                    Text("Reply to \(pager.settings.label(for: message.from) ?? message.fromName)")
+                    Text("Reply to \(senderName(message))")
                 } footer: {
                     Text(message.summary).lineLimit(2)
                 }
             }
+        }
+        .confirmationDialog("Cancel this page?", isPresented: Binding(
+            get: { confirming != nil },
+            set: { if !$0 { confirming = nil } }
+        ), presenting: confirming) { message in
+            Button("Cancel Page", role: .destructive) { cancel(message) }
+            Button("Keep", role: .cancel) {}
+        } message: { _ in
+            Text("Their alert changes to Canceled, quietly.")
         }
         .onAppear { pager.loadConversation() }
         // What shows here, sent to this person, they have now read.
         .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
     }
 
-    /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.
-    private func waitingRow(_ message: PagerMessage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            caption(message)
-            Text(message.summary)
-                .font(.body.weight(.semibold))
-                .lineLimit(5)
-            Text("Not done yet")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Button(role: .destructive) {
-                confirming = message
-            } label: {
-                Label(marking.contains(message.id) ? "Canceling…" : "Cancel Page", systemImage: "xmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+    // MARK: Messages
+
+    /// A time over the chat: before the first message, and after a gap.
+    private static func startsTime(_ message: PagerMessage, after previous: PagerMessage?) -> Bool {
+        guard let previous else { return true }
+        return message.at.timeIntervalSince(previous.at) > 15 * 60
+    }
+
+    /// One message: on the right in blue for this person's, else on the left in the sender's color
+    /// under their name; under it, ✅ Done for a page to do, and how it went.
+    @ViewBuilder
+    private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
+                            newest: Bool) -> some View
+    {
+        let mine = message.from == me
+        let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
+        let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
+        VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+            if !mine, startsRun {
+                Text(senderName(message))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 8)
             }
-            .buttonStyle(.bordered)
-            .tint(.red)
-            .disabled(marking.contains(message.id))
+            if message.reply, let quoted = answered(message) {
+                Label(quoted.summary, systemImage: "arrowshape.turn.up.left.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(mine ? .trailing : .leading, 8)
+            }
+            HStack(spacing: 0) {
+                if mine { Spacer(minLength: 20) }
+                bubble(message, mine: mine, tail: endsRun)
+                    .onLongPressGesture {
+                        if !mine {
+                            replyingTo = message
+                        } else if message.isOpen {
+                            confirming = message
+                        }
+                    }
+                if !mine { Spacer(minLength: 20) }
+            }
+            under(message, mine: mine, me: me, newest: newest)
+                .padding(mine ? .trailing : .leading, 8)
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(.top, startsRun ? 6 : 0)
+    }
+
+    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool) -> some View {
+        // Theirs in the color of their Pager button; gray for someone without one.
+        let hex = mine ? nil : senderColor(message)
+        let fill = mine ? Color.blue : hex.map { Color(pagerHex: $0) } ?? Color(white: 0.24)
+        let ink = mine ? Color.white : hex.map { PagerColors.isLight($0) ? Color.black : Color.white } ?? Color.white
+        return Text(bubbleText(message))
+            .font(.system(size: 16))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
+            .padding(mine ? .trailing : .leading, 4)
+            .overlay(alignment: mine ? .topLeading : .topTrailing) {
+                // ✅ on a page marked done, as a tapback sits in Messages.
+                if message.isDone {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .green)
+                        .background(Circle().fill(Color.black).padding(-1.5))
+                        .offset(x: mine ? -6 : 6, y: -6)
+                        .accessibilityLabel("Done")
+                }
+            }
+            .opacity(message.isCanceled ? 0.45 : 1)
+    }
+
+    /// What the bubble says: the message, a voice message with its length, or that it paged.
+    private func bubbleText(_ message: PagerMessage) -> String {
+        if let text = message.text, !text.isEmpty { return text }
+        if let seconds = message.voiceSeconds { return "🎙️ Voice message, \(seconds)s" }
+        return "📟 Paged"
+    }
+
+    /// Under a message: ✅ Done for a page to this person still open; whether it was done, and by
+    /// whom, or canceled; and for their newest, how it went.
+    @ViewBuilder
+    private func under(_ message: PagerMessage, mine: Bool, me: String?, newest: Bool) -> some View {
+        if message.isOpen, !mine, message.to == nil || message.to == me {
+            Button {
+                markDone(message)
+            } label: {
+                Label(marking.contains(message.id) ? "Marking…" : "Done", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.mini)
+            .tint(.green)
+            .disabled(marking.contains(message.id))
+        } else if !message.reply, message.isDone || message.isCanceled {
+            Text(message.status(me: me, settings: pager.settings))
+                .font(.caption2)
+                .foregroundStyle(message.isDone ? Color.green : Color.secondary)
+        } else if mine, newest, let delivery = message.delivery(me: me, settings: pager.settings) {
+            Text(delivery)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func senderName(_ message: PagerMessage) -> String {
+        pager.settings.label(for: message.from).flatMap { $0.isEmpty ? nil : $0 } ?? message.fromName
+    }
+
+    /// The color of the sender's Pager button; nil without one.
+    private func senderColor(_ message: PagerMessage) -> String? {
+        pager.settings.buttons.first { $0.target == message.from }?.color
+    }
+
+    /// The page a reply answers, while the chat has it.
+    private func answered(_ reply: PagerMessage) -> PagerMessage? {
+        guard let about = reply.about else { return nil }
+        return pager.conversation?.messages.first { $0.id == about }
+    }
+
+    // MARK: Sending
+
+    /// Say or Type…, for the watch's dictation, Scribble or keyboard, and the Quick Messages.
+    private var compose: some View {
+        VStack(spacing: 6) {
+            TextFieldLink(prompt: Text("Message")) {
+                Label("Say or Type…", systemImage: "mic.fill")
+                    .frame(maxWidth: .infinity)
+            } onSubmit: { typed in
+                sendText(typed)
+            }
+            ForEach(Array(pager.settings.messages.enumerated()), id: \.offset) { _, message in
+                Button {
+                    sendText(message)
+                } label: {
+                    Text(message)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(.top, 10)
+    }
+
+    /// A message sent from here, until LF Hub's list has it.
+    private struct Outgoing: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let at: Date
+        var sent = false
+        /// Why it did not go; nil while it is going, or once it went.
+        var failure: String?
+    }
+
+    /// Pages with `text` and stays here; the message shows going out, then with how it went once LF
+    /// Hub's list has it, or why it did not go.
+    private func sendText(_ text: String) {
+        let message = PagerText.clean(text)
+        guard !message.isEmpty else { return }
+        problem = nil
+        let item = Outgoing(text: message, at: Date())
+        outgoing.append(item)
+        go(item)
+    }
+
+    private func go(_ item: Outgoing) {
+        Task { @MainActor in
+            let result = await pager.page(button, text: item.text)
+            guard let index = outgoing.firstIndex(where: { $0.id == item.id }) else { return }
+            switch result {
+            case .sent:
+                WKInterfaceDevice.current().play(.success)
+                outgoing[index].sent = true
+                // LF Hub's list has it by now; should it not, it goes from here all the same.
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                outgoing.removeAll { $0.id == item.id }
+            case let .failed(why):
+                WKInterfaceDevice.current().play(.failure)
+                outgoing[index].failure = why
+            }
+        }
+    }
+
+    /// LF Hub's list has the message sent from here, which then shows from there.
+    private func arrived(_ item: Outgoing) -> Bool {
+        guard item.sent, let conversation = pager.conversation else { return false }
+        return conversation.messages.contains {
+            $0.from == conversation.me && $0.text == item.text && $0.at >= item.at.addingTimeInterval(-60)
+        }
+    }
+
+    /// A message going out, on the right, faded until LF Hub takes it; one that did not go says why,
+    /// and a tap tries again.
+    private func outgoingRow(_ item: Outgoing) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 20)
+                Text(item.text)
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(PagerBubbleShape(mine: true, tail: true).fill(Color.blue))
+                    .padding(.trailing, 4)
+                    .opacity(item.sent || item.failure != nil ? 1 : 0.6)
+            }
+            Group {
+                if let failure = item.failure {
+                    Text("Not Delivered: \(failure). Tap to try again.")
+                        .foregroundStyle(.red)
+                } else {
+                    Text(item.sent ? "Sent" : "Sending…")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .padding(.trailing, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.top, 6)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard item.failure != nil, let index = outgoing.firstIndex(where: { $0.id == item.id }) else { return }
+            outgoing[index].failure = nil
+            go(outgoing[index])
+        }
     }
 
     private func sendReply(_ text: String, to message: PagerMessage) {
@@ -726,7 +920,7 @@ private struct PagerConversationSheet: View {
         confirming = nil
         guard !marking.contains(message.id) else { return }
         marking.insert(message.id)
-        cancelProblem = nil
+        problem = nil
         Task { @MainActor in
             let result = await pager.cancel(message.id)
             marking.remove(message.id)
@@ -735,63 +929,12 @@ private struct PagerConversationSheet: View {
                 WKInterfaceDevice.current().play(.success)
             case let .done(name):
                 WKInterfaceDevice.current().play(.click)
-                cancelProblem = "Already done by \(name ?? "someone")"
+                problem = "Already done by \(name ?? "someone")"
             case let .failed(why):
                 WKInterfaceDevice.current().play(.failure)
-                cancelProblem = why
+                problem = why
             }
         }
-    }
-
-    /// A page to mark done: who sent it and when, what it said, and ✅ Done.
-    private func openRow(_ message: PagerMessage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            caption(message)
-            Text(message.summary)
-                .font(.body.weight(.semibold))
-                .lineLimit(5)
-            Button {
-                markDone(message)
-            } label: {
-                Label(marking.contains(message.id) ? "Marking…" : "Done", systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(.green)
-            .disabled(marking.contains(message.id))
-        }
-        .padding(.vertical, 2)
-    }
-
-    /// A page or reply of the last day: who and when, what it said, and, for a page, whether it is done.
-    private func earlierRow(_ message: PagerMessage) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            caption(message)
-            Text(message.summary)
-                .font(message.reply ? .footnote : .body)
-                .foregroundStyle(message.reply ? .secondary : .primary)
-                .lineLimit(5)
-            if !message.reply {
-                Text(message.status(me: pager.conversation?.me, settings: pager.settings))
-                    .font(.caption2)
-                    .foregroundStyle(message.isDone ? Color.green : Color.secondary)
-            }
-        }
-    }
-
-    /// "Dad · 3:40 PM", "To Linc · 3:40 PM"; a reply's with an arrow.
-    private func caption(_ message: PagerMessage) -> some View {
-        let people = message.people(me: pager.conversation?.me, settings: pager.settings)
-        return HStack(spacing: 3) {
-            if message.reply {
-                Image(systemName: "arrowshape.turn.up.left.fill")
-            }
-            Text("\(people) · \(PagerTime.short(message.at))")
-                .lineLimit(1)
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
     }
 
     private func markDone(_ message: PagerMessage) {
