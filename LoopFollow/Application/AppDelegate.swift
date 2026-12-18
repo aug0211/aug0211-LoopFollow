@@ -214,6 +214,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             AlarmManager.shared.performSnooze(0)
         }
 
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, // Fork: an opened page plays its voice message
+           let page = PagePayload(userInfo: response.notification.request.content.userInfo)
+        {
+            Task { @MainActor in await PhonePager.shared.opened(page) }
+        }
+
         if let reply = PagerReplies.reply(response) { // Fork: a Quick Reply pages the sender back, the app unopened
             Task { @MainActor in
                 await PhonePager.shared.reply(to: reply.page, text: reply.text)
