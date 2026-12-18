@@ -127,15 +127,21 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in WatchMealReminders.shared.handleReply(userInfo, receivedAt: receivedAt) }
         }
         if let page = PagePayload(userInfo: userInfo) { // Fork: Pager, with its rhythm while the app is open
-            Task { @MainActor in WatchPager.shared.arrived(page) }
+            let active = WKApplication.shared().applicationState == .active
+            // Into the chat on screen, it shows there: one light tap and no alert, as a message into the
+            // conversation open in Messages.
+            let inChat = active && PagerOpenChat.shows(page)
+            Task { @MainActor in WatchPager.shared.arrived(page, quietly: inChat) }
             // Fork: the app is in front, on a raised wrist: the page is seen, so no alerts follow it.
-            if WKApplication.shared().applicationState == .active { PagerFollowUps.stop(pageID: page.id) }
+            if active { PagerFollowUps.stop(pageID: page.id) }
+            if inChat {
+                completionHandler([])
+                return
+            }
             // A page's update, once it is done or canceled, goes quietly into Notification Center; so
             // does a ✅ Done while the app is open, which taps once and shows in Pager, never with the
             // page's sound.
-            if page.kind == .update || page.kind == .cancel
-                || (page.kind == .done && WKApplication.shared().applicationState == .active)
-            {
+            if page.kind == .update || page.kind == .cancel || (page.kind == .done && active) {
                 completionHandler([.list])
                 return
             }

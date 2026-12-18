@@ -183,34 +183,56 @@ struct PagerBubbleShape: Shape {
     }
 }
 
-/// Fork: what sits on a message's top corner, as Messages shows tapbacks: each nudge's emoji, and ✅
-/// once it is done, each in a small circle ringed in the chat's background.
+/// Fork: the tapbacks on a message, as Messages shows them on its outer top corner: each in a small
+/// round bubble, this person's in blue and the others' in gray, the newest on top, and ✅ once it is
+/// done; the two dots of a thought bubble trail from them, down and away from the message.
 struct PagerTapbacks: View {
-    let emojis: [String]
+    let reactions: [PagerMessage.Reaction]
+    /// This person, whose tapbacks are blue.
+    let me: String?
     let done: Bool
-    /// Each circle's diameter.
+    /// Each bubble's diameter.
     let size: CGFloat
-    /// The chat's background.
+    /// The chat's background, ringing each so it stands off the message.
     let ring: Color
+    /// The message is this person's, on the right: the tapbacks sit on its top left, the dots trailing
+    /// down to their left.
+    let onRight: Bool
+
+    private static let gray = Color(red: 0.23, green: 0.23, blue: 0.25)
 
     var body: some View {
-        HStack(spacing: -size * 0.12) {
-            ForEach(emojis, id: \.self) { emoji in
-                Text(emoji)
-                    .font(.system(size: size * 0.62))
+        let shown = Array(reactions.suffix(3))
+        let last = shown.last.map { $0.person == me ? Color.blue : Self.gray } ?? Color.green
+        HStack(spacing: -size * 0.32) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, reaction in
+                Text(reaction.emoji)
+                    .font(.system(size: size * 0.56))
                     .frame(width: size, height: size)
-                    .background(Circle().fill(Color(white: 0.26)))
-                    .background(Circle().fill(ring).padding(-size * 0.11))
-                    .accessibilityLabel("Nudged \(emoji)")
+                    .background(Circle().fill(reaction.person == me ? Color.blue : Self.gray))
+                    .background(Circle().fill(ring).padding(-size * 0.08))
+                    .accessibilityLabel("\(reaction.person == me ? "You" : reaction.name): \(PagerTapback.name(reaction.emoji))")
             }
             if done {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: size))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .green)
-                    .background(Circle().fill(ring).padding(-size * 0.11))
+                    .background(Circle().fill(ring).padding(-size * 0.08))
                     .accessibilityLabel("Done")
             }
+        }
+        .overlay(alignment: onRight ? .bottomLeading : .bottomTrailing) {
+            // The thought bubble's two dots.
+            ZStack(alignment: onRight ? .topTrailing : .topLeading) {
+                Circle().fill(last)
+                    .frame(width: size * 0.24, height: size * 0.24)
+                Circle().fill(last)
+                    .frame(width: size * 0.13, height: size * 0.13)
+                    .offset(x: onRight ? -size * 0.24 : size * 0.24, y: size * 0.3)
+            }
+            .frame(width: size * 0.5, height: size * 0.5, alignment: onRight ? .topTrailing : .topLeading)
+            .offset(x: onRight ? -size * 0.14 : size * 0.14, y: size * 0.36)
         }
         .allowsHitTesting(false)
     }
