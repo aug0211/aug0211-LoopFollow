@@ -1077,6 +1077,8 @@ private struct PhonePagerView: View {
     @State private var hintUntil: Date?
     /// With VoiceOver, a double tap pages, as holding cannot be done the same way.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The name at the top right as laid out: one line, or two for a long one.
+    @State private var nameSize: CGSize = .zero
 
     /// How long a hold lasts before a voice message records.
     private var voiceAfter: TimeInterval { TimeInterval(settings.hold) }
@@ -1094,11 +1096,33 @@ private struct PhonePagerView: View {
     private var k: CGFloat { side / 205 }
     /// The button: as on the watch in a square; in a wider area, up to 76% of the height, leaving
     /// room each side for the message button and the dots.
-    private var d: CGFloat {
-        let wide = min(side * 0.76, (width ?? side) - 104 * k)
-        return max(side * 0.554, wide).rounded()
-    }
+    private var d: CGFloat { layout.d }
+    /// How far the button sits below the middle, clear of the name above it.
+    private var drop: CGFloat { layout.drop }
     private var ringRoom: CGFloat { 8 * k }
+
+    /// The name at the top right never runs over the button: where it reaches over the button's top,
+    /// the button moves down into the room under it, and, without enough room there, grows smaller,
+    /// as little as it must. A short name, clear of the button, changes nothing.
+    private var layout: (d: CGFloat, drop: CGFloat) {
+        let w = width ?? side
+        var size = max(side * 0.554, min(side * 0.76, w - 104 * k)).rounded()
+        let nameBottom = 16 * k + nameSize.height + 5 * k
+        let nameLeft = w - 17 * k - nameSize.width
+        for _ in 0 ..< 24 {
+            let r = size / 2
+            let dx = max(0, nameLeft - w / 2)
+            // The button's top under the name's left edge, or its very top where the name reaches past it.
+            let needed = dx >= r || nameSize == .zero ? 0 : max(0, nameBottom - (side / 2 - (r * r - dx * dx).squareRoot()))
+            let room = max(0, side / 2 - r - ringRoom - 4 * k)
+            if needed <= room || size <= side * 0.5 { return (size, min(needed, room)) }
+            size -= 3 * k
+        }
+        return (size, 0)
+    }
+
+    /// As wide as a name may run before it wraps onto a second line.
+    private var nameWidth: CGFloat { (width ?? side) * 0.55 }
 
     var body: some View {
         carousel
@@ -1106,10 +1130,16 @@ private struct PhonePagerView: View {
                 dots.padding(.trailing, 7 * k).allowsHitTesting(false)
             }
             .overlay(alignment: .topTrailing) {
+                // A long name wraps onto a second line, and the button makes way for it.
                 Text(current.map(name) ?? "")
                     .font(.system(size: 17 * k, weight: .medium))
                     .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
-                    .lineLimit(1)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: nameWidth, alignment: .trailing)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { nameSize = $0 }
                     .padding(.top, 16 * k)
                     .padding(.trailing, 17 * k)
                     .allowsHitTesting(false)
@@ -1162,6 +1192,7 @@ private struct PhonePagerView: View {
             VStack(spacing: 0) {
                 ForEach(buttons) { button in
                     chip(button)
+                        .offset(y: drop)
                         .frame(maxWidth: .infinity)
                         .frame(height: side)
                         .id(button.target)
@@ -1180,6 +1211,8 @@ private struct PhonePagerView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $selection, anchor: .center)
         .scrollDisabled(recordStart != nil)
+        // A longer or shorter name moves the button smoothly.
+        .animation(.easeOut(duration: 0.2), value: nameSize)
     }
 
     private func chip(_ button: PagerButton) -> some View {
