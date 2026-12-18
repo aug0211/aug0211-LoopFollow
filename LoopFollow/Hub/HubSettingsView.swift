@@ -48,6 +48,7 @@ struct HubSettingsView: View {
     @State private var renaming: HubClient.User? // Fork
     @State private var newUserName = "" // Fork
     @State private var photoUser: HubClient.User? // Fork: a user's photo being chosen
+    @State private var photosInfo: String? // Fork: how sending this device's photos went
     @State private var deviceToRemove: HubClient.Device?
     /// This phone, about to stop being an admin.
     @State private var deviceToDemote: HubClient.Device?
@@ -745,6 +746,24 @@ struct HubSettingsView: View {
                 if user.id == ordered.last?.id { Text(usersFooter) }
             }
         }
+        // The pictures this device shows, sent to LF Hub for every device: for the first load.
+        if list.users.contains(where: { $0.me || isAdmin }) {
+            Section {
+                Button {
+                    Task { await sendPhotos(list) }
+                } label: {
+                    Label("Send This Device's Photos to LF Hub", systemImage: "arrow.up.circle")
+                }
+                .disabled(busy)
+                if let photosInfo {
+                    Text(photosInfo).font(.footnote).foregroundColor(.secondary)
+                }
+            } footer: {
+                Text(isAdmin
+                    ? "Sends the picture this device shows for each user, photo or emoji, to LF Hub, so every device of the hub shows it."
+                    : "Sends the picture this device shows for you, photo or emoji, to LF Hub, so every device of the hub shows it.")
+            }
+        }
         let kinds = Dictionary(list.others.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
         let others = devices.filter { kinds[$0.id] != nil }
         if !others.isEmpty {
@@ -815,6 +834,23 @@ struct HubSettingsView: View {
         case "mac": return "laptopcomputer"
         default: return macs[device.id] != nil ? "laptopcomputer" : nil
         }
+    }
+
+    /// Sends LF Hub the picture this device shows for each user it may give a photo: this device's
+    /// user, or anyone, for an admin.
+    private func sendPhotos(_ list: HubClient.Users) async {
+        var sent: [String] = []
+        photosInfo = nil
+        await run("Couldn't Send Photos") {
+            for user in list.users where user.me || isAdmin {
+                guard let image = HubPhotoSource.image(for: user), let jpeg = SenderAvatarStore.hubJPEG(image) else { continue }
+                try await HubClient.shared.setUserPhoto(user.id, jpeg: jpeg)
+                SenderAvatarStore.shared.setHubPhoto(jpeg, version: Date().timeIntervalSince1970, for: [user.name])
+                sent.append(user.name)
+            }
+        }
+        photosInfo = sent.isEmpty ? "This device shows no picture to send." : "Sent to LF Hub: " + sent.joined(separator: ", ") + "."
+        await reload()
     }
 
     private func rename(_ user: HubClient.User, to name: String) async {

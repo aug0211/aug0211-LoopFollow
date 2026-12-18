@@ -337,6 +337,9 @@ struct HubUserPhotoEditor: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var hasPhoto: Bool
+    /// A photo was chosen or removed here, which LF Hub has; else closing sends the one shown.
+    @State private var changed = false
+    @State private var closing = false
 
     init(user: HubClient.User, onChange: @escaping () -> Void = {}) {
         self.user = user
@@ -395,7 +398,17 @@ struct HubUserPhotoEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    // Done with no new photo chosen sends LF Hub the one shown, as it was: a picture set
+                    // on this device before goes to every device of the hub.
+                    Button("Done") {
+                        Task {
+                            closing = true
+                            if !changed, let image = HubPhotoSource.image(for: user) { await upload(image) }
+                            closing = false
+                            if problem == nil { dismiss() }
+                        }
+                    }
+                    .disabled(busy || closing)
                 }
             }
             .fullScreenCover(item: $picked) { picked in
@@ -426,6 +439,7 @@ struct HubUserPhotoEditor: View {
             // their names (HubPeople.names).
             store.setHubPhoto(jpeg, version: Date().timeIntervalSince1970, for: [user.name])
             hasPhoto = true
+            changed = true
             onChange()
         } catch {
             problem = "Couldn't save the photo: \(HubClient.userMessage(for: error))"
@@ -441,11 +455,34 @@ struct HubUserPhotoEditor: View {
             try await HubClient.shared.removeUserPhoto(user.id)
             store.removeHubPhoto(for: [user.name])
             hasPhoto = false
+            changed = true
             onChange()
         } catch {
             problem = "Couldn't remove the photo: \(HubClient.userMessage(for: error))"
         }
         busy = false
+    }
+}
+
+/// Fork: the picture this device shows for a user, as a photo LF Hub can keep: their photo, or their
+/// emoji drawn in its circle; by their name on LF Hub, else the name they send remote commands under.
+enum HubPhotoSource {
+    @MainActor
+    static func image(for user: HubClient.User) -> UIImage? {
+        let names = [user.name] + (user.senderName.map { [$0] } ?? [])
+        for name in names {
+            switch SenderAvatarStore.shared.avatar(for: name) {
+            case .photo?:
+                if let image = SenderAvatarStore.shared.image(for: name) { return image }
+            case .emoji?:
+                let renderer = ImageRenderer(content: SenderAvatarView(name: name, size: 256))
+                renderer.scale = 1
+                if let image = renderer.uiImage { return image }
+            case nil:
+                continue
+            }
+        }
+        return nil
     }
 }
 
