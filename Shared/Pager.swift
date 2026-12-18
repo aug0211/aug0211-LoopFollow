@@ -27,9 +27,12 @@ struct PagerButton: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Pager on one phone and its watch: how long a button is held to page, the buttons, the first
-/// being where Pager starts, and the Quick Messages and Quick Replies, in the order they show.
+/// Pager on one phone and its watch: how long a button is held for a voice message, the buttons,
+/// the first being where Pager starts, and the Quick Messages and Quick Replies, in the order they
+/// show.
 struct PagerSettings: Codable, Equatable {
+    /// How long a button is held before a voice message records; a page takes 1 second
+    /// (`PagerHold.page`), so this is longer.
     var holdSeconds: Int = 3
     var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "All", color: PagerColors.purple)]
     /// Sent with a page from Pager's message button.
@@ -37,7 +40,7 @@ struct PagerSettings: Codable, Equatable {
     /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
     var replies: [String] = PagerText.defaultReplies
 
-    static let holdRange = 1 ... 10
+    static let holdRange = 2 ... 10
 
     private enum CodingKeys: String, CodingKey {
         case holdSeconds, buttons, messages, replies
@@ -184,6 +187,44 @@ struct PagerColor: Identifiable, Equatable {
     let name: String
     let hex: String
     var id: String { hex }
+}
+
+/// Holding a Pager button, on the watch and on the iPhone: held 1 second, letting go pages; held on
+/// to the voice hold (`PagerSettings.hold`), a voice message records. A tap does nothing, so a page
+/// never goes by accident. Taps on the wrist lead up to each mark, closer together and, where the
+/// device can, stronger as it nears, like a spring winding up, so the hand knows how far along the
+/// hold is; each mark has its own.
+enum PagerHold {
+    /// Holding this long pages, once let go.
+    static let page: TimeInterval = 1
+
+    enum Beat: Equatable {
+        /// A tap on the way to a mark, of this strength, from 0 to 1.
+        case tick(Double)
+        /// Held long enough to page.
+        case page
+        /// Held long enough for a voice message.
+        case voice
+    }
+
+    /// Where the taps fall on the way to a mark, as parts of the way there, and how strong each is.
+    private static let windUp: [(at: Double, strength: Double)] = [(0.3, 0.35), (0.55, 0.5), (0.75, 0.7), (0.9, 0.9)]
+
+    /// The hold's beats, by seconds into it: a first tap at once, the wind-up to the page and the
+    /// page's mark at 1 second, then the wind-up to the voice message and its mark at `voiceAfter`.
+    static func beats(voiceAfter: TimeInterval) -> [(at: TimeInterval, beat: Beat)] {
+        var beats: [(at: TimeInterval, beat: Beat)] = [(at: 0, beat: .tick(0.25))]
+        for step in windUp {
+            beats.append((at: page * step.at, beat: .tick(step.strength)))
+        }
+        beats.append((at: page, beat: .page))
+        let span = max(voiceAfter - page, 0.5)
+        for step in windUp {
+            beats.append((at: page + span * step.at, beat: .tick(step.strength)))
+        }
+        beats.append((at: page + span, beat: .voice))
+        return beats
+    }
 }
 
 enum PagerID {
