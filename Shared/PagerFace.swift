@@ -223,8 +223,8 @@ struct PagerGroupIcon<Avatar: View>: View {
 
     /// As far round as a photo goes either way, after its scatter: none so far left that it leaves
     /// the screen, the icon sitting near its edge.
-    static let leftmost = CGFloat(-130.0 * Double.pi / 180)
-    static let rightmost = CGFloat(5.0 * Double.pi / 180)
+    static var leftmost: CGFloat { CGFloat(-130.0 * Double.pi / 180) }
+    static var rightmost: CGFloat { CGFloat(5.0 * Double.pi / 180) }
 
     /// A little of each person's own, the same on every screen and every time it draws: how far
     /// round, how far out and how big their photo sits, and its tilt, so the photos look dropped
