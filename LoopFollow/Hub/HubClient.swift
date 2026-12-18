@@ -355,7 +355,7 @@ final class HubClient {
     /// LF Hub needs iOS 26: its alarms ring through silent mode as AlarmKit alarms.
     static var isSupported: Bool {
         #if targetEnvironment(macCatalyst)
-            return false
+            return true // Fork: a Mac is on the hub too; its alarms come as notifications.
         #else
             if #available(iOS 26, *) { return true }
             return false
@@ -375,7 +375,7 @@ final class HubClient {
     /// silent mode. Until then the app alarms itself and keeps itself running as in
     /// Silent Tune.
     var drivesAlarms: Bool {
-        isHubMode && hubConfirmed.value && HubWatchdog.hubLooksHealthy && Self.alarmKitAuthorized
+        isHubMode && hubConfirmed.value && HubWatchdog.hubLooksHealthy && Self.alarmsReachHere // Fork
             && notificationsAllowed.value
     }
 
@@ -1425,7 +1425,7 @@ final class HubClient {
             return
         }
         let problems = Self.confirmationProblems(status, alarmsPending: alarmsPending.value || adoptionPending.value != .none,
-                                                 alarmKitAuthorized: Self.alarmKitAuthorized,
+                                                 alarmKitAuthorized: Self.alarmsReachHere, // Fork
                                                  notificationsAllowed: notificationsAllowed.value, now: Date(),
                                                  exportedAlarms: Self.alarmCountForHub(Storage.shared.alarms.value,
                                                                                        hubAPI: status.hub?.api))
@@ -1768,11 +1768,16 @@ extension StorageValue: ClientSetting {
 
 // MARK: - Fork: LoopFollow on a Mac
 
-/// Fork: LoopFollow on a Mac joins LF Hub for Pager alone: the hub sends it no alarms, and it alarms
-/// by itself while it runs, as before. It tells the hub it is a Mac in its client settings. It is no
-/// one until a person claims it from their iPhone (Settings → LF Hub → Devices); claimed, it is
+/// Fork: LoopFollow on a Mac joins LF Hub. In Hub mode the hub sends its alarms as notifications,
+/// even with LoopFollow closed, while the Mac is awake: a Mac has no system alarms to ring through
+/// silent mode, nor critical alerts. It tells the hub it is a Mac in its client settings. For Pager it
+/// is no one until a person claims it from their iPhone (Settings → LF Hub → Devices); claimed, it is
 /// theirs, as their watch is: it pages as them, sees their conversations, and shows their pages.
 extension HubClient {
+    /// The hub's alarms reach the user here: on an iPhone, as system alarms, which AlarmKit allows;
+    /// on a Mac, as notifications.
+    static var alarmsReachHere: Bool { alarmKitAuthorized || isMac }
+
     /// LoopFollow on a Mac.
     static var isMac: Bool {
         #if targetEnvironment(macCatalyst)
@@ -1782,7 +1787,7 @@ extension HubClient {
         #endif
     }
 
-    /// This device joins LF Hub: an iPhone with iOS 26, for everything, or a Mac, for Pager.
+    /// This device joins LF Hub: an iPhone with iOS 26, or a Mac.
     static var canJoin: Bool { isSupported || isMac }
 
     /// Pager works here: in Hub mode on an iPhone, or joined, on a Mac.
