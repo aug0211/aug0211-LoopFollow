@@ -205,20 +205,49 @@ struct PagerGroupIcon<Avatar: View>: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color.white.opacity(0.17)))
             ForEach(Array(shown.enumerated()), id: \.offset) { index, id in
-                let angle = Self.angle(index, of: shown.count)
-                avatar(id, small)
-                    .frame(width: small, height: small)
+                let own = Self.scatter(id)
+                let angle = min(max(Self.angle(index, of: shown.count) + own.angle, Self.leftmost), Self.rightmost)
+                let photo = (small * own.scale).rounded()
+                let out = radius * own.reach
+                avatar(id, photo)
+                    .frame(width: photo, height: photo)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Color.black, lineWidth: max(1, size * 0.045)))
-                    .offset(x: cos(angle) * radius, y: sin(angle) * radius)
+                    .rotationEffect(.degrees(own.tilt))
+                    .offset(x: cos(angle) * out, y: sin(angle) * out)
                     .allowsHitTesting(false)
             }
         }
         .frame(width: size, height: size)
     }
 
-    /// Spread over the top of the icon, from up and to its left round to its right: none so far
-    /// left that it leaves the screen, the icon sitting near its edge.
+    /// As far round as a photo goes either way, after its scatter: none so far left that it leaves
+    /// the screen, the icon sitting near its edge.
+    static let leftmost = CGFloat(-130.0 * Double.pi / 180)
+    static let rightmost = CGFloat(5.0 * Double.pi / 180)
+
+    /// A little of each person's own, the same on every screen and every time it draws: how far
+    /// round, how far out and how big their photo sits, and its tilt, so the photos look dropped
+    /// round the icon by hand rather than spaced by rule.
+    static func scatter(_ id: String) -> (angle: CGFloat, reach: CGFloat, scale: CGFloat, tilt: Double) {
+        // FNV-1a, then mixed, so ids alike in all but a letter still land apart. Not hashValue,
+        // which changes each launch.
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in id.utf8 { hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3 }
+        hash ^= hash >> 33
+        hash = hash &* 0xFF51_AFD7_ED55_8CCD
+        hash ^= hash >> 33
+        hash = hash &* 0xC4CE_B9FE_1A85_EC53
+        hash ^= hash >> 33
+        // -1 to 1, from 16 bits of the hash each.
+        func unit(_ shift: UInt64) -> Double { Double((hash >> shift) & 0xFFFF) / 65535 * 2 - 1 }
+        return (angle: CGFloat(unit(0) * 11 * Double.pi / 180),
+                reach: CGFloat(1 + unit(16) * 0.09),
+                scale: CGFloat(1 + unit(32) * 0.12),
+                tilt: unit(48) * 9)
+    }
+
+    /// Spread over the top of the icon, from up and to its left round to its right.
     static func angle(_ index: Int, of count: Int) -> CGFloat {
         let start = -125.0 * Double.pi / 180
         let end = 0.0
