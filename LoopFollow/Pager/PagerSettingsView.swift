@@ -872,18 +872,38 @@ final class PhonePagerRecorder {
 /// the space stays open, without LF Hub or Pager buttons.
 struct PhonePagerArea: View {
     @ObservedObject private var stored = Storage.shared.pagerSettings
+    /// The square's side as last laid out with no keyboard up.
+    @State private var settledSide: CGFloat = 0
+    /// A keyboard is up, as the conversation's message field brings one. iOS shrinks the Remote
+    /// screen behind the sheet for it, and a square too small would take Pager away, closing the
+    /// sheet Pager presents and starting Pager over; so the square keeps its size until the keyboard
+    /// has gone.
+    @State private var keyboardUp = false
 
     var body: some View {
         if HubClient.shared.isHubMode, !stored.value.buttons.isEmpty {
             GeometryReader { space in
-                let side = min(space.size.width, space.size.height)
-                if side >= 150 {
-                    PhonePagerView(settings: stored.value, side: side)
-                        .frame(width: side, height: side)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                let available = min(space.size.width, space.size.height)
+                let side = keyboardUp ? max(settledSide, available) : available
+                ZStack {
+                    if side >= 150 {
+                        PhonePagerView(settings: stored.value, side: side)
+                            .frame(width: side, height: side)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { if !keyboardUp { settledSide = available } }
+                .onChange(of: available) { _, new in
+                    if !keyboardUp { settledSide = new }
                 }
             }
             .padding(.horizontal)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardUp = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                keyboardUp = false
+            }
         } else {
             Spacer()
         }
