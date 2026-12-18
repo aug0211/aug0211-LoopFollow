@@ -1728,7 +1728,12 @@ private struct PhonePagerConversationView: View {
                 if mine { Spacer(minLength: 56) }
                 if !mine { avatar(message, shown: endsRun) }
                 bubble(message, mine: mine, tail: endsRun, me: me)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.rects[message.id] = $0 }
+                    // Where it is on screen, from its first layout on, for its tapbacks over the chat.
+                    .background(GeometryReader { geometry in
+                        Color.clear
+                            .onAppear { frames.rects[message.id] = geometry.frame(in: .global) }
+                            .onChange(of: geometry.frame(in: .global)) { _, frame in frames.rects[message.id] = frame }
+                    })
                 #if targetEnvironment(macCatalyst)
                     .contextMenu { menu(message, me: me) }
                 #else
@@ -1740,7 +1745,7 @@ private struct PhonePagerConversationView: View {
                 .padding(mine ? .trailing : .leading, mine ? 8 : 50)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, (startsRun ? 10 : 0) + (tapbacks ? 14 : 0))
+        .padding(.top, (startsRun ? 10 : 0) + (tapbacks ? 20 : 0))
         .padding(.bottom, hasUnder(message, mine: mine, me: me, newest: newest) ? 6 : 0)
     }
 
@@ -1760,9 +1765,9 @@ private struct PhonePagerConversationView: View {
                 if message.isDone || !message.reactions.isEmpty {
                     PagerTapbacks(reactions: message.reactions, me: me, done: message.isDone, size: 28,
                                   ring: Color(.systemBackground), onRight: mine)
-                        .alignmentGuide(.leading) { $0[.trailing] - 14 }
-                        .alignmentGuide(.trailing) { $0[.leading] + 14 }
-                        .offset(y: -18)
+                        .alignmentGuide(.leading) { $0[.trailing] - 10 }
+                        .alignmentGuide(.trailing) { $0[.leading] + 10 }
+                        .offset(y: -22)
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
@@ -2227,6 +2232,10 @@ private struct PagerTapbackOverlay<Bubble: View>: View {
     var body: some View {
         GeometryReader { space in
             let origin = space.frame(in: .global).origin
+            // Where the message is; should it be unknown, on its side, a little under the middle.
+            let known = !self.frame.isEmpty
+            let frame = known ? self.frame : CGRect(x: origin.x + (mine ? space.size.width - 276 : 16),
+                                               y: origin.y + space.size.height * 0.55, width: 260, height: 44)
             let menuHeight = min(CGFloat(rows) * Self.rowHeight, space.size.height * 0.45)
             let low = space.size.height - menuHeight - Self.gap - frame.height
             let top = min(max(frame.minY - origin.y, Self.barHeight + Self.gap), max(low, Self.barHeight + Self.gap))
@@ -2243,7 +2252,9 @@ private struct PagerTapbackOverlay<Bubble: View>: View {
                     .opacity(shown ? 1 : 0)
                     .position(x: space.size.width / 2, y: top - Self.gap - Self.barHeight / 2)
                 bubble()
-                    .frame(width: frame.width, height: frame.height)
+                    .frame(maxWidth: frame.width, alignment: mine ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: !known)
+                    .frame(width: frame.width, height: known ? frame.height : nil, alignment: mine ? .trailing : .leading)
                     .position(x: frame.midX - origin.x, y: top + frame.height / 2)
                 if rows > 0 {
                     menu

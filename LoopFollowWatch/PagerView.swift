@@ -40,6 +40,9 @@ struct PagerView: View {
     @State private var showMessages = false
     /// The conversation was pushed: back from it, Pager stays as it was.
     @State private var backFromChat = false
+    /// The page's own area on the screen, as it was before the conversation was pushed from it: the
+    /// message button and the line under the button keep their places from its edges.
+    @State private var pageFrame: CGRect = .zero
 
     private enum Phase: Equatable {
         case ready
@@ -80,6 +83,14 @@ struct PagerView: View {
                     }
                 }
         }
+        // The page's area as the pager gives it, measured as Pager's own was before it went in a
+        // navigation stack, so what sits at its foot stays where it was.
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { pageFrame = geometry.frame(in: .global) }
+                .onChange(of: geometry.frame(in: .global)) { _, frame in pageFrame = frame }
+        }
+        .ignoresSafeArea())
     }
 
     private var content: some View {
@@ -96,6 +107,10 @@ struct PagerView: View {
                 GeometryReader { page in
                     let frame = page.frame(in: .global)
                     let screen = WKInterfaceDevice.current().screenBounds
+                    // From the page's own edges, as before it was in a navigation stack.
+                    let area = pageFrame == .zero ? frame : pageFrame
+                    let lead = 14 + max(0, area.minX - frame.minX)
+                    let below = max(0, frame.maxY - area.maxY) + max(area.maxY - screen.maxY, 0)
                     carousel(height: page.size.height, lift: screen.midY - frame.midY)
                         .overlay(alignment: .trailing) {
                             dots.allowsHitTesting(false)
@@ -112,13 +127,13 @@ struct PagerView: View {
                         }
                         .overlay(alignment: .bottom) {
                             footer
-                                .padding(.bottom, max(frame.maxY - screen.maxY, 0) + 18)
+                                .padding(.bottom, below + 18)
                         }
                         .overlay(alignment: .bottomLeading) {
                             if holdStart == nil, recordStart == nil {
                                 messageButton
-                                    .padding(.leading, 14)
-                                    .padding(.bottom, max(frame.maxY - screen.maxY, 0) + 8)
+                                    .padding(.leading, lead)
+                                    .padding(.bottom, below + 8)
                             }
                         }
                 }
@@ -803,7 +818,7 @@ private struct PagerConversationSheet: View {
                 .padding(mine ? .trailing : .leading, 10)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, (startsRun ? 8 : 2) + (tapbacks ? 13 : 0))
+        .padding(.top, (startsRun ? 8 : 2) + (tapbacks ? 16 : 0))
         // Toward the screen's top and bottom edges a message draws back a little, as the watch's lists do.
         .scrollTransition(.interactive) { content, phase in
             content
@@ -829,9 +844,9 @@ private struct PagerConversationSheet: View {
                 if message.isDone || !message.reactions.isEmpty {
                     PagerTapbacks(reactions: message.reactions, me: me, done: message.isDone, size: 22,
                                   ring: .black, onRight: mine)
-                        .alignmentGuide(.leading) { $0[.trailing] - 11 }
-                        .alignmentGuide(.trailing) { $0[.leading] + 11 }
-                        .offset(y: -14)
+                        .alignmentGuide(.leading) { $0[.trailing] - 8 }
+                        .alignmentGuide(.trailing) { $0[.leading] + 8 }
+                        .offset(y: -17)
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
