@@ -126,17 +126,23 @@ final class WatchPager: ObservableObject {
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
     /// rhythm; an update, once a page is done or canceled, only changes the conversation, which is
     /// read again.
-    func arrived(_ page: PagePayload) {
+    /// A Pager push came in with the app in front. `quietly`, into the chat on screen: one light tap,
+    /// as a message into the conversation open in Messages.
+    func arrived(_ page: PagePayload, quietly: Bool = false) {
         // A canceled page's voice message, not played yet, never plays.
         if page.kind == .cancel, let voice = lastVoice, voice.id == page.id { expireVoice(voice) }
-        if page.kind != .update, page.kind != .cancel {
+        if page.kind != .update, page.kind != .cancel, page.kind != .reaction {
             received(page)
             // A page taps its rhythm, to be answered; a ✅ Done taps once.
-            if page.kind == .done {
+            if quietly {
+                WKInterfaceDevice.current().play(.click)
+            } else if page.kind == .done {
                 WKInterfaceDevice.current().play(.success)
             } else {
                 Self.playPageHaptic()
             }
+        } else if page.kind == .reaction, quietly {
+            WKInterfaceDevice.current().play(.click)
         }
         loadConversation()
     }
@@ -328,13 +334,16 @@ final class WatchPager: ObservableObject {
         return result
     }
 
-    /// A nudge on one of this person's messages, from a long press on it: a reply to it, to whom it went,
-    /// everyone for a page to everyone.
-    func nudge(_ message: PagerMessage, with emoji: String) async -> WatchHub.PageResult {
-        let result = await WatchHub.shared.page(to: message.to ?? PagerButton.everyone,
-                                                text: PagerText.nudge(emoji, on: message), about: message.id)
-        if case .sent = result { loadConversation() }
-        return result
+    /// This person's tapback on a message, from touching and holding it: `emoji`, or off with nil. It
+    /// shows at once; LF Hub tells whoever sent the message, or, on one's own, those it went to.
+    func react(_ message: PagerMessage, emoji: String?) async -> Bool {
+        let before = conversation
+        conversation = conversation?.reacting(message.id, emoji: emoji)
+        guard await WatchHub.shared.react(id: message.id, emoji: emoji) else {
+            conversation = before
+            return false
+        }
+        return true
     }
 
     /// A page went to `target`: it is noted, and the page waiting from someone it reached is answered.

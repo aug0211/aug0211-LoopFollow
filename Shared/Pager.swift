@@ -327,6 +327,8 @@ struct PagePayload: Codable, Equatable {
     /// A page's update: who marked it done, and their name as LF Hub gives it, "you" on their own.
     let doneBy: String?
     let doneByName: String?
+    /// A tapback: the emoji, one of `PagerTapback.all`.
+    let emoji: String?
 
     /// What a Pager push is besides a page, which is open until one of the people it went to marks
     /// it done, or its sender cancels it.
@@ -339,6 +341,9 @@ struct PagePayload: Codable, Equatable {
         case update
         /// To the people a page went to, quietly, in place of its alert, once its sender canceled it.
         case cancel
+        /// A tapback on a message, as in Messages: to whoever sent it, or, on one's own, to whom it
+        /// went; a normal alert, "Loved “take 1 tab”", never as loud as a page.
+        case reaction
     }
 
     init?(userInfo: [AnyHashable: Any]) {
@@ -356,6 +361,7 @@ struct PagePayload: Codable, Equatable {
         about = (page["about"] as? String).map(PagerID.normalized)
         doneBy = (page["doneBy"] as? String).map(PagerID.normalized)
         doneByName = (page["doneByName"] as? String).map(PagerText.shortName)
+        emoji = page["emoji"] as? String
     }
 
     /// The page this is about: itself, or the page a reply answers or that was marked done.
@@ -472,7 +478,47 @@ enum PagerAppGroup {
             return PagerText.update(name: name, text: page.text, doneBy: doer)
         case .reply, nil:
             return PagerText.alert(name: name, text: page.text, all: page.all, voiceSeconds: page.voice?.seconds)
+        case .reaction:
+            // What they did, "Loved “take 1 tab”", is LF Hub's.
+            return (name, nil)
         }
+    }
+}
+
+/// Fork: Messages' tapbacks, which go on any of Pager's messages, as LF Hub offers them
+/// (HubEngine.Tapbacks): ❤️ 👍 👎 😂 ‼️ ❓, each with its name.
+enum PagerTapback {
+    static let all = ["❤️", "👍", "👎", "😂", "‼️", "❓"]
+
+    static func name(_ emoji: String) -> String {
+        switch emoji {
+        case "❤️": return "Love"
+        case "👍": return "Like"
+        case "👎": return "Dislike"
+        case "😂": return "Haha"
+        case "‼️": return "Emphasize"
+        case "❓": return "Question"
+        default: return emoji
+        }
+    }
+}
+
+/// Fork: the Pager chat on screen, by its button's target, so what comes into it while it shows comes
+/// in quietly, as a message does into the conversation open in Messages; nil for none.
+enum PagerOpenChat {
+    private static let lock = NSLock()
+    private static var current: String?
+
+    static var target: String? {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
+
+    /// Whether `page` goes into the chat on screen: Everyone's, for one to everyone; else theirs.
+    static func shows(_ page: PagePayload) -> Bool {
+        guard let target else { return false }
+        if target == PagerButton.everyone { return page.all }
+        return !page.all && page.from == PagerID.normalized(target)
     }
 }
 
@@ -612,22 +658,6 @@ enum PagerText {
     static func clean(_ raw: String) -> String {
         let words = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         return String(words.joined(separator: " ").prefix(maxLength))
-    }
-
-    /// Fork: a nudge on one of your own messages that has no answer yet, to get it seen: one of these,
-    /// sent as a reply to it, to whom it went.
-    static let nudges = ["❗️", "❓", "👀"]
-
-    /// A nudge's message: the emoji, then what the nudged message said, so its alert says what it is about.
-    static func nudge(_ emoji: String, on message: PagerMessage) -> String {
-        clean("\(emoji) \(message.summary)")
-    }
-
-    /// The nudge emoji `text` starts with; nil for none. Its variation selector, which LF Hub may
-    /// drop, doesn't count.
-    static func nudgeEmoji(in text: String?) -> String? {
-        guard let first = text?.unicodeScalars.first else { return nil }
-        return nudges.first { $0.unicodeScalars.first == first }
     }
 
     /// The alert of a page: "Dad paged you" alone; "Dad: take 1 tab" with a message that fits the
@@ -804,6 +834,36 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     var canceledAt: Date?
     /// How it went for each person it went to: when one of their devices got it, and when they read it.
     var receipts: [Receipt] = []
+    /// Its tapbacks, one a person at most, oldest first.
+    var reactions: [Reaction] = []
+
+    /// A person's tapback on it.
+    struct Reaction: Decodable, Equatable {
+        /// The person, by the hub id of their phone.
+        let person: String
+        let name: String
+        let emoji: String
+        let at: Date
+
+        init(person: String, name: String, emoji: String, at: Date) {
+            self.person = person
+            self.name = name
+            self.emoji = emoji
+            self.at = at
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case person, name, emoji, at
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            person = try PagerID.normalized(c.decode(String.self, forKey: .person))
+            name = try c.decodeIfPresent(String.self, forKey: .name).map(PagerText.shortName) ?? "Someone"
+            emoji = try c.decode(String.self, forKey: .emoji)
+            at = try Date(timeIntervalSince1970: c.decodeIfPresent(Double.self, forKey: .at) ?? 0)
+        }
+    }
 
     struct Receipt: Decodable, Equatable {
         /// The person, by the hub id of their phone.
@@ -827,7 +887,7 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt, canceledAt
-        case receipts
+        case receipts, reactions
     }
 
     init(from decoder: Decoder) throws {
@@ -846,6 +906,12 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         doneAt = try c.decodeIfPresent(Double.self, forKey: .doneAt).map { Date(timeIntervalSince1970: $0) }
         canceledAt = try c.decodeIfPresent(Double.self, forKey: .canceledAt).map { Date(timeIntervalSince1970: $0) }
         receipts = try c.decodeIfPresent([Receipt].self, forKey: .receipts) ?? []
+        reactions = (try c.decodeIfPresent([Reaction].self, forKey: .reactions) ?? []).sorted { $0.at < $1.at }
+    }
+
+    /// The tapback `me` put on it; nil for none.
+    func tapback(by me: String?) -> String? {
+        reactions.first { $0.person == me }?.emoji
     }
 
     var isDone: Bool { doneBy != nil }
@@ -966,24 +1032,6 @@ struct PagerConversation: Equatable {
         return message.from == them && message.to == me || message.from == me && message.to == them
     }
 
-    /// The nudges, by the id of the message each is on: its emoji, each once, in the order first
-    /// sent; and the nudges' own ids. A nudge is a reply its sender put on a message of theirs, an
-    /// emoji and then what that said: its alert gets attention, and in the chat it sits on that
-    /// message, as a tapback does in Messages, rather than as a message of its own.
-    var nudges: (on: [String: [String]], ids: Set<String>) {
-        let senders = Dictionary(messages.map { ($0.id, $0.from) }, uniquingKeysWith: { first, _ in first })
-        var on: [String: [String]] = [:]
-        var ids: Set<String> = []
-        for message in messages {
-            guard message.reply, let about = message.about, senders[about] == message.from,
-                  let emoji = PagerText.nudgeEmoji(in: message.text)
-            else { continue }
-            ids.insert(message.id)
-            if on[about]?.contains(emoji) != true { on[about, default: []].append(emoji) }
-        }
-        return (on, ids)
-    }
-
     /// `button`'s chat, oldest first, as a conversation reads.
     func chat(for button: PagerButton) -> [PagerMessage] {
         let everyone = everyonePages
@@ -1005,6 +1053,18 @@ struct PagerConversation: Equatable {
     /// theirs to cancel.
     func waiting(for button: PagerButton) -> [PagerMessage] {
         thread(for: button).filter { $0.isOpen && $0.from == me }
+    }
+
+    /// This person's tapback `emoji` on message `id`, in place of theirs there, or none with nil, until
+    /// LF Hub's list says so too.
+    func reacting(_ id: String, emoji: String?) -> PagerConversation {
+        guard let me, let index = messages.firstIndex(where: { $0.id == PagerID.normalized(id) }) else { return self }
+        var marked = self
+        marked.messages[index].reactions.removeAll { $0.person == me }
+        if let emoji {
+            marked.messages[index].reactions.append(PagerMessage.Reaction(person: me, name: "You", emoji: emoji, at: Date()))
+        }
+        return marked
     }
 
     /// The page `id` canceled, until LF Hub's list says so too.

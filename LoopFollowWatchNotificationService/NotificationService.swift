@@ -57,6 +57,13 @@ final class NotificationService: UNNotificationServiceExtension {
                 deliver(content)
                 return
             }
+            // A tapback, "Loved “take 1 tab”", LF Hub's words, named as this watch names the person:
+            // once, with nothing to answer and no more alerts to follow.
+            if page.kind == .reaction {
+                content.title = PagerAppGroup.alert(for: page).title
+                deliver(content)
+                return
+            }
             PagerAppGroup.received(page)
             if page.voice != nil {
                 PagerAppGroup.noteVoiceAlert(pageID: page.id, requestID: request.identifier, at: page.at)

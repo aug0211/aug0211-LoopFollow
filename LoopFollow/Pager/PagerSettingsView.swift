@@ -781,6 +781,20 @@ final class PhonePagerInbox: ObservableObject {
         }
     }
 
+    /// This person's tapback on a message: `emoji`, or off with nil. It shows at once; LF Hub tells
+    /// whoever sent the message, or, on one's own, those it went to.
+    func react(_ id: String, emoji: String?) async -> Bool {
+        let before = conversation
+        conversation = conversation?.reacting(id, emoji: emoji)
+        do {
+            try await HubClient.shared.pagerReact(id, emoji: emoji)
+            return true
+        } catch {
+            conversation = before
+            return false
+        }
+    }
+
     /// The pages from `button`'s person, or from anyone with everyone, still to be marked done here.
     func open(for button: PagerButton) -> [PagerMessage] {
         conversation?.open(for: button) ?? []
@@ -1489,9 +1503,11 @@ private struct PhonePagerView: View {
 /// Fork: the iPhone Pager's message button: the chat with a button's person, or Everyone, the
 /// family's group chat, as in Messages. Oldest at the top, newest at the bottom by the message field;
 /// this person's messages on the right in blue, the others' on the left in the color of their Pager
-/// button, with their photo and name. A page to this person still open has ✅ Done under it; a long press on one of theirs
-/// still open cancels it. Their newest message says how it went, Sent, Delivered or Read; a page
-/// marked done says by whom. The Quick Messages sit above the message field.
+/// button, with their photo and name. A page to this person still open has ✅ Done under it. Their
+/// newest message says how it went, Sent, Delivered or Read; a page marked done says by whom. Touch
+/// and hold any message, or right click it on a Mac, for Messages' tapbacks, ✅ Done first on a page to
+/// do, then the Quick Replies, Reply…, Copy, and Cancel Page on one's own still open. The Quick Messages
+/// sit above the message field.
 private struct PhonePagerConversationView: View {
     let button: PagerButton
     /// The button's name.
@@ -1511,16 +1527,22 @@ private struct PhonePagerConversationView: View {
     @State private var confirming: PagerMessage?
     /// The message the field's next message replies to, from Reply… on it.
     @State private var replyingTo: PagerMessage?
-    /// Nudges going out, by the message each is on, which shows them at once.
-    @State private var nudgesGoing: [String: [String]] = [:]
+    /// The message touched and held, with its tapbacks and what else can be done with it.
+    @State private var held: PagerMessage?
+    /// Where it was on screen.
+    @State private var heldFrame: CGRect = .zero
+    /// Where each message is on screen, kept without redrawing the chat as it scrolls.
+    @State private var frames = BubbleFrames()
+
+    private final class BubbleFrames {
+        var rects: [String: CGRect] = [:]
+    }
 
     private static let bottom = "bottom"
 
     var body: some View {
         let me = inbox.conversation?.me
-        // Nudges sit on the messages they nudge, not in the chat as messages of their own.
-        let nudges = inbox.conversation?.nudges ?? (on: [:], ids: [])
-        let chat = (inbox.conversation?.chat(for: button) ?? []).filter { !nudges.ids.contains($0.id) }
+        let chat = inbox.conversation?.chat(for: button) ?? []
         let going = outgoing.filter { !arrived($0) }
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         ScrollViewReader { proxy in
@@ -1542,8 +1564,7 @@ private struct PhonePagerConversationView: View {
                         if Self.startsTime(message, after: previous) {
                             timeHeader(message.at)
                         }
-                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine,
-                                   nudges: Self.merged(nudges.on[message.id] ?? [], nudgesGoing[message.id] ?? []))
+                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine)
                     }
                     ForEach(going) { item in
                         outgoingRow(item)
@@ -1603,9 +1624,17 @@ private struct PhonePagerConversationView: View {
         } message: { _ in
             Text("Their alert changes to Canceled, quietly.")
         }
+        // A message touched and held, over everything, as in Messages.
+        .fullScreenCover(item: $held) { message in
+            tapbackOverlay(message, me: me)
+                .presentationBackground(.clear)
+        }
         // LF Hub's bundle tells the open app at once when a page comes, is read, done or canceled,
         // and the conversation is read again then; here only when it never was.
         .task { if inbox.conversation == nil { inbox.load() } }
+        // While it shows, what comes into it comes in quietly, as in Messages.
+        .onAppear { PagerOpenChat.target = button.target }
+        .onDisappear { if PagerOpenChat.target == button.target { PagerOpenChat.target = nil } }
         // What shows here, sent to this person, they have now read.
         .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }
     }
@@ -1631,10 +1660,10 @@ private struct PhonePagerConversationView: View {
     /// with who sent it. Under it, ✅ Done for a page to do, and how it went.
     @ViewBuilder
     private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
-                            newest: Bool, nudges: [String]) -> some View
+                            newest: Bool) -> some View
     {
         let mine = message.from == me
-        let tapbacks = message.isDone || !nudges.isEmpty
+        let tapbacks = message.isDone || !message.reactions.isEmpty
         let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
         let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
@@ -1645,8 +1674,8 @@ private struct PhonePagerConversationView: View {
                     .foregroundStyle(.secondary)
                     .padding(.leading, 50)
             }
-            // What a reply answers, but for a nudge, which says it itself.
-            if message.reply, let quoted = answered(message), !(message.text ?? "").contains(quoted.summary) {
+            // What a reply answers.
+            if message.reply, let quoted = answered(message) {
                 Label(quoted.summary, systemImage: "arrowshape.turn.up.left.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1657,28 +1686,24 @@ private struct PhonePagerConversationView: View {
             HStack(alignment: .bottom, spacing: 12) {
                 if mine { Spacer(minLength: 56) }
                 if !mine { avatar(message, shown: endsRun) }
-                bubble(message, mine: mine, tail: endsRun, nudges: nudges)
+                bubble(message, mine: mine, tail: endsRun, me: me)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.rects[message.id] = $0 }
+                #if targetEnvironment(macCatalyst)
                     .contextMenu { menu(message, me: me) }
+                #else
+                    .onLongPressGesture(minimumDuration: 0.3) { hold(message) }
+                #endif
                 if !mine { Spacer(minLength: 56) }
             }
             under(message, mine: mine, me: me, newest: newest)
                 .padding(mine ? .trailing : .leading, mine ? 8 : 50)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, startsRun || tapbacks ? 10 : 0)
+        .padding(.top, (startsRun ? 10 : 0) + (tapbacks ? 14 : 0))
         .padding(.bottom, hasUnder(message, mine: mine, me: me, newest: newest) ? 6 : 0)
     }
 
-    /// Each emoji once, those already on the message first.
-    private static func merged(_ shown: [String], _ going: [String]) -> [String] {
-        var all = shown
-        for emoji in going where !all.contains(emoji) {
-            all.append(emoji)
-        }
-        return all
-    }
-
-    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool, nudges: [String]) -> some View {
+    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool, me: String?) -> some View {
         // Theirs in the color of their Pager button; gray for someone without one.
         let hex = mine ? nil : senderColor(message)
         let fill = mine ? Color.blue : hex.map(PagerSettingsView.color) ?? Color(.systemGray5)
@@ -1690,12 +1715,13 @@ private struct PhonePagerConversationView: View {
             .padding(.vertical, 8)
             .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
             .overlay(alignment: mine ? .topLeading : .topTrailing) {
-                // Its nudges and ✅ once done, on its outer top corner, as tapbacks sit in Messages.
-                if message.isDone || !nudges.isEmpty {
-                    PagerTapbacks(emojis: nudges, done: message.isDone, size: 20, ring: Color(.systemBackground))
-                        .alignmentGuide(.leading) { $0[.trailing] - 12 }
-                        .alignmentGuide(.trailing) { $0[.leading] + 12 }
-                        .offset(y: -10)
+                // Its tapbacks, and ✅ once done, on its outer top corner, as in Messages.
+                if message.isDone || !message.reactions.isEmpty {
+                    PagerTapbacks(reactions: message.reactions, me: me, done: message.isDone, size: 28,
+                                  ring: Color(.systemBackground), onRight: mine)
+                        .alignmentGuide(.leading) { $0[.trailing] - 14 }
+                        .alignmentGuide(.trailing) { $0[.leading] + 14 }
+                        .offset(y: -18)
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
@@ -1746,10 +1772,26 @@ private struct PhonePagerConversationView: View {
             || (mine && newest)
     }
 
-    /// A long press, or a right click on a Mac, on a message: reply to someone else's with a Quick
-    /// Reply or one of your own; copy it; mark a page to do done; cancel one of yours still open.
+    /// A right click on a Mac: the tapbacks, ✅ Done first on a page to do; a Quick Reply or one of your
+    /// own to someone else's; copy it; cancel one of yours still open.
     @ViewBuilder
     private func menu(_ message: PagerMessage, me: String?) -> some View {
+        Section {
+            if canDone(message, me: me) {
+                Button {
+                    markDone(message)
+                } label: {
+                    Label("Done", systemImage: "checkmark.circle")
+                }
+            }
+            ForEach(PagerTapback.all, id: \.self) { emoji in
+                Button {
+                    react(message, with: emoji)
+                } label: {
+                    Text("\(emoji)  \(PagerTapback.name(emoji))\(message.tapback(by: me) == emoji ? "  ✓" : "")")
+                }
+            }
+        }
         if message.from != me {
             Menu {
                 ForEach(Array(settings.replies.enumerated()), id: \.offset) { _, reply in
@@ -1770,22 +1812,6 @@ private struct PhonePagerConversationView: View {
                 UIPasteboard.general.string = text
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
-            }
-        }
-        if message.isOpen, message.from != me, message.to == nil || message.to == me {
-            Button {
-                markDone(message)
-            } label: {
-                Label("Mark Done", systemImage: "checkmark.circle")
-            }
-        }
-        if message.from == me, !message.isCanceled {
-            Menu {
-                ForEach(PagerText.nudges, id: \.self) { emoji in
-                    Button(emoji) { nudge(message, with: emoji) }
-                }
-            } label: {
-                Label("Nudge", systemImage: "hand.wave")
             }
         }
         if message.isOpen, message.from == me {
@@ -1946,30 +1972,65 @@ private struct PhonePagerConversationView: View {
         send(text, to: answered?.from ?? button.target, about: answered?.id)
     }
 
-    /// A nudge on one of this person's messages: a reply to it, to whom it went, everyone for a page to
-    /// everyone, which says what it is about.
-    /// A nudge on one of this person's messages: it sits on the message at once, as a tapback, and goes
-    /// to whom the message went as a reply to it, whose alert says what it's about.
-    private func nudge(_ message: PagerMessage, with emoji: String) {
+    // MARK: Tapbacks
+
+    /// A page to this person, still open: theirs to mark done.
+    private func canDone(_ message: PagerMessage, me: String?) -> Bool {
+        message.isOpen && message.from != me && (message.to == nil || message.to == me)
+    }
+
+    /// A tapback, as Messages does it: the same one again takes it off.
+    private func react(_ message: PagerMessage, with emoji: String) {
+        let next = message.tapback(by: inbox.conversation?.me) == emoji ? nil : emoji
         problem = nil
-        nudgesGoing[message.id, default: []].append(emoji)
         Task { @MainActor in
-            let outcome = await PhonePager.shared.page(to: message.to ?? PagerButton.everyone,
-                                                       text: PagerText.nudge(emoji, on: message), about: message.id)
-            switch outcome {
-            case .sent:
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                // LF Hub's list has it by now; it shows from there.
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-            case let .failed(why):
+            if await inbox.react(message.id, emoji: next) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } else {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                problem = "Nudge not sent: \(why)"
-            }
-            if var going = nudgesGoing[message.id], let index = going.firstIndex(of: emoji) {
-                going.remove(at: index)
-                nudgesGoing[message.id] = going.isEmpty ? nil : going
+                problem = "Tapback not sent"
             }
         }
+    }
+
+    /// A message touched and held: it comes up over the chat where it was, as in Messages.
+    private func hold(_ message: PagerMessage) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        composing = false
+        heldFrame = frames.rects[message.id] ?? .zero
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { held = message }
+    }
+
+    private func letGo() {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { held = nil }
+    }
+
+    private func tapbackOverlay(_ message: PagerMessage, me: String?) -> some View {
+        let mine = message.from == me
+        return PagerTapbackOverlay(
+            frame: heldFrame,
+            mine: mine,
+            current: message.tapback(by: me),
+            canDone: canDone(message, me: me),
+            replies: mine ? [] : settings.replies,
+            canCopy: !(message.text ?? "").isEmpty,
+            canCancel: message.isOpen && mine,
+            bubble: { bubble(message, mine: mine, tail: true, me: me) },
+            onTapback: { react(message, with: $0) },
+            onDone: { markDone(message) },
+            onReply: { sendText($0, replyingTo: message) },
+            onReplyTyped: {
+                replyingTo = message
+                composing = true
+            },
+            onCopy: { UIPasteboard.general.string = message.text },
+            onCancel: { confirming = message },
+            onClose: letGo
+        )
     }
 
     private func send(_ text: String, to target: String, about: String?) {
@@ -2090,6 +2151,167 @@ private struct PhonePagerConversationView: View {
 }
 
 /// Fork: the Pager message field's capsule: glass on iOS 26, a soft fill before.
+/// Fork: a message touched and held on the iPhone, as Messages shows one: the chat blurred behind, the
+/// message where it was, the tapbacks over it in a bar, ✅ Done first for a page to do, this person's own
+/// in blue; under it, the Quick Replies, Reply…, Copy, and Cancel Page for one's own still open. A tap
+/// anywhere else puts it away. Everything moves up as one when the message sits too low for the rest.
+private struct PagerTapbackOverlay<Bubble: View>: View {
+    /// Where the message is on screen.
+    let frame: CGRect
+    let mine: Bool
+    /// This person's tapback on it.
+    let current: String?
+    let canDone: Bool
+    let replies: [String]
+    let canCopy: Bool
+    let canCancel: Bool
+    @ViewBuilder let bubble: () -> Bubble
+    let onTapback: (String) -> Void
+    let onDone: () -> Void
+    let onReply: (String) -> Void
+    let onReplyTyped: () -> Void
+    let onCopy: () -> Void
+    let onCancel: () -> Void
+    let onClose: () -> Void
+
+    @State private var shown = false
+
+    private static let barHeight: CGFloat = 56
+    private static let rowHeight: CGFloat = 46
+    private static let menuWidth: CGFloat = 260
+    private static let gap: CGFloat = 10
+
+    private var rows: Int { replies.count + (mine ? 0 : 1) + (canCopy ? 1 : 0) + (canCancel ? 1 : 0) }
+
+    var body: some View {
+        GeometryReader { space in
+            let origin = space.frame(in: .global).origin
+            let menuHeight = min(CGFloat(rows) * Self.rowHeight, space.size.height * 0.45)
+            let low = space.size.height - menuHeight - Self.gap - frame.height
+            let top = min(max(frame.minY - origin.y, Self.barHeight + Self.gap), max(low, Self.barHeight + Self.gap))
+            let side = mine ? frame.maxX - origin.x - Self.menuWidth / 2 : frame.minX - origin.x + Self.menuWidth / 2
+            let menuX = min(max(side, Self.menuWidth / 2 + 12), space.size.width - Self.menuWidth / 2 - 12)
+            ZStack(alignment: .topLeading) {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea()
+                    .opacity(shown ? 1 : 0)
+                    .onTapGesture(perform: close)
+                bar
+                    .scaleEffect(shown ? 1 : 0.5, anchor: mine ? .bottomTrailing : .bottomLeading)
+                    .opacity(shown ? 1 : 0)
+                    .position(x: space.size.width / 2, y: top - Self.gap - Self.barHeight / 2)
+                bubble()
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX - origin.x, y: top + frame.height / 2)
+                if rows > 0 {
+                    menu
+                        .frame(width: Self.menuWidth, height: menuHeight)
+                        .scaleEffect(shown ? 1 : 0.5, anchor: mine ? .topTrailing : .topLeading)
+                        .opacity(shown ? 1 : 0)
+                        .position(x: menuX, y: top + frame.height + Self.gap + menuHeight / 2)
+                }
+            }
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { shown = true }
+        }
+    }
+
+    /// The tapbacks in a glass capsule, as Messages' bar.
+    private var bar: some View {
+        HStack(spacing: 2) {
+            if canDone {
+                Button { act(onDone) } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 30))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .green)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Done")
+            }
+            ForEach(PagerTapback.all, id: \.self) { emoji in
+                Button { act { onTapback(emoji) } } label: {
+                    Text(emoji)
+                        .font(.system(size: 27))
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.blue).opacity(current == emoji ? 1 : 0))
+                }
+                .accessibilityLabel(PagerTapback.name(emoji))
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .frame(height: Self.barHeight)
+        .modifier(PagerGlass(shape: Capsule()))
+    }
+
+    /// What else, in a glass panel, as Messages' menu.
+    private var menu: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Array(replies.enumerated()), id: \.offset) { _, reply in
+                    row(reply, symbol: "arrowshape.turn.up.left") { onReply(reply) }
+                }
+                if !mine {
+                    row("Reply…", symbol: "keyboard", action: onReplyTyped)
+                }
+                if canCopy {
+                    row("Copy", symbol: "doc.on.doc", action: onCopy)
+                }
+                if canCancel {
+                    row("Cancel Page", symbol: "xmark.circle", role: .destructive, action: onCancel)
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .modifier(PagerGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
+    }
+
+    private func row(_ title: String, symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role) { act(action) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .frame(width: 24)
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.body)
+            .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 16)
+            .frame(height: Self.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Puts it away, then does what was chosen.
+    private func act(_ action: @escaping () -> Void) {
+        close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: action)
+    }
+
+    private func close() {
+        withAnimation(.easeOut(duration: 0.18)) { shown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: onClose)
+    }
+}
+
+/// Liquid Glass where iOS has it; a material before.
+private struct PagerGlass<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+        }
+    }
+}
+
 private struct PagerComposerBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
