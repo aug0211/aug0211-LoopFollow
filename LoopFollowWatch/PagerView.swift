@@ -10,9 +10,9 @@ import WatchKit
 /// set time, with a ring filling around it and a tap on the wrist each second, starts a voice
 /// message, the button turning red; letting go sends it with the page. Letting go sooner is a tap;
 /// starting to drag sends nothing. The message button, in the bottom corner, opens the conversation
-/// with the button's person: their pages still open, to mark ✅ Done, the Quick Messages and Say or
-/// Type…, and the last day's pages and replies. A badge on a button counts its person's pages still
-/// open.
+/// with the button's person: their pages still open, to mark ✅ Done, this person's own, to cancel,
+/// the Quick Messages and Say or Type…, and the last day's pages and replies. A badge on a button
+/// counts its person's pages still open.
 struct PagerView: View {
     @ObservedObject private var pager = WatchPager.shared
     /// The target of the button in the middle.
@@ -499,9 +499,10 @@ private struct PressReporting: ButtonStyle {
 }
 
 /// Fork: the message button's conversation with a button's person, or with everyone: their pages
-/// still open, each with ✅ Done; the Quick Messages, in the order set on the iPhone, then Say or
-/// Type…, for the watch's dictation, Scribble or keyboard, any of which pages at once; and the last
-/// day's pages and replies, each page with whether it is done, and by whom.
+/// still open, each with ✅ Done; this person's own still open, each with Cancel Page; the Quick
+/// Messages, in the order set on the iPhone, then Say or Type…, for the watch's dictation, Scribble
+/// or keyboard, any of which pages at once; and the last day's pages and replies, each page with
+/// whether it is done, and by whom, or canceled.
 private struct PagerConversationSheet: View {
     @ObservedObject private var pager = WatchPager.shared
     let button: PagerButton
@@ -509,15 +510,20 @@ private struct PagerConversationSheet: View {
     let name: String
     let send: (String) -> Void
 
-    /// Pages being marked done.
+    /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
     /// Why a page could not be marked done.
     @State private var problem: String?
+    /// Why a page could not be canceled.
+    @State private var cancelProblem: String?
+    /// The page Cancel Page asks about.
+    @State private var confirming: PagerMessage?
 
     var body: some View {
         let open = pager.open(for: button)
-        let openIDs = Set(open.map(\.id))
-        let earlier = (pager.conversation?.thread(for: button) ?? []).filter { !openIDs.contains($0.id) }
+        let waiting = pager.conversation?.waiting(for: button) ?? []
+        let shown = Set((open + waiting).map(\.id))
+        let earlier = (pager.conversation?.thread(for: button) ?? []).filter { !shown.contains($0.id) }
         NavigationStack {
             List {
                 if !open.isEmpty {
@@ -530,6 +536,19 @@ private struct PagerConversationSheet: View {
                     } footer: {
                         if let problem {
                             Text(problem).foregroundStyle(.red)
+                        }
+                    }
+                }
+                if !waiting.isEmpty {
+                    Section {
+                        ForEach(waiting) { message in
+                            waitingRow(message)
+                        }
+                    } header: {
+                        Text("Waiting")
+                    } footer: {
+                        if let cancelProblem {
+                            Text(cancelProblem).foregroundStyle(.red)
                         }
                     }
                 }
@@ -551,7 +570,7 @@ private struct PagerConversationSheet: View {
                         if !text.isEmpty { send(text) }
                     }
                 } header: {
-                    if !open.isEmpty { Text("Send") }
+                    if !open.isEmpty || !waiting.isEmpty { Text("Send") }
                 }
                 if !earlier.isEmpty {
                     Section {
@@ -565,7 +584,61 @@ private struct PagerConversationSheet: View {
             }
             .navigationTitle(name.isEmpty ? "Messages" : name)
         }
+        .confirmationDialog("Cancel this page?", isPresented: Binding(
+            get: { confirming != nil },
+            set: { if !$0 { confirming = nil } }
+        ), presenting: confirming) { message in
+            Button("Cancel Page", role: .destructive) { cancel(message) }
+            Button("Keep", role: .cancel) {}
+        } message: { _ in
+            Text("An alert tells them it's canceled.")
+        }
         .onAppear { pager.loadConversation() }
+    }
+
+    /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.
+    private func waitingRow(_ message: PagerMessage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            caption(message)
+            Text(message.summary)
+                .font(.body.weight(.semibold))
+                .lineLimit(5)
+            Text("Not done yet")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button(role: .destructive) {
+                confirming = message
+            } label: {
+                Label(marking.contains(message.id) ? "Canceling…" : "Cancel Page", systemImage: "xmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .disabled(marking.contains(message.id))
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func cancel(_ message: PagerMessage) {
+        confirming = nil
+        guard !marking.contains(message.id) else { return }
+        marking.insert(message.id)
+        cancelProblem = nil
+        Task { @MainActor in
+            let result = await pager.cancel(message.id)
+            marking.remove(message.id)
+            switch result {
+            case .canceled:
+                WKInterfaceDevice.current().play(.success)
+            case let .done(name):
+                WKInterfaceDevice.current().play(.click)
+                cancelProblem = "Already done by \(name ?? "someone")"
+            case let .failed(why):
+                WKInterfaceDevice.current().play(.failure)
+                cancelProblem = why
+            }
+        }
     }
 
     /// A page to mark done: who sent it and when, what it said, and ✅ Done.
@@ -631,6 +704,9 @@ private struct PagerConversationSheet: View {
                 WKInterfaceDevice.current().play(.success)
             case .already:
                 WKInterfaceDevice.current().play(.click)
+            case .canceled:
+                WKInterfaceDevice.current().play(.click)
+                problem = "Canceled by its sender"
             case let .failed(why):
                 WKInterfaceDevice.current().play(.failure)
                 problem = why

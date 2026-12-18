@@ -622,6 +622,16 @@ final class WatchHub: ObservableObject {
         case done
         /// Someone had marked it done already: their name on LF Hub.
         case already(String?)
+        /// Its sender had canceled it.
+        case canceled
+        case failed(String)
+    }
+
+    /// Fork: how canceling a page went.
+    enum CancelResult: Equatable {
+        case canceled
+        /// One of the people it went to had marked it done: their name on LF Hub.
+        case done(String?)
         case failed(String)
     }
 
@@ -634,11 +644,35 @@ final class WatchHub: ObservableObject {
             switch code {
             case 200:
                 let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                if body?["canceled"] as? Bool == true { return .canceled }
                 return body?["already"] as? Bool == true ? .already(body?["doneByName"] as? String) : .done
             case 401:
                 removed(joined)
                 return .failed("Not on LF Hub")
             case 403: return .failed("Not a page to you")
+            case 404: return .failed("More than a day old")
+            default: return .failed(Self.problem(code, data))
+            }
+        } catch {
+            return .failed("No connection to LF Hub")
+        }
+    }
+
+    /// Fork: Pager. Cancels page `pageID`, which this person sent: LF Hub tells the people it went
+    /// to, as loud as the page.
+    func cancel(pageID: String) async -> CancelResult {
+        guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
+        do {
+            let (data, code) = try await Self.call("POST", "/v1/pager/cancel/\(PagerID.normalized(pageID))",
+                                                   hubURL: joined.hubURL, key: key)
+            switch code {
+            case 200:
+                let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                return body?["canceled"] as? Bool == true ? .canceled : .done(body?["doneByName"] as? String)
+            case 401:
+                removed(joined)
+                return .failed("Not on LF Hub")
+            case 403: return .failed("Not a page you sent")
             case 404: return .failed("More than a day old")
             default: return .failed(Self.problem(code, data))
             }

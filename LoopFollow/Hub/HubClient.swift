@@ -817,11 +817,20 @@ final class HubClient {
     }
 
     /// Fork: Pager. Marks a page done; LF Hub tells its sender. Whether someone had marked it done
-    /// already, and their name.
-    func pagerDone(_ pageID: String) async throws -> (already: Bool, by: String?) {
+    /// already, and their name; whether its sender had canceled it.
+    func pagerDone(_ pageID: String) async throws -> (already: Bool, by: String?, canceled: Bool) {
         let data = try await send("POST", "/v1/pager/done/\(PagerID.normalized(pageID))")
         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return (answer?["already"] as? Bool ?? false, answer?["doneByName"] as? String)
+        return (answer?["already"] as? Bool ?? false, answer?["doneByName"] as? String,
+                answer?["canceled"] as? Bool ?? false)
+    }
+
+    /// Fork: Pager. Cancels a page this phone's person sent; LF Hub tells the people it went to.
+    /// Whether it is canceled; when it is not, who had marked it done.
+    func pagerCancel(_ pageID: String) async throws -> (canceled: Bool, doneBy: String?) {
+        let data = try await send("POST", "/v1/pager/cancel/\(PagerID.normalized(pageID))")
+        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (answer?["canceled"] as? Bool ?? false, answer?["doneByName"] as? String)
     }
 
     /// Fork: Pager. This phone's person's pages and replies of the last day.
