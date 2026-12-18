@@ -1472,16 +1472,18 @@ private struct PhonePagerConversationSheet: View {
                         }
                     }
                 }
-                Section {
-                    ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
-                        Button {
-                            send(message)
-                        } label: {
-                            Text(message).foregroundStyle(.primary)
+                if !settings.messages.isEmpty {
+                    Section {
+                        ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
+                            Button {
+                                send(message)
+                            } label: {
+                                Text(message).foregroundStyle(.primary)
+                            }
                         }
+                    } header: {
+                        Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
                     }
-                } header: {
-                    Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
                 }
                 if !earlier.isEmpty {
                     Section {
@@ -1521,24 +1523,29 @@ private struct PhonePagerConversationSheet: View {
         .onAppear { inbox.load() }
     }
 
-    /// A message to say, with the keyboard's microphone, or type; it pages at once.
+    /// A message to say, with the keyboard's microphone, or type; it pages at once. A capsule with
+    /// its send button inside, as in Messages.
     private var composer: some View {
-        HStack(spacing: 10) {
-            TextField("Say or type a message", text: $draft)
-                .textFieldStyle(.roundedBorder)
+        let canSend = !PagerText.clean(draft).isEmpty
+        return HStack(spacing: 6) {
+            TextField(button.pagesEveryone ? "Message everyone" : "Message \(name)", text: $draft)
                 .submitLabel(.send)
                 .onSubmit(sendDraft)
+                .padding(.leading, 16)
+                .padding(.vertical, 11)
             Button(action: sendDraft) {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.title)
+                    .font(.system(size: 30))
+                    .foregroundStyle(canSend ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.borderless)
-            .disabled(PagerText.clean(draft).isEmpty)
+            .disabled(!canSend)
             .accessibilityLabel("Send")
+            .padding(.trailing, 5)
         }
+        .modifier(PagerComposerBackground())
         .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.bottom, 8)
     }
 
     /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.
@@ -1673,6 +1680,17 @@ private struct PhonePagerConversationSheet: View {
         let text = PagerText.clean(draft)
         guard !text.isEmpty else { return }
         send(text)
+    }
+}
+
+/// Fork: the Pager message field's capsule: glass on iOS 26, a soft fill before.
+private struct PagerComposerBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(Capsule().fill(Color(.tertiarySystemFill)))
+        }
     }
 }
 

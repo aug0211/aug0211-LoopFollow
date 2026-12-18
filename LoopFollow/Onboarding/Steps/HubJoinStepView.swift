@@ -166,7 +166,7 @@ struct HubJoinStepView: View {
                 choiceRow("Copy settings from \(device.name)", detail: "Starts with the same alarms and settings.",
                           .copy(device.id))
             }
-            ForEach(devices.filter { $0.role != .admin }) { device in
+            ForEach(devices.filter { $0.role != .admin && !HubClient.isMac }) { device in // Fork: a Mac replaces no device
                 choiceRow("Replace \(device.name)",
                           detail: "This replaces my old phone. It takes over its alarms and settings.", .replace(device.id))
                 {

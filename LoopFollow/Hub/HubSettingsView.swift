@@ -325,10 +325,11 @@ struct HubSettingsView: View {
                 if invite == nil { Text("A new hub: connecting creates the patient.") }
             }
         } else {
-            let replaceable = invite == nil ? devices : devices.filter { $0.role != .admin }
+            let replaceable: [HubClient.Device] = HubClient.isMac ? [] : invite == nil ? devices : devices.filter { $0.role != .admin } // Fork: a Mac replaces no device
             Section(
-                header: Text("This Phone"),
-                footer: Text("Replace a phone you no longer use, or copy another phone's alarms to this one.")
+                header: Text(HubClient.isMac ? "This Mac" : "This Phone"), // Fork
+                footer: Text(HubClient.isMac ? "Copy another device's alarms to this Mac, or join as a new device." // Fork
+                    : "Replace a phone you no longer use, or copy another phone's alarms to this one.")
             ) {
                 ForEach(replaceable) { device in
                     joinRow("Replace \(device.name)", detail: deviceDetail(device), .replace(device.id),
