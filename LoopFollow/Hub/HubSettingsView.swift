@@ -47,6 +47,8 @@ struct HubSettingsView: View {
     @State private var users: HubClient.Users? // Fork: users, each with their devices
     @State private var renaming: HubClient.User? // Fork
     @State private var newUserName = "" // Fork
+    @State private var deviceToRename: HubClient.Device? // Fork: an admin renames a device
+    @State private var newDeviceName = "" // Fork
     @State private var photoUser: HubClient.User? // Fork: a user's photo being chosen
     @State private var photosInfo: String? // Fork: how sending this device's photos went
     @State private var deviceToRemove: HubClient.Device?
@@ -143,6 +145,10 @@ struct HubSettingsView: View {
                 await reload()
             }
         }
+        // Fork: a device or user renamed, or a photo changed, anywhere: the lists follow at once.
+        .onReceive(NotificationCenter.default.publisher(for: HubPeople.changed)) { _ in
+            Task { await reload() }
+        }
         .sheet(isPresented: $scanningInvite) {
             SimpleQRCodeScannerView { result in
                 // The scanner can report a code more than once before it stops.
@@ -210,6 +216,17 @@ struct HubSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { user in
                 Text("Pages, replies and Pager show \(user.me ? "your" : "this") name on every device. At most \(HubClient.userNameLimit) characters.")
+            }
+            // Fork: an admin renames a device; every device shows the new name.
+            .alert("Rename Device", isPresented: Binding(get: { deviceToRename != nil }, set: { if !$0 { deviceToRename = nil } }),
+                   presenting: deviceToRename)
+            { device in
+                TextField("Name", text: $newDeviceName)
+                    .textInputAutocapitalization(.words)
+                Button("Save") { Task { await renameDevice(device, to: newDeviceName) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Every device on LF Hub shows the new name at once. A person without a name of their own goes by their phone's.")
             }
             // Fork: a user's photo, for every device of the hub.
             .sheet(item: $photoUser) { user in
@@ -571,7 +588,7 @@ struct HubSettingsView: View {
     @ViewBuilder
     private func deviceEntry(_ device: HubClient.Device, kind: String? = nil, grouped: Bool = false) -> some View {
         let claimable = macs[device.id] != nil && !HubClient.isMac // Fork
-        if claimable || (isAdmin && (device.current != true || (offers("roles") && device.role != nil))) {
+        if claimable || (isAdmin && (offers("deviceNames") || device.current != true || (offers("roles") && device.role != nil))) { // Fork: rename
             Menu {
                 deviceActions(device)
             } label: {
@@ -586,6 +603,13 @@ struct HubSettingsView: View {
     @ViewBuilder
     private func deviceActions(_ device: HubClient.Device) -> some View {
         if let mac = macs[device.id], !HubClient.isMac { macActions(device, mac) } // Fork
+        if isAdmin, offers("deviceNames") { // Fork: an admin renames any device
+            Button("Rename…") {
+                newDeviceName = device.name
+                deviceToRename = device
+            }
+            .tint(.gray)
+        }
         if isAdmin {
             if offers("roles"), let role = device.role {
                 Button(role == .admin ? "Make Member" : "Make Admin") {
@@ -860,6 +884,18 @@ struct HubSettingsView: View {
             return
         }
         await run("Couldn't Rename \(user.name)") { try await HubClient.shared.renameUser(user.id, to: trimmed) }
+        await reload()
+    }
+
+    /// Fork: an admin renames a device, at most 64 characters; LF Hub tells every open app.
+    private func renameDevice(_ device: HubClient.Device, to name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != device.name else { return }
+        guard trimmed.count <= 64 else {
+            actionError = ActionError(title: "Name Too Long", message: "A device's name has at most 64 characters.")
+            return
+        }
+        await run("Couldn't Rename \(device.name)") { try await HubClient.shared.renameDevice(device.id, to: trimmed) }
         await reload()
     }
 

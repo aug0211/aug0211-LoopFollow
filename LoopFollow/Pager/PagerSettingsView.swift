@@ -260,11 +260,17 @@ enum HubPeople {
     private static let every: TimeInterval = 15 * 60
     private static var readAt: Date?
 
-    /// Reads the users from LF Hub, at most every 15 minutes unless `now`; quiet when it can't.
+    /// Posted when LF Hub says a user or device changed, a name or a photo, so the lists that show
+    /// them read them again.
+    static let changed = Notification.Name("HubPeopleChanged")
+
+    /// Reads the users from LF Hub, at most every 15 minutes unless `now`, as when LF Hub says they
+    /// changed; quiet when it can't.
     static func refresh(now: Bool = false) async {
         guard HubClient.shared.isConnected else { return }
         if !now, let readAt, Date().timeIntervalSince(readAt) < every { return }
         readAt = Date()
+        if now { NotificationCenter.default.post(name: changed, object: nil) }
         guard let list = try? await HubClient.shared.users() else { return }
         await apply(list)
     }
