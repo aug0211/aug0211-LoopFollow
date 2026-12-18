@@ -919,10 +919,11 @@ struct PhonePagerArea: View {
     @ObservedObject private var inbox = PhonePagerInbox.shared
     /// The square's side as last laid out with no keyboard up.
     @State private var settledSide: CGFloat = 0
-    /// A keyboard is up, as the conversation's message field brings one. iOS shrinks the Remote
-    /// screen behind the sheet for it, and a square too small would take Pager away, closing the
-    /// sheet Pager presents and starting Pager over; so the square keeps its size until the keyboard
-    /// has gone.
+    /// A keyboard is up, as the conversation's message field brings one. A square too small would
+    /// take Pager away, closing the sheet Pager presents and starting Pager over. The Remote screen
+    /// ignores the keyboard (TrioRemoteControlView), so it keeps its size; should anything else
+    /// shrink it, the square keeps its size until the keyboard has gone. The keyboard's own
+    /// notification can come after iOS has laid the screen out smaller, so this alone is not enough.
     @State private var keyboardUp = false
 
     var body: some View {
@@ -930,7 +931,7 @@ struct PhonePagerArea: View {
            conversation.me == nil
         {
             // A Mac no one has claimed pages no one.
-            Text("To use Pager on this Mac, claim it from your iPhone, under Settings → LF Hub → Devices.")
+            Text("To use Pager on this Mac, claim it from your iPhone, under Settings → LF Hub → Other Devices.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -946,11 +947,15 @@ struct PhonePagerArea: View {
             GeometryReader { space in
                 let available = min(space.size.width, space.size.height)
                 let side = keyboardUp ? max(settledSide, available) : available
+                let shown = side >= 150
                 ZStack {
-                    if side >= 150 {
-                        PhonePagerView(settings: stored.value, side: side)
-                            .frame(width: side, height: side)
-                    }
+                    // Too small to show, the square stays in place, hidden: taking it away would
+                    // close the conversation sheet it presents, and the keyboard with it.
+                    PhonePagerView(settings: stored.value, side: max(side, 150))
+                        .frame(width: max(side, 150), height: max(side, 150))
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                        .accessibilityHidden(!shown)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear { if !keyboardUp { settledSide = available } }
@@ -1475,17 +1480,6 @@ private struct PhonePagerConversationSheet: View {
                             Text(message).foregroundStyle(.primary)
                         }
                     }
-                    HStack(spacing: 10) {
-                        TextField("Say or type a message", text: $draft)
-                            .submitLabel(.send)
-                            .onSubmit(sendDraft)
-                        Button(action: sendDraft) {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.title2)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(PagerText.clean(draft).isEmpty)
-                    }
                 } header: {
                     Text(button.pagesEveryone ? "Send to All" : "Send to \(name)")
                 }
@@ -1499,6 +1493,9 @@ private struct PhonePagerConversationSheet: View {
                     }
                 }
             }
+            // The message field sits below the list, as in Messages: in a row, the list's updates as
+            // pages load could rebuild it and take the keyboard away.
+            .safeAreaInset(edge: .bottom) { composer }
             .navigationTitle(name.isEmpty ? "Messages" : name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1522,6 +1519,26 @@ private struct PhonePagerConversationSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear { inbox.load() }
+    }
+
+    /// A message to say, with the keyboard's microphone, or type; it pages at once.
+    private var composer: some View {
+        HStack(spacing: 10) {
+            TextField("Say or type a message", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.send)
+                .onSubmit(sendDraft)
+            Button(action: sendDraft) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title)
+            }
+            .buttonStyle(.borderless)
+            .disabled(PagerText.clean(draft).isEmpty)
+            .accessibilityLabel("Send")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.
