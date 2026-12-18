@@ -1791,6 +1791,10 @@ extension HubClient {
     /// This device joins LF Hub: an iPhone with iOS 26, or a Mac.
     static var canJoin: Bool { isSupported || isMac }
 
+    /// The name this device joins LF Hub with until changed: its model, "iPhone", or "Mac" on a Mac,
+    /// which iOS calls "iPad".
+    static var defaultDeviceName: String { isMac ? "Mac" : UIDevice.current.model }
+
     /// Pager works here: in Hub mode on an iPhone, or joined, on a Mac.
     var pagerAvailable: Bool { isHubMode || (Self.isMac && isConnected) }
 
