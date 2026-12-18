@@ -571,6 +571,8 @@ private struct PagerConversationSheet: View {
     @State private var cancelProblem: String?
     /// The page Cancel Page asks about.
     @State private var confirming: PagerMessage?
+    /// The message a long press is replying to.
+    @State private var replyingTo: PagerMessage?
 
     var body: some View {
         let open = pager.open(for: button)
@@ -583,6 +585,7 @@ private struct PagerConversationSheet: View {
                     Section {
                         ForEach(open) { message in
                             openRow(message)
+                                .onLongPressGesture { replyingTo = message }
                         }
                     } header: {
                         Text("To Do")
@@ -629,6 +632,9 @@ private struct PagerConversationSheet: View {
                     Section {
                         ForEach(earlier) { message in
                             earlierRow(message)
+                                .onLongPressGesture {
+                                    if message.from != pager.conversation?.me { replyingTo = message }
+                                }
                         }
                     } header: {
                         Text("Last 24 Hours")
@@ -645,6 +651,33 @@ private struct PagerConversationSheet: View {
             Button("Keep", role: .cancel) {}
         } message: { _ in
             Text("Their alert changes to Canceled, quietly.")
+        }
+        // A long press on someone's message: reply with a Quick Reply, or say or type one.
+        .sheet(item: $replyingTo) { message in
+            List {
+                Section {
+                    ForEach(Array(pager.settings.replies.enumerated()), id: \.offset) { _, reply in
+                        Button {
+                            sendReply(reply, to: message)
+                        } label: {
+                            Text(reply)
+                                .font(.body.weight(.medium))
+                                .lineLimit(3)
+                        }
+                    }
+                    TextFieldLink(prompt: Text("Reply")) {
+                        Label("Say or Type…", systemImage: "mic.fill")
+                            .foregroundStyle(.secondary)
+                    } onSubmit: { typed in
+                        let text = PagerText.clean(typed)
+                        if !text.isEmpty { sendReply(text, to: message) }
+                    }
+                } header: {
+                    Text("Reply to \(pager.settings.label(for: message.from) ?? message.fromName)")
+                } footer: {
+                    Text(message.summary).lineLimit(2)
+                }
+            }
         }
         .onAppear { pager.loadConversation() }
         // What shows here, sent to this person, they have now read.
@@ -673,6 +706,19 @@ private struct PagerConversationSheet: View {
             .disabled(marking.contains(message.id))
         }
         .padding(.vertical, 2)
+    }
+
+    private func sendReply(_ text: String, to message: PagerMessage) {
+        replyingTo = nil
+        Task { @MainActor in
+            switch await pager.reply(to: message, text: text) {
+            case .sent:
+                WKInterfaceDevice.current().play(.success)
+            case let .failed(why):
+                WKInterfaceDevice.current().play(.failure)
+                problem = "Reply not sent: \(why)"
+            }
+        }
     }
 
     private func cancel(_ message: PagerMessage) {
