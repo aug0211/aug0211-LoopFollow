@@ -712,6 +712,16 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
     /// stopped driving the alarms, or Hub mode ended): in the background, starts the
     /// Silent Tune unless it already plays.
     func backgroundModeChanged() {
+        // Fork: the hub drives the alarms again. The Silent Tune a fallback started, and the "App
+        // inactive" alerts it armed, stop, so a brief fallback leaves nothing behind to go off.
+        if Storage.shared.backgroundRefreshType.value == .hub, HubClient.shared.drivesAlarms {
+            if backgroundTask.isPlaying {
+                LogManager.shared.log(category: .general, message: "LF Hub drives the alarms again; the Silent Tune and its App inactive alerts stop")
+                backgroundTask.stopBackgroundTask()
+            }
+            BackgroundAlertManager.shared.stopBackgroundAlert()
+            return
+        }
         guard UIApplication.shared.applicationState == .background,
               BackgroundRefreshType.inEffect.keepsAppRunning,
               !backgroundTask.isPlaying

@@ -128,8 +128,8 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         }
         if let page = PagePayload(userInfo: userInfo) { // Fork: Pager, with its rhythm while the app is open
             Task { @MainActor in WatchPager.shared.arrived(page) }
-            // A page's update, once it is done, goes quietly into Notification Center.
-            if page.kind == .update {
+            // A page's update, once it is done or canceled, goes quietly into Notification Center.
+            if page.kind == .update || page.kind == .cancel {
                 completionHandler([.list])
                 return
             }

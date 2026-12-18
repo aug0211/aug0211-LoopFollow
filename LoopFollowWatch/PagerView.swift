@@ -591,7 +591,7 @@ private struct PagerConversationSheet: View {
             Button("Cancel Page", role: .destructive) { cancel(message) }
             Button("Keep", role: .cancel) {}
         } message: { _ in
-            Text("An alert tells them it's canceled.")
+            Text("Their alert changes to Canceled, quietly.")
         }
         .onAppear { pager.loadConversation() }
     }

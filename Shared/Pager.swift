@@ -263,7 +263,7 @@ struct PagePayload: Codable, Equatable {
         case done
         /// To the people a page went to, quietly, in place of its alert, once it is done.
         case update
-        /// To the people a page went to, in place of its alert, as loud as the page: "Dad: 🚫 Canceled".
+        /// To the people a page went to, quietly, in place of its alert, once its sender canceled it.
         case cancel
     }
 
@@ -384,15 +384,15 @@ enum PagerAppGroup {
         reply = page
     }
 
-    /// The alert's title and body, with the names this watch gives the people. The body of a Done or
-    /// a cancel, what was done or canceled, is LF Hub's: nil here.
+    /// The alert's title and body, with the names this watch gives the people. A Done's body, what
+    /// was done, is LF Hub's: nil here.
     static func alert(for page: PagePayload) -> (title: String, body: String?) {
         let name = settings.label(for: page.from) ?? page.fromName
         switch page.kind {
         case .done:
             return (PagerText.doneTitle(name: name), nil)
         case .cancel:
-            return (PagerText.canceledTitle(name: name), nil)
+            return PagerText.canceled(name: name, text: page.text)
         case .update:
             let doer = page.doneBy.flatMap { settings.label(for: $0) } ?? page.doneByName ?? "someone"
             return PagerText.update(name: name, text: page.text, doneBy: doer)
@@ -509,11 +509,12 @@ enum PagerText {
     static let titleLimit = 15
     /// The longest message a page carries; LF Hub refuses longer.
     static let maxLength = 100
-    /// The Quick Replies an alert offers, the first in the list: after ✅ Done on a page's, and
-    /// Reply… after them.
+    /// The Quick Replies a page's alert offers, the first in the list, after ✅ Done and before
+    /// Reply…, to fill Apple's four buttons.
     static let alertReplies = 2
 
-    static let defaultMessages = ["Take 1 tab", "Check your BG", "Call me", "Come home"]
+    /// None: the Quick Messages are the ones set under Settings → Pager.
+    static let defaultMessages: [String] = []
     /// None: the Quick Replies are the ones set under Settings → Pager.
     static let defaultReplies: [String] = []
 
@@ -542,9 +543,9 @@ enum PagerText {
         "\(name): ✅ Done"
     }
 
-    /// A page its sender canceled, to the people it went to: "Dad: 🚫 Canceled" (PageAlertText.Canceled).
-    static func canceledTitle(name: String) -> String {
-        "\(name): 🚫 Canceled"
+    /// A page's alert once its sender canceled it: "🚫 Dad: take 1 tab", "Canceled" (PageAlertText.Canceled).
+    static func canceled(name: String, text: String?) -> (title: String, body: String?) {
+        ("🚫 " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, "Canceled")
     }
 
     /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by Linc" (PageAlertText.Update).
@@ -589,8 +590,8 @@ enum PagerText {
 
 /// The buttons on Pager's alerts, which answer without opening the app. A page's: ✅ Done, which marks
 /// it done and tells its sender, then the first `PagerText.alertReplies` Quick Replies, each paging
-/// the sender back with it, and Reply…, to say or type one. A reply's, and a Done's: the same without
-/// ✅ Done. A page's update, once it is done, has none.
+/// the sender back with it, and Reply…, to say or type one. A reply's, and a Done's: Reply… alone. A
+/// page's update, once it is done or canceled, has none.
 enum PagerReplies {
     /// A Quick Reply's action: this, then the reply itself.
     static let actionPrefix = "lfhub.page.reply:"
@@ -605,17 +606,18 @@ enum PagerReplies {
     static func categories(_ replies: [String]) -> [UNNotificationCategory] {
         var seen = Set<String>()
         let quick = replies.map(PagerText.clean).filter { !$0.isEmpty && seen.insert($0).inserted }
+        let typed = UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Message")
         var answers: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
             UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
         }
-        answers.append(UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
-                                                     textInputButtonTitle: "Send", textInputPlaceholder: "Message"))
+        answers.append(typed)
         let done = UNNotificationAction(identifier: doneAction, title: "✅ Done", options: [])
         // Dismissing a page reaches the app too, which stops the alerts that follow it on the watch.
         return [
             UNNotificationCategory(identifier: PagePayload.category, actions: [done] + answers, intentIdentifiers: [],
                                    options: [.customDismissAction]),
-            UNNotificationCategory(identifier: replyCategory, actions: answers, intentIdentifiers: [],
+            UNNotificationCategory(identifier: replyCategory, actions: [typed], intentIdentifiers: [],
                                    options: [.customDismissAction]),
         ]
     }
@@ -670,8 +672,8 @@ enum PagerReplies {
 
 // Fork: Pager's conversations. LF Hub keeps each page, and each reply to one, for a day. A page is
 // open until one of the people it went to marks it done; then its sender is told, as loud as a page,
-// and its alert, where the others got it, reads as done. Until then its sender can cancel it: the
-// people it went to are told, as loud as a page, in its alert's place. The message button's list
+// and its alert, where the others got it, reads as done. Until then its sender can cancel it: its
+// alert, where the people it went to got it, reads as canceled, quietly. The message button's list
 // shows, with a person: their pages still open, to mark done; this person's own still open, to
 // cancel; the Quick Messages; and the last day's pages and replies between them, each with whether
 // it is done or canceled.

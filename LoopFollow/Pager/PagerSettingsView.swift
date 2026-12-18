@@ -407,7 +407,7 @@ private struct PagerTextsEditor: View {
         case .messages:
             Text("Touch and hold to drag into order; the watch lists them the same way. Dimmed words don't fit on the alert's first line after “\(name):” and show in the message below it.")
         case .replies:
-            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), show on alerts: after ✅ Done on a page's, then Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
+            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), show on a page's alert, after ✅ Done and before Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
         }
     }
 
@@ -1375,7 +1375,7 @@ private struct PhonePagerConversationSheet: View {
                 Button("Cancel Page", role: .destructive) { cancel(message) }
                 Button("Keep", role: .cancel) {}
             } message: { _ in
-                Text("An alert tells them it's canceled.")
+                Text("Their alert changes to Canceled, quietly.")
             }
         }
         .presentationDetents([.medium, .large])

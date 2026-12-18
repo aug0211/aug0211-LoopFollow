@@ -113,6 +113,8 @@ enum HubWatchdog {
         if wasHealthy, !hubLooksHealthy {
             LogManager.shared.log(category: .hub, message: "Hub watchdog: hub unhealthy; the app alarms itself")
         }
+        // Fork: healthy again, the hub drives the alarms, and the fallback's Silent Tune and alerts stop.
+        if !wasHealthy, hubLooksHealthy { MainViewController.shared?.backgroundModeChanged() }
         if looksHealthy.value != hubLooksHealthy { looksHealthy.value = hubLooksHealthy }
         switch action {
         case .none:

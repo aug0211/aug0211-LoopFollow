@@ -399,7 +399,7 @@ final class HubClient {
             let wasDriving = drivesAlarms
             notificationsAllowed.value = allowed
             LogManager.shared.log(category: .hub, message: "Notifications for LoopFollow \(allowed ? "allowed" : "not allowed")")
-            if wasDriving, !drivesAlarms { MainViewController.shared?.backgroundModeChanged() }
+            if wasDriving != drivesAlarms { MainViewController.shared?.backgroundModeChanged() } // Fork: back to the hub too
             return true
         }
         if changed, isHubMode { await refreshStatus() }
@@ -516,6 +516,10 @@ final class HubClient {
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] in
                 guard let self else { return }
+                // Fork: a snooze reported handled uploads this same list first; a second upload would
+                // mark the alarms pending again, and a status read before it lands (iOS suspends the
+                // app meanwhile) would take that for the hub lacking them.
+                if alarmsJustUploaded() { return }
                 alarmsPending.value = true
                 uploadSoon { client in
                     try await client.uploadAlarms()
@@ -905,6 +909,27 @@ final class HubClient {
         }
     }
 
+    /// Fork: the hub took this very alarm list within `RecentUploads.window`.
+    private func alarmsJustUploaded() -> Bool {
+        guard let json = AlarmSettingsExport.fromCurrentStorage().encodeToJSON(),
+              let digest = RecentUploads.digest(body: nil, rawBody: Data(json.utf8))
+        else { return false }
+        return uploads.isRepeat("/v1/device/alarms", digest, now: Date())
+    }
+
+    /// Fork: an alarm list waiting to go up goes before the hub's status is read, so the wait is not
+    /// taken for the hub lacking the alarms, which would send the app back to keeping itself running
+    /// and arm the "App inactive" alerts. A failed upload still counts as the hub lacking them.
+    private func uploadPendingAlarms() async {
+        guard isHubMode, alarmsPending.value else { return }
+        do {
+            try await uploadAlarms()
+            LogManager.shared.log(category: .hub, message: "Alarms waiting to upload went before reading the hub's status")
+        } catch {
+            LogManager.shared.log(category: .hub, message: "Alarms waiting to upload failed: \(error.localizedDescription)")
+        }
+    }
+
     /// The alarm list and configuration in the app's own export format.
     func uploadAlarms() async throws {
         guard isConnected else { return }
@@ -1041,6 +1066,7 @@ final class HubClient {
     /// device's key gives no verdict: the phone shows that instead.
     func healthCheck() async -> (health: Health, cause: Unhealthy?) {
         guard isConnected else { return (.unhealthy, .noAnswer) }
+        await uploadPendingAlarms() // Fork
         do {
             let status = try await status()
             await absorb(status)
@@ -1369,6 +1395,7 @@ final class HubClient {
 
     /// Reads the hub's view of this device and records whether it delivers the alarms.
     private func confirm() async throws {
+        await uploadPendingAlarms() // Fork
         try await absorb(await status())
     }
 
@@ -1499,8 +1526,9 @@ final class HubClient {
         }
         hubConfirmed.value = confirmed
         hubProblems.value = problems
-        // In the background the app now keeps itself running, as in Silent Tune.
-        if wasDriving, !drivesAlarms { MainViewController.shared?.backgroundModeChanged() }
+        // In the background the app now keeps itself running, as in Silent Tune; back with the hub,
+        // it stops that and the "App inactive" alerts it armed (Fork).
+        if wasDriving != drivesAlarms { MainViewController.shared?.backgroundModeChanged() }
     }
 
     /// The key the hub pushes to this device with.
