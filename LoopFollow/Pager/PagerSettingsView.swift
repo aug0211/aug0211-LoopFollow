@@ -272,17 +272,31 @@ enum HubPeople {
     /// Takes the users' names for Pager's buttons, and their photos, fetching only those that changed.
     static func apply(_ list: HubClient.Users) async {
         PagerNames.follow(Dictionary(list.users.map { ($0.id.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first }))
+        // A name another user with a photo goes by keeps that photo: a user without one, as a Mac
+        // that is a test user sending commands under its owner's name, never clears it.
+        let shown = Set(list.users.filter { $0.photo != nil }.flatMap { Self.names(of: $0, in: list) }
+            .map(SenderAvatarStore.key))
         for user in list.users {
-            let names = [user.name] + (user.senderName.map { [$0] } ?? [])
+            let userNames = Self.names(of: user, in: list)
             guard let version = user.photo else {
-                SenderAvatarStore.shared.removeHubPhoto(for: names)
+                SenderAvatarStore.shared.removeHubPhoto(for: userNames.filter { !shown.contains(SenderAvatarStore.key($0)) })
                 continue
             }
-            if SenderAvatarStore.shared.hasHubPhoto(version: version, for: names) { continue }
+            if SenderAvatarStore.shared.hasHubPhoto(version: version, for: userNames) { continue }
             if let data = try? await HubClient.shared.userPhoto(user.id) {
-                SenderAvatarStore.shared.setHubPhoto(data, version: version, for: names)
+                SenderAvatarStore.shared.setHubPhoto(data, version: version, for: userNames)
             }
         }
+    }
+
+    /// The names a user's photo shows for: theirs on LF Hub, and the name they send remote commands
+    /// under, unless that is another user's name on LF Hub, which is theirs.
+    static func names(of user: HubClient.User, in list: HubClient.Users) -> [String] {
+        let others = Set(list.users.filter { $0.id != user.id }.map { SenderAvatarStore.key($0.name) })
+        guard let sender = user.senderName, !others.contains(SenderAvatarStore.key(sender)),
+              SenderAvatarStore.key(sender) != SenderAvatarStore.key(user.name)
+        else { return [user.name] }
+        return [user.name, sender]
     }
 }
 

@@ -349,10 +349,6 @@ struct HubUserPhotoEditor: View {
         let image: UIImage
     }
 
-    /// The names the photo shows for: theirs on LF Hub, and the one they send remote commands under.
-    private var names: [String] {
-        [user.name] + (user.senderName.map { [$0] } ?? [])
-    }
 
     var body: some View {
         NavigationStack {
@@ -426,7 +422,9 @@ struct HubUserPhotoEditor: View {
         problem = nil
         do {
             try await HubClient.shared.setUserPhoto(user.id, jpeg: jpeg)
-            store.setHubPhoto(jpeg, version: Date().timeIntervalSince1970, for: names)
+            // Shown at once for their name on LF Hub; the users read again then give it the rest of
+            // their names (HubPeople.names).
+            store.setHubPhoto(jpeg, version: Date().timeIntervalSince1970, for: [user.name])
             hasPhoto = true
             onChange()
         } catch {
@@ -441,7 +439,7 @@ struct HubUserPhotoEditor: View {
         problem = nil
         do {
             try await HubClient.shared.removeUserPhoto(user.id)
-            store.removeHubPhoto(for: names)
+            store.removeHubPhoto(for: [user.name])
             hasPhoto = false
             onChange()
         } catch {
