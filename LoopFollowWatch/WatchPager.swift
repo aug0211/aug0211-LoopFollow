@@ -7,7 +7,8 @@ import UserNotifications
 import WatchKit
 
 /// Fork: Pager on the watch: its settings from the iPhone, when each button last paged, the page
-/// waiting to be paged back, and sending pages through LF Hub.
+/// waiting to be paged back, this person's pages and replies of the last day, and sending pages,
+/// replies and Done through LF Hub.
 @MainActor
 final class WatchPager: ObservableObject {
     static let shared = WatchPager()
@@ -29,6 +30,10 @@ final class WatchPager: ObservableObject {
     @Published var focus: String?
     /// Voice messages being fetched from the hub, by page, so each is fetched once.
     private var fetching: Set<String> = []
+    /// This person's pages and replies of the last day, as LF Hub last listed them.
+    @Published private(set) var conversation: PagerConversation?
+    private var loading = false
+    private var loadAgain = false
 
     private static let lastPagesKey = "pagerLastPages"
 
@@ -46,11 +51,78 @@ final class WatchPager: ObservableObject {
         let repliesChanged = new.replies != settings.replies
         settings = new
         PagerAppGroup.settings = new
-        if repliesChanged { PagerReplies.register(WatchPagerAlerts.category) }
+        if repliesChanged { PagerReplies.register(WatchPagerAlerts.categories) }
     }
 
-    /// Reads the page waiting again: the notification extension keeps the ones that come in.
+    /// Reads this person's pages and replies of the last day from LF Hub again; a read asked for while
+    /// one runs follows it.
+    func loadConversation() {
+        guard !loading else {
+            loadAgain = true
+            return
+        }
+        loading = true
+        Task {
+            repeat {
+                loadAgain = false
+                if let fresh = await WatchHub.shared.messages() { conversation = fresh }
+            } while loadAgain
+            loading = false
+        }
+    }
+
+    /// The pages from `button`'s person, or from anyone with everyone, still to be marked done here.
+    func open(for button: PagerButton) -> [PagerMessage] {
+        conversation?.open(for: button) ?? []
+    }
+
+    /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
+    /// rhythm; an update, once a page is done, only changes the conversation, which is read again.
+    func arrived(_ page: PagePayload) {
+        if page.kind != .update {
+            received(page)
+            Self.playPageHaptic()
+        }
+        loadConversation()
+    }
+
+    /// Marks page `pageID` done: LF Hub tells its sender, and its alert here goes. A page someone
+    /// else marked done first counts as done.
+    @discardableResult
+    func markDone(_ pageID: String) async -> WatchHub.DoneResult {
+        let result = await WatchHub.shared.done(pageID: pageID)
+        switch result {
+        case .done, .already:
+            PagerFollowUps.stop(pageID: pageID)
+            PagerReplies.removeAlert(pageID: pageID)
+            conversation = conversation?.markingDone(pageID, name: "You")
+            if let reply, reply.pageID == PagerID.normalized(pageID) {
+                PagerAppGroup.reply = nil
+                self.reply = nil
+            }
+        case .failed:
+            break
+        }
+        loadConversation()
+        return result
+    }
+
+    /// ✅ Done on a page's alert. When it cannot be marked done, an alert says so, since the app may
+    /// not be open to show it.
+    func done(_ page: PagePayload) async {
+        guard case let .failed(why) = await markDone(page.pageID) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Not marked done"
+        content.body = "\(settings.label(for: page.from) ?? page.fromName): \(page.text ?? "Page"). \(why)."
+        content.sound = .default
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "lfpage-done-\(page.id)", content: content, trigger: nil))
+    }
+
+    /// Reads the page waiting again: the notification extension keeps the ones that come in. Reads
+    /// the conversation again too.
     func refresh() {
+        loadConversation()
         reply = PagerAppGroup.reply
         if let voice = PagerAppGroup.lastVoice, !PagerVoiceFiles.playable(voice) { expireVoice(voice) }
         lastVoice = PagerAppGroup.lastVoice
@@ -157,16 +229,19 @@ final class WatchPager: ObservableObject {
         let result = await WatchHub.shared.page(to: button.target, voice: voice, text: text)
         guard case .sent = result else { return result }
         paged(button.target) { button.pages($0) }
+        loadConversation()
         return result
     }
 
     /// A Quick Reply, or one said or typed with Reply…, on a page's alert: pages the sender back
-    /// with it. When it cannot go, an alert says so, since the app may not be open to show it.
+    /// with it, as a reply to the page. When it cannot go, an alert says so, since the app may not be
+    /// open to show it.
     func reply(to page: PagePayload, text: String) async {
-        let result = await WatchHub.shared.page(to: page.from, text: text)
+        let result = await WatchHub.shared.page(to: page.from, text: text, about: page.pageID)
         switch result {
         case .sent:
             paged(page.from) { $0 == page.from }
+            loadConversation()
         case let .failed(why):
             let content = UNMutableNotificationContent()
             content.title = "Reply not sent"
@@ -189,14 +264,15 @@ final class WatchPager: ObservableObject {
     }
 }
 
-/// Fork: the notification category of a page on the watch: the Quick Replies and Reply…, which page
-/// the sender back without opening the app. A tap on the alert opens Pager.
+/// Fork: the notification categories of a page on the watch, and of a reply: ✅ Done on a page's,
+/// then the Quick Replies and Reply…, which answer without opening the app. A tap on the alert opens
+/// Pager.
 enum WatchPagerAlerts {
     /// Open Pager, which pages' alerts offered before the Quick Replies; still answered.
     static let openAction = "lfhub.page.open"
 
-    static var category: UNNotificationCategory {
-        PagerReplies.category(PagerAppGroup.settings.replies)
+    static var categories: [UNNotificationCategory] {
+        PagerReplies.categories(PagerAppGroup.settings.replies)
     }
 
     /// The page an answer to its alert opens: a tap on it or Open Pager. Nil for anything else.

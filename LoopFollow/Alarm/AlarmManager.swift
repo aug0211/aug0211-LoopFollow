@@ -269,7 +269,7 @@ class AlarmManager {
             UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier, actions: [openApp], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "category", actions: alarmActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: HubAppGroup.acknowledgeCategory, actions: [acknowledge], intentIdentifiers: [], options: []),
-            PagerReplies.category(Storage.shared.pagerSettings.value.replies), // Fork: Pager's Quick Replies
         ])
+        PagerReplies.register(PagerReplies.categories(Storage.shared.pagerSettings.value.replies)) // Fork: Pager's ✅ Done and Quick Replies
     }
 }

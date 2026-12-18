@@ -220,6 +220,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             Task { @MainActor in await PhonePager.shared.opened(page) }
         }
 
+        if let page = PagerReplies.done(response) { // Fork: ✅ Done marks the page done and tells its sender
+            Task { @MainActor in
+                await PhonePager.shared.done(page)
+                completionHandler()
+            }
+            return
+        }
+
         if let reply = PagerReplies.reply(response) { // Fork: a Quick Reply pages the sender back, the app unopened
             Task { @MainActor in
                 await PhonePager.shared.reply(to: reply.page, text: reply.text)
@@ -311,6 +319,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             category: .general,
             message: "Will present notification: keys=\(userInfoKeys), interruption=\(content.interruptionLevel.rawValue), title=\(content.title.isEmpty ? "empty" : "set"), body=\(content.body.isEmpty ? "empty" : "set")"
         )
+
+        // Fork: Pager's conversation is read again; a page's update, once it is done, goes quietly
+        // into Notification Center in place of the page.
+        if let page = PagePayload(userInfo: content.userInfo) {
+            Task { @MainActor in PhonePagerInbox.shared.load() }
+            if page.kind == .update {
+                completionHandler([.list])
+                return
+            }
+        }
 
         // The hub stopped an alarm: whether it still counts as sounding is the hub's to say.
         if content.userInfo["lfhubStopAlarmId"] != nil {

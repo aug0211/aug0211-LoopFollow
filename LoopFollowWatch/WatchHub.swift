@@ -575,8 +575,11 @@ final class WatchHub: ObservableObject {
     }
 
     /// Fork: Pager. Pages a person, by their hub id, or everyone (`PagerButton.everyone`), with a
-    /// voice message when there is one: an AAC clip and its length in milliseconds.
-    func page(to target: String, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) async -> PageResult {
+    /// voice message when there is one: an AAC clip and its length in milliseconds. With `about`, the
+    /// page it answers, it is a reply.
+    func page(to target: String, voice: (clip: Data, ms: Int)? = nil, text: String? = nil,
+              about: String? = nil) async -> PageResult
+    {
         guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
         // A message, if any: "take 1 tab".
         let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
@@ -595,6 +598,7 @@ final class WatchHub: ObservableObject {
             } else {
                 var body: [String: Any] = ["to": target]
                 if let message { body["text"] = message }
+                if let about { body["about"] = PagerID.normalized(about) }
                 response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key, body: body)
             }
             let (data, code) = response
@@ -611,6 +615,45 @@ final class WatchHub: ObservableObject {
         } catch {
             return .failed("No connection to LF Hub")
         }
+    }
+
+    /// Fork: how marking a page done went.
+    enum DoneResult: Equatable {
+        case done
+        /// Someone had marked it done already: their name on LF Hub.
+        case already(String?)
+        case failed(String)
+    }
+
+    /// Fork: Pager. Marks page `pageID` done: LF Hub tells its sender, as loud as a page.
+    func done(pageID: String) async -> DoneResult {
+        guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
+        do {
+            let (data, code) = try await Self.call("POST", "/v1/pager/done/\(PagerID.normalized(pageID))",
+                                                   hubURL: joined.hubURL, key: key)
+            switch code {
+            case 200:
+                let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                return body?["already"] as? Bool == true ? .already(body?["doneByName"] as? String) : .done
+            case 401:
+                removed(joined)
+                return .failed("Not on LF Hub")
+            case 403: return .failed("Not a page to you")
+            case 404: return .failed("More than a day old")
+            default: return .failed(Self.problem(code, data))
+            }
+        } catch {
+            return .failed("No connection to LF Hub")
+        }
+    }
+
+    /// Fork: Pager. This person's pages and replies of the last day; nil when LF Hub cannot say.
+    func messages() async -> PagerConversation? {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("GET", "/v1/pager/messages", hubURL: joined.hubURL, key: key),
+              answer.1 == 200
+        else { return nil }
+        return PagerConversation(data: answer.0)
     }
 
     // MARK: - Calls
