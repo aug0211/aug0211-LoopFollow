@@ -76,6 +76,29 @@ final class WatchPager: ObservableObject {
         conversation?.open(for: button) ?? []
     }
 
+    /// Pages and replies LF Hub was told this person read, so each is told once.
+    private var readSent: Set<String> = []
+
+    /// Tells LF Hub this person read these pages and replies, each once; those it could not take go
+    /// again next time.
+    func markRead(_ ids: [String]) {
+        let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
+        guard !new.isEmpty else { return }
+        readSent.formUnion(new)
+        Task {
+            let taken = await WatchHub.shared.read(ids: new)
+            if !taken { readSent.subtract(new) }
+        }
+    }
+
+    /// The pages and replies to this person that `button`'s conversation shows and they have not
+    /// read: LF Hub is told they read them, so their senders see it.
+    func markShownRead(for button: PagerButton, in conversation: PagerConversation?) {
+        guard let conversation else { return }
+        let shown = conversation.open(for: button) + conversation.thread(for: button)
+        markRead(shown.filter { $0.unread(by: conversation.me) }.map(\.id))
+    }
+
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
     /// rhythm; an update, once a page is done or canceled, only changes the conversation, which is
     /// read again.
@@ -221,6 +244,7 @@ final class WatchPager: ObservableObject {
 
     /// A page's alert was opened: Pager shows, on the sender's button, and plays its voice message.
     func opened(_ page: PagePayload) {
+        markRead([page.id])
         received(page)
         focus = page.from
         openPending = true

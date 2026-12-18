@@ -682,6 +682,16 @@ final class WatchHub: ObservableObject {
     }
 
     /// Fork: Pager. This person's pages and replies of the last day; nil when LF Hub cannot say.
+    /// This watch's person read these pages and replies, so their senders see them read; whether LF
+    /// Hub took it.
+    func read(ids: [String]) async -> Bool {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("POST", "/v1/pager/read", hubURL: joined.hubURL, key: key,
+                                                body: ["ids": ids.map { PagerID.normalized($0) }])
+        else { return false }
+        return answer.1 == 204
+    }
+
     func messages() async -> PagerConversation? {
         guard let joined, let key = WatchHubKeychain.load(),
               let answer = try? await Self.call("GET", "/v1/pager/messages", hubURL: joined.hubURL, key: key),

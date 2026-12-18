@@ -769,9 +769,32 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     var doneAt: Date?
     /// When its sender canceled it.
     var canceledAt: Date?
+    /// How it went for each person it went to: when one of their devices got it, and when they read it.
+    var receipts: [Receipt] = []
+
+    struct Receipt: Decodable, Equatable {
+        /// The person, by the hub id of their phone.
+        let person: String
+        let name: String
+        let deliveredAt: Date?
+        let readAt: Date?
+
+        private enum CodingKeys: String, CodingKey {
+            case person, name, deliveredAt, readAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            person = try PagerID.normalized(c.decode(String.self, forKey: .person))
+            name = try c.decodeIfPresent(String.self, forKey: .name).map(PagerText.shortName) ?? "Someone"
+            deliveredAt = try c.decodeIfPresent(Double.self, forKey: .deliveredAt).map { Date(timeIntervalSince1970: $0) }
+            readAt = try c.decodeIfPresent(Double.self, forKey: .readAt).map { Date(timeIntervalSince1970: $0) }
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt, canceledAt
+        case receipts
     }
 
     init(from decoder: Decoder) throws {
@@ -789,6 +812,7 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         doneByName = try c.decodeIfPresent(String.self, forKey: .doneByName).map(PagerText.shortName)
         doneAt = try c.decodeIfPresent(Double.self, forKey: .doneAt).map { Date(timeIntervalSince1970: $0) }
         canceledAt = try c.decodeIfPresent(Double.self, forKey: .canceledAt).map { Date(timeIntervalSince1970: $0) }
+        receipts = try c.decodeIfPresent([Receipt].self, forKey: .receipts) ?? []
     }
 
     var isDone: Bool { doneBy != nil }
@@ -814,11 +838,53 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
     }
 
+    /// How a message `me` sent went, as Messages says it: "Read 3:42 PM", "Delivered" or "Sent"; to
+    /// everyone, "Read by Mom, User" once anyone read it. Nil for a message they did not send.
+    func delivery(me: String?, settings: PagerSettings) -> String? {
+        guard let me, from == me else { return nil }
+        if to != nil, let receipt = receipts.first {
+            if let readAt = receipt.readAt { return "Read \(PagerTime.short(readAt))" }
+            return receipt.deliveredAt != nil ? "Delivered" : "Sent"
+        }
+        let readers = receipts.filter { $0.readAt != nil }.map { settings.label(for: $0.person) ?? $0.name }
+        if !readers.isEmpty { return "Read by " + readers.joined(separator: ", ") }
+        return receipts.contains { $0.deliveredAt != nil } ? "Delivered" : "Sent"
+    }
+
+    /// It went to `me`, who has not read it yet.
+    func unread(by me: String?) -> Bool {
+        guard let me, from != me, let mine = receipts.first(where: { $0.person == me }) else { return false }
+        return mine.readAt == nil
+    }
+
     /// What it said: its message, else its voice message's length, else that it paged.
     var summary: String {
         if let text, !text.isEmpty { return text }
         if let voiceSeconds { return "Voice message, \(voiceSeconds)s" }
         return "Paged"
+    }
+}
+
+/// Fork: a page's delivery receipt. Its push carries a token for the person it went to, which the
+/// device that shows it posts back to LF Hub, with no key, so its sender sees it delivered.
+enum PagerDelivery {
+    /// The receipt token a page's push carries; nil for none.
+    static func token(in userInfo: [AnyHashable: Any]) -> String? {
+        guard let page = userInfo["lfPage"] as? [String: Any], let token = page["receipt"] as? String,
+              token.count == 32, token.allSatisfy(\.isHexDigit)
+        else { return nil }
+        return token
+    }
+
+    /// Tells the hub at `hubURL` that the page `userInfo` carries reached this device; quietly
+    /// nothing when it carries no receipt or the hub can't be reached.
+    static func post(userInfo: [AnyHashable: Any], hubURL: String?) async {
+        guard let token = token(in: userInfo), let hubURL, !hubURL.isEmpty,
+              let url = URL(string: "\(hubURL)/v1/pager/receipt/\(token)")
+        else { return }
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.httpMethod = "POST"
+        _ = try? await URLSession.shared.data(for: request)
     }
 }
 

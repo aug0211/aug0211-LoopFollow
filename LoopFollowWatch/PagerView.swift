@@ -647,6 +647,8 @@ private struct PagerConversationSheet: View {
             Text("Their alert changes to Canceled, quietly.")
         }
         .onAppear { pager.loadConversation() }
+        // What shows here, sent to this person, they have now read.
+        .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
     }
 
     /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.

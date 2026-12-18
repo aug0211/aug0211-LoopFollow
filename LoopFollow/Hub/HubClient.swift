@@ -842,6 +842,11 @@ final class HubClient {
         try await PagerConversation(data: send("GET", "/v1/pager/messages"))
     }
 
+    /// Fork: Pager. This phone's person read these pages and replies, so their senders see them read.
+    func pagerRead(_ ids: [String]) async throws {
+        _ = try await send("POST", "/v1/pager/read", body: ["ids": ids.map { PagerID.normalized($0) }])
+    }
+
     /// Removes another device of the patient from the hub; its key stops working. Admins only.
     func deleteDevice(_ id: UUID) async throws {
         _ = try await send("DELETE", "/v1/devices/\(id.uuidString.lowercased())")

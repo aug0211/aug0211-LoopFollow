@@ -658,6 +658,7 @@ final class PhonePager {
     /// watch. LF Hub keeps a clip five minutes; when it can no longer play, an alert says so, so
     /// opening it is never just silent.
     func opened(_ page: PagePayload) async {
+        PhonePagerInbox.shared.markRead([page.id])
         PhonePagerInbox.shared.load()
         guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id) else { return }
         PagerVoiceFiles.removeOld()
@@ -707,6 +708,24 @@ final class PhonePagerInbox: ObservableObject {
         /// One of the people it went to had marked it done: their name on LF Hub.
         case done(String?)
         case failed(String)
+    }
+
+    /// Pages and replies LF Hub was told this person read, so each is told once.
+    private var readSent: Set<String> = []
+
+    /// Tells LF Hub this person read these pages and replies, each once; those it could not take
+    /// go again next time.
+    func markRead(_ ids: [String]) {
+        let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
+        guard !new.isEmpty, HubClient.shared.pagerAvailable else { return }
+        readSent.formUnion(new)
+        Task {
+            do {
+                try await HubClient.shared.pagerRead(new)
+            } catch {
+                readSent.subtract(new)
+            }
+        }
     }
 
     /// Reads the conversation from LF Hub again; a read asked for while one runs follows it.
@@ -1064,13 +1083,10 @@ private struct PhonePagerView: View {
                 if phase != .sending { phase = .ready }
             }
             // The conversation slides in from the side, as one does in Messages, and a swipe from the
-            // left edge takes it back. A message sent comes back here, where it shows going out.
+            // left edge takes it back. A message sent there stays there, with how it went.
             .navigationDestination(isPresented: $showMessages) {
                 if let current {
-                    PhonePagerConversationView(button: current, name: name(current), settings: settings) { text in
-                        showMessages = false
-                        send(current, text: text)
-                    }
+                    PhonePagerConversationView(button: current, name: name(current), settings: settings)
                 }
             }
             // The badges and conversations stay current while Pager shows: a page's Done may reach
@@ -1427,10 +1443,12 @@ private struct PhonePagerConversationView: View {
     /// The button's name.
     let name: String
     let settings: PagerSettings
-    let send: (String) -> Void
 
     @ObservedObject private var inbox = PhonePagerInbox.shared
     @State private var draft = ""
+    @FocusState private var composing: Bool
+    /// Messages sent from here until LF Hub's list has them: going, or why they did not go.
+    @State private var outgoing: [Outgoing] = []
     /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
     /// Why a page could not be marked done.
@@ -1459,8 +1477,12 @@ private struct PhonePagerConversationView: View {
                     }
                 }
             }
-            if !waiting.isEmpty {
+            let going = outgoing.filter { !arrived($0) }
+            if !waiting.isEmpty || !going.isEmpty {
                 Section {
+                    ForEach(Array(going.reversed())) { item in
+                        outgoingRow(item)
+                    }
                     ForEach(waiting) { message in
                         waitingRow(message)
                     }
@@ -1476,7 +1498,7 @@ private struct PhonePagerConversationView: View {
                 Section {
                     ForEach(Array(settings.messages.enumerated()), id: \.offset) { _, message in
                         Button {
-                            send(message)
+                            sendText(message)
                         } label: {
                             Text(message).foregroundStyle(.primary)
                         }
@@ -1518,13 +1540,16 @@ private struct PhonePagerConversationView: View {
         } message: { _ in
             Text("Their alert changes to Canceled, quietly.")
         }
-        // Pages done or canceled elsewhere show while the conversation is open.
+        // LF Hub tells the open app at once when a page comes, is read, done or canceled (the
+        // bundle's pager part), and a page's push reloads it too; this only covers a missed one.
         .task {
             while !Task.isCancelled {
                 inbox.load()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
+        // What shows here, sent to this person, they have now read.
+        .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }
     }
 
     /// A message to say, with the keyboard's microphone, or type; it pages at once. A capsule with
@@ -1533,6 +1558,7 @@ private struct PhonePagerConversationView: View {
         let canSend = !PagerText.clean(draft).isEmpty
         return HStack(spacing: 6) {
             TextField(button.pagesEveryone ? "Message everyone" : "Message \(name)", text: $draft)
+                .focused($composing)
                 .submitLabel(.send)
                 .onSubmit(sendDraft)
                 .padding(.leading, 16)
@@ -1559,7 +1585,7 @@ private struct PhonePagerConversationView: View {
                 caption(message)
                 Text(message.summary)
                     .font(.body.weight(.semibold))
-                Text("Not done yet")
+                Text(message.delivery(me: inbox.conversation?.me, settings: settings) ?? "Not done yet")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -1639,6 +1665,10 @@ private struct PhonePagerConversationView: View {
                 Text(message.status(me: inbox.conversation?.me, settings: settings))
                     .font(.footnote)
                     .foregroundStyle(message.isDone ? Color.green : Color.secondary)
+            } else if let delivery = message.delivery(me: inbox.conversation?.me, settings: settings) {
+                Text(delivery)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 1)
@@ -1683,7 +1713,99 @@ private struct PhonePagerConversationView: View {
     private func sendDraft() {
         let text = PagerText.clean(draft)
         guard !text.isEmpty else { return }
-        send(text)
+        draft = ""
+        sendText(text)
+        // The keyboard stays up for the next one, as in Messages.
+        composing = true
+    }
+
+    /// A message sent from here, until LF Hub's list has it.
+    private struct Outgoing: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let at: Date
+        var sent = false
+        /// Why it did not go; nil while it is going, or once it went.
+        var failure: String?
+    }
+
+    /// Pages with `text` and stays here; the message shows going out, then with how it went once LF
+    /// Hub's list has it, or why it did not go.
+    private func sendText(_ text: String) {
+        let message = PagerText.clean(text)
+        guard !message.isEmpty else { return }
+        let item = Outgoing(text: message, at: Date())
+        outgoing.append(item)
+        go(item)
+    }
+
+    private func go(_ item: Outgoing) {
+        Task { @MainActor in
+            let outcome = await PhonePager.shared.page(to: button.target, text: item.text)
+            guard let index = outgoing.firstIndex(where: { $0.id == item.id }) else { return }
+            switch outcome {
+            case .sent:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                outgoing[index].sent = true
+                // LF Hub's list has it by now; should it not, it goes from here all the same.
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                outgoing.removeAll { $0.id == item.id }
+            case let .failed(why):
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                outgoing[index].failure = why
+            }
+        }
+    }
+
+    /// LF Hub's list has the message sent from here, which then shows from there.
+    private func arrived(_ item: Outgoing) -> Bool {
+        guard item.sent, let conversation = inbox.conversation else { return false }
+        return conversation.messages.contains {
+            $0.from == conversation.me && $0.text == item.text && $0.at >= item.at.addingTimeInterval(-60)
+        }
+    }
+
+    /// A message going out, or one that did not go, with Try Again.
+    private func outgoingRow(_ item: Outgoing) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(button.pagesEveryone ? "To All" : "To \(name)") · \(PagerTime.short(item.at))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(item.text)
+                    .font(.body.weight(.semibold))
+                if let failure = item.failure {
+                    Text("Not sent: \(failure)")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                } else {
+                    Text(item.sent ? "Sent" : "Sending…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if item.failure != nil {
+                Button("Try Again") {
+                    guard let index = outgoing.firstIndex(where: { $0.id == item.id }) else { return }
+                    outgoing[index].failure = nil
+                    go(outgoing[index])
+                }
+                .buttonStyle(.bordered)
+            } else if !item.sent {
+                ProgressView()
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// The pages and replies to this person that the conversation shows and they have not read: LF
+    /// Hub is told they read them, so their senders see it.
+    private func markShownRead(_ conversation: PagerConversation?) {
+        guard let conversation else { return }
+        let shown = conversation.open(for: button) + conversation.thread(for: button)
+        let unread = shown.filter { $0.unread(by: conversation.me) }.map(\.id)
+        if !unread.isEmpty { inbox.markRead(unread) }
     }
 }
 
