@@ -849,7 +849,7 @@ final class HubClient {
 
     /// Fork: Pager. This phone's person's tapback on a message, in place of theirs there; nil takes it off.
     func pagerReact(_ id: String, emoji: String?) async throws {
-        _ = try await send("POST", "/v1/pager/react/\(PagerID.normalized(id))", body: ["emoji": emoji ?? NSNull()])
+        _ = try await send("POST", "/v1/pager/react/\(PagerID.normalized(id))", body: ["emoji": emoji.map { $0 as Any } ?? NSNull()])
     }
 
     /// Removes another device of the patient from the hub; its key stops working. Admins only.

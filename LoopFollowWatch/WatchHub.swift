@@ -688,7 +688,7 @@ final class WatchHub: ObservableObject {
     func react(id: String, emoji: String?) async -> Bool {
         guard let joined, let key = WatchHubKeychain.load(),
               let answer = try? await Self.call("POST", "/v1/pager/react/\(PagerID.normalized(id))",
-                                                hubURL: joined.hubURL, key: key, body: ["emoji": emoji ?? NSNull()])
+                                                hubURL: joined.hubURL, key: key, body: ["emoji": emoji.map { $0 as Any } ?? NSNull()])
         else { return false }
         return answer.1 == 204
     }
