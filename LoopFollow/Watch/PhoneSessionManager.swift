@@ -141,7 +141,7 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         // Pager's hold time and buttons.
         config["pager"] = Storage.shared.pagerSettings.value.data
         // While Trio smooths, the watch shows its smoothed BG too.
-        config["trioSmoothingFrom"] = SmoothedBG.smoothedFrom
+        config["trioSmoothing"] = SmoothedBG.active.value
         // Each alarm's own snoozes for its alert on the watch.
         config[AlarmSnoozeActions.configKey] = AlarmQuickSnooze.watchConfig
         return config

@@ -317,19 +317,21 @@ class BGFetcher: ObservableObject {
                 ))
             }
 
-            readings = Self.smoothed(readings, manual: manual, from: currentConfig?.trioSmoothingFrom)
-            DispatchQueue.main.async {
-                self.bgHistory = readings
-                self.currentBG = readings.first
-                self.isReloading = false
-                if readings.isEmpty {
-                    self.lastError = "No BG entries"
-                } else {
-                    self.lastError = nil
-                    self.activeSource = "Nightscout"
-                    self.updateWidgetData()
-                    // New BG can lift a "BG too old" block.
-                    self.updateRecommendedBolus()
+            let shownReadings = readings
+            Self.trioCurrent(shownReadings, manual: manual, config: currentConfig) { current in
+                DispatchQueue.main.async {
+                    self.bgHistory = shownReadings
+                    self.currentBG = current
+                    self.isReloading = false
+                    if shownReadings.isEmpty {
+                        self.lastError = "No BG entries"
+                    } else {
+                        self.lastError = nil
+                        self.activeSource = "Nightscout"
+                        self.updateWidgetData()
+                        // New BG can lift a "BG too old" block.
+                        self.updateRecommendedBolus()
+                    }
                 }
             }
         } catch {
@@ -337,25 +339,47 @@ class BGFetcher: ObservableObject {
         }
     }
 
-    /// While the Trio device smooths, its readings as its algorithm sees them, as on the iPhone:
-    /// smoothed values, deltas and arrows from `from` on. Finger sticks stay as they are.
-    /// Newest first, as given.
-    static func smoothed(_ readings: [BGReading], manual: Set<Date>, from: Double?) -> [BGReading] {
-        guard let from, !readings.isEmpty else { return readings }
-        let input = readings.map {
-            TrioSmoothing.Reading(date: $0.timestamp.timeIntervalSince1970, sgv: $0.bgValue, isManual: manual.contains($0.timestamp))
+    /// The current BG: while the Trio device smooths (the iPhone says so), Trio's smoothed value, the
+    /// one it uploads with each loop, with its arrow and change, as on the iPhone; else the newest
+    /// reading. The readings themselves stay raw for the chart.
+    static func trioCurrent(_ readings: [BGReading], manual: Set<Date>, config: WatchConfig?,
+                            completion: @escaping (BGReading?) -> Void)
+    {
+        guard let config, config.trioSmoothing, !readings.isEmpty,
+              var components = URLComponents(string: config.nsURL)
+        else {
+            completion(readings.first)
+            return
         }
-        let smoothed = TrioSmoothing.smoothedWithArrows(input)
-        return readings.indices.map { index in
-            guard !input[index].isManual, input[index].date >= from else { return readings[index] }
-            let prior = readings.indices.contains(index + 1) ? smoothed[index + 1].sgv : nil
-            return BGReading(
-                bgValue: smoothed[index].sgv,
-                direction: BGReading.directionArrow(smoothed[index].direction ?? "NONE"),
-                timestamp: readings[index].timestamp,
-                delta: prior.map { smoothed[index].sgv - $0 }
-            )
+        components.path = "/api/v1/devicestatus.json"
+        var queryItems = TrioSmoothing.loopQuery(count: 12)
+        if !config.nsToken.isEmpty {
+            queryItems.append(URLQueryItem(name: "token", value: config.nsToken))
         }
+        components.queryItems = queryItems
+        guard let url = components.url else {
+            completion(readings.first)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 15
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            let loops = data.map(TrioSmoothing.loops(fromDeviceStatus:)) ?? []
+            let input = readings.map {
+                TrioSmoothing.Reading(date: $0.timestamp.timeIntervalSince1970, sgv: $0.bgValue, isManual: manual.contains($0.timestamp))
+            }
+            guard !loops.isEmpty, let newest = TrioSmoothing.newest(readings: input, loops: loops) else {
+                completion(readings.first)
+                return
+            }
+            completion(BGReading(
+                bgValue: newest.reading.sgv,
+                direction: BGReading.directionArrow(newest.direction ?? "NONE"),
+                timestamp: Date(timeIntervalSince1970: newest.reading.date),
+                delta: newest.delta
+            ))
+        }.resume()
     }
 
     private func fallbackToNightscout(config: WatchConfig, dexError: String) {
@@ -1581,15 +1605,16 @@ class BGFetcher: ObservableObject {
             fallbackToNightscout(config: config, dexError: "No Dexcom readings")
             return
         }
-        readings = Self.smoothed(readings, manual: [], from: config.trioSmoothingFrom)
-
-        DispatchQueue.main.async {
-            self.bgHistory = readings
-            self.currentBG = readings.first
-            self.isReloading = false
-            self.lastError = nil
-            self.activeSource = "Dexcom"
-            self.updateWidgetData()
+        let shownReadings = readings
+        Self.trioCurrent(shownReadings, manual: [], config: config) { current in
+            DispatchQueue.main.async {
+                self.bgHistory = shownReadings
+                self.currentBG = current
+                self.isReloading = false
+                self.lastError = nil
+                self.activeSource = "Dexcom"
+                self.updateWidgetData()
+            }
         }
     }
 
