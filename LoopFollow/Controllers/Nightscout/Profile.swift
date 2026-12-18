@@ -65,6 +65,16 @@ extension MainViewController {
         // Don't process the basal or draw the graph until after the BG has been fully processeed and drawn
         if firstGraphLoad { return }
 
+        updateBasalScheduleData()
+        updateLoopInsulinActivity()
+    }
+
+    /// Rebuilds the scheduled basal line (the dotted one) from the loaded profile.
+    /// Called when the profile loads, and on the first BG render, since a profile
+    /// that loads before it is held back until then.
+    func updateBasalScheduleData() {
+        guard !basalProfile.isEmpty else { return }
+
         var basalSegments: [DataStructs.basalProfileSegment] = []
 
         let graphHours = 24 * Storage.shared.downloadDays.value
@@ -143,6 +153,5 @@ extension MainViewController {
 
         // Also redraws the profile target, so it runs whether or not basal is graphed.
         updateBasalScheduledGraph()
-        updateLoopInsulinActivity()
     }
 }
