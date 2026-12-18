@@ -39,8 +39,8 @@ final class NotificationService: UNNotificationServiceExtension {
 
         // Pager: a page, named as this watch's Pager names the sender, with its message, and kept so Pager opens on
         // the button that pages them back. A voice message is fetched and kept, for the app to play
-        // as soon as it opens. A few more alerts follow, for more taps on the wrist. A reply, and a
-        // Done ("Linc: ✅ Done"), come the same way.
+        // as soon as it opens. A few more alerts follow a page or a reply, for more taps on the wrist;
+        // a Done ("Linc: ✅ Done") comes once.
         if let page = PagePayload(userInfo: request.content.userInfo) {
             // A page's update, once it is done or its sender canceled it, takes the page's place
             // quietly, named as this watch names the people; the alerts that followed the page stop,
@@ -74,7 +74,8 @@ final class NotificationService: UNNotificationServiceExtension {
                     _ = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL)
                 }
                 await delivered
-                await PagerFollowUps.schedule(after: content, page: page)
+                // More taps follow a page, to be answered; a ✅ Done says what happened, once.
+                if page.kind != .done { await PagerFollowUps.schedule(after: content, page: page) }
                 self.deliver(content)
             }
             return
