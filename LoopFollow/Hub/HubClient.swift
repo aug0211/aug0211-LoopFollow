@@ -1829,6 +1829,12 @@ extension HubClient {
         _ = try await send("POST", "/v1/devices/\(id.uuidString.lowercased())/claim")
     }
 
+    /// For testing: the Mac becomes a user of its own, "Test" until renamed, that pages and is paged
+    /// apart from whoever claimed it. Releasing the claim ends it.
+    func makeMacOwnUser(_ id: UUID) async throws {
+        _ = try await send("POST", "/v1/devices/\(id.uuidString.lowercased())/claim?ownUser=true")
+    }
+
     /// Releases the Mac's claim: its claimer, an admin, or the Mac itself.
     func releaseMac(_ id: UUID) async throws {
         _ = try await send("DELETE", "/v1/devices/\(id.uuidString.lowercased())/claim")

@@ -636,7 +636,10 @@ struct HubSettingsView: View {
             footer: Text("In Hub mode, LF Hub sends this Mac's alarms as notifications, even with LoopFollow closed, while the Mac is awake. A Mac has no critical alerts, so Do Not Disturb or a Focus can quiet them.")
         ) {
             if let id = myDeviceID, let claim = macs[id] {
-                if let name = claim.claimedByName {
+                if claim.claimedBy == id { // For testing: a user of its own
+                    Label("Test user: \(claim.claimedByName ?? "Test")", systemImage: "testtube.2")
+                        .foregroundColor(.purple)
+                } else if let name = claim.claimedByName {
                     Label("Claimed by \(name)", systemImage: "checkmark.seal.fill")
                         .foregroundColor(.green)
                 } else {
@@ -649,7 +652,34 @@ struct HubSettingsView: View {
             } else {
                 Text("Checking…").foregroundColor(.secondary)
             }
+            // For testing: this Mac as a user of its own, to page an iPhone and back.
+            if let id = myDeviceID, let claim = macs[id] {
+                if claim.claimedBy == id {
+                    Button("Stop Being a Test User", role: .destructive) {
+                        Task { await setOwnUser(id, false) }
+                    }
+                } else {
+                    Button("Use as a Test User") {
+                        Task { await setOwnUser(id, true) }
+                    }
+                }
+                Text("For testing: Use as a Test User makes this Mac a user of its own, named Test until renamed under Users, so it can page your iPhone and get pages from it. Stop gives it back unclaimed; claim it again from your iPhone.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
         }
+    }
+
+    /// For testing: makes this Mac a user of its own, or stops it being one.
+    private func setOwnUser(_ id: UUID, _ on: Bool) async {
+        await run(on ? "Couldn't Make a Test User" : "Couldn't Stop the Test User") {
+            if on {
+                try await HubClient.shared.makeMacOwnUser(id)
+            } else {
+                try await HubClient.shared.releaseMac(id)
+            }
+        }
+        await reload()
     }
 
     /// "Claimed by Dad" or "Unclaimed", beside a Mac in the device list.
