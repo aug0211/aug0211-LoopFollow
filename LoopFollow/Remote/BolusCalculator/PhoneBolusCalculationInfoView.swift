@@ -78,7 +78,7 @@ struct PhoneBolusCalculationInfoView: View {
                     }
                 }
 
-                Section(header: Text("Data Used"), footer: Text("Compare these times and the inputs above when checking the phone against the Watch.")) {
+                Section(header: Text("Data Used"), footer: Text("Compare these times and the inputs above when checking this device against the Watch.")) {
                     if let date = calculator.glucoseTimestamp { dateRow("Glucose Reading", date) }
                     if let date = calculator.deviceStatusTimestamp { dateRow("Device Status", date) }
                     if let date = calculator.calculationUpdatedAt { dateRow("Calculation Updated", date) }
