@@ -112,7 +112,8 @@ class BackgroundAlertManager {
                 continue
             }
 
-            let content = createNotificationContent(for: notificationTitlePrefix, body: alert.body)
+            // Fork: in Hub mode these are armed only while LF Hub is not handling the alarms; they say so.
+            let content = createNotificationContent(for: notificationTitlePrefix, body: Self.hubFallbackBody(for: alert) ?? alert.body)
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: alert.timeInterval, repeats: false)
             let request = UNNotificationRequest(identifier: alert.identifier, content: content, trigger: trigger)
 
@@ -156,4 +157,15 @@ struct BackgroundAlert {
     let identifier: String
     let timeInterval: TimeInterval
     let body: String
+}
+
+// Fork: the App inactive alert in LF Hub mode.
+extension BackgroundAlertManager {
+    /// In Hub mode the app keeps itself running, and arms these alerts, only while LF Hub is not
+    /// handling the alarms; when one goes off, neither is, so it says both, and stays critical. Nil
+    /// in other modes, which keep their own words.
+    static func hubFallbackBody(for alert: BackgroundAlert) -> String? {
+        guard Storage.shared.backgroundRefreshType.value == .hub else { return nil }
+        return "LF Hub isn't handling alarms and LoopFollow stopped running for \(Int(alert.timeInterval / 60)) minutes. Open LoopFollow."
+    }
 }
