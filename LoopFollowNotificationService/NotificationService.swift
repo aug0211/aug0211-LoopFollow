@@ -73,6 +73,14 @@ final class NotificationService: UNNotificationServiceExtension {
             deliver(content)
             return
         }
+        // Fork: Pager: the hub is told the page reached this device, so its sender sees it delivered.
+        if PagerDelivery.token(in: userInfo) != nil {
+            Task {
+                await PagerDelivery.post(userInfo: userInfo, hubURL: Self.hubURL)
+                self.deliver(content)
+            }
+            return
+        }
         if let speak = userInfo["lfhubSpeak"] as? [String: Any], let library = Self.groupLibrary {
             self.speak(speak, content: content, sounds: library.appendingPathComponent("Sounds", isDirectory: true))
             return

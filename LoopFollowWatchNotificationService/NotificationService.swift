@@ -66,10 +66,14 @@ final class NotificationService: UNNotificationServiceExtension {
             let alert = PagerAppGroup.alert(for: page)
             content.title = alert.title
             if page.kind != .done { content.body = alert.body ?? "" }
+            let userInfo = request.content.userInfo
             Task {
+                // The hub is told the page reached this watch, so its sender sees it delivered.
+                async let delivered: Void = PagerDelivery.post(userInfo: userInfo, hubURL: WatchHubAppGroup.hubURL)
                 if let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL {
                     _ = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL)
                 }
+                await delivered
                 await PagerFollowUps.schedule(after: content, page: page)
                 self.deliver(content)
             }
