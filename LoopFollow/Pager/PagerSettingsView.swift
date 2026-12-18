@@ -27,11 +27,13 @@ struct PagerSettingsView: View {
                 }
             }
 
-            Section(
-                header: Text("Ring Through Silent Mode"),
-                footer: Text("Pages to this phone, and to its watch, which follows the phone's notification settings, come as critical alerts: they sound through silent mode, Do Not Disturb and Focus.")
-            ) {
-                criticalRow
+            if !HubClient.isMac { // A Mac has no critical alerts.
+                Section(
+                    header: Text("Ring Through Silent Mode"),
+                    footer: Text("Pages to this phone, and to its watch, which follows the phone's notification settings, come as critical alerts: they sound through silent mode, Do Not Disturb and Focus.")
+                ) {
+                    criticalRow
+                }
             }
 
             Section(
@@ -668,7 +670,7 @@ final class PhonePagerInbox: ObservableObject {
 
     /// Reads the conversation from LF Hub again; a read asked for while one runs follows it.
     func load() {
-        guard HubClient.shared.isHubMode else { return }
+        guard HubClient.shared.pagerAvailable else { return }
         guard !loading else {
             loadAgain = true
             return
@@ -872,6 +874,7 @@ final class PhonePagerRecorder {
 /// the space stays open, without LF Hub or Pager buttons.
 struct PhonePagerArea: View {
     @ObservedObject private var stored = Storage.shared.pagerSettings
+    @ObservedObject private var inbox = PhonePagerInbox.shared
     /// The square's side as last laid out with no keyboard up.
     @State private var settledSide: CGFloat = 0
     /// A keyboard is up, as the conversation's message field brings one. iOS shrinks the Remote
@@ -881,7 +884,23 @@ struct PhonePagerArea: View {
     @State private var keyboardUp = false
 
     var body: some View {
-        if HubClient.shared.isHubMode, !stored.value.buttons.isEmpty {
+        if HubClient.shared.pagerAvailable, HubClient.isMac, let conversation = inbox.conversation,
+           conversation.me == nil
+        {
+            // A Mac no one has claimed pages no one.
+            Text("To use Pager on this Mac, claim it from your iPhone, under Settings → LF Hub → Devices.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 30_000_000_000)
+                        inbox.load()
+                    }
+                }
+        } else if HubClient.shared.pagerAvailable, !stored.value.buttons.isEmpty {
             GeometryReader { space in
                 let available = min(space.size.width, space.size.height)
                 let side = keyboardUp ? max(settledSide, available) : available

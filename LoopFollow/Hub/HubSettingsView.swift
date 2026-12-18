@@ -42,6 +42,8 @@ struct HubSettingsView: View {
     @State private var latestHubVersion: String?
     @State private var statusError: String?
     @State private var devices: [HubClient.Device] = []
+    /// Fork: the patient's Macs, by id, with who claimed each.
+    @State private var macs: [UUID: HubClient.MacClaim] = [:]
     @State private var deviceToRemove: HubClient.Device?
     /// This phone, about to stop being an admin.
     @State private var deviceToDemote: HubClient.Device?
@@ -107,7 +109,7 @@ struct HubSettingsView: View {
 
     private var form: some View {
         Form {
-            if !HubClient.isSupported {
+            if !HubClient.canJoin { // Fork: a Mac joins too, for Pager
                 Section { Text("LF Hub requires iOS 26 or later.").foregroundColor(.secondary) }
             } else if connected {
                 connectedSections
@@ -382,6 +384,8 @@ struct HubSettingsView: View {
             }
         }
 
+        if HubClient.isMac { macSection } // Fork: this Mac, and who claimed it
+
         Section(header: Text("Hub")) {
             row("Address", hubURL.value)
             if let info = hubInfo.value {
@@ -420,18 +424,20 @@ struct HubSettingsView: View {
             }
         }
 
-        Section {
-            let items = checklist
-            if items.isEmpty {
-                ProgressView()
-            } else {
-                HubChecklistRows(items: items) { fix in Task { await apply(fix) } }
-            }
-        } header: {
-            Text("Ready")
-        } footer: {
-            if hubMode {
-                Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked.")
+        if !HubClient.isMac { // Fork: a Mac is on the hub for Pager alone.
+            Section {
+                let items = checklist
+                if items.isEmpty {
+                    ProgressView()
+                } else {
+                    HubChecklistRows(items: items) { fix in Task { await apply(fix) } }
+                }
+            } header: {
+                Text("Ready")
+            } footer: {
+                if hubMode {
+                    Text("The hub sends the alarms, badge and Live Activity, so LoopFollow can stay closed. Alarms depend on the network and Apple's push service. If the hub stops working, LoopFollow alarms by itself only when iOS lets it run, which can take a long time while the phone is locked.")
+                }
             }
         }
 
@@ -483,16 +489,23 @@ struct HubSettingsView: View {
             } header: {
                 Text("Devices")
             } footer: {
-                if isAdmin { Text("Tap a phone to remove it or change its role.") }
+                VStack(alignment: .leading, spacing: 4) {
+                    if isAdmin { Text("Tap a phone to remove it or change its role.") }
+                    if !macs.isEmpty, !HubClient.isMac { // Fork
+                        Text("Tap a Mac to claim it as yours: it then pages as you, and shows the pages that come to you.")
+                    }
+                }
             }
         }
 
-        Section(header: Text("Hub Mode")) {
-            row("Background Refresh", backgroundRefreshType.value.rawValue)
-            Button("Send Test Alarm") { Task { await testAlarm() } }
-            Button("Send Test Alarm in 30 s") { Task { await testAlarm(delaySeconds: 30) } }
-            if let testAlarmInfo {
-                Text(testAlarmInfo).font(.footnote).foregroundColor(.secondary)
+        if !HubClient.isMac { // Fork: a Mac is on the hub for Pager alone.
+            Section(header: Text("Hub Mode")) {
+                row("Background Refresh", backgroundRefreshType.value.rawValue)
+                Button("Send Test Alarm") { Task { await testAlarm() } }
+                Button("Send Test Alarm in 30 s") { Task { await testAlarm(delaySeconds: 30) } }
+                if let testAlarmInfo {
+                    Text(testAlarmInfo).font(.footnote).foregroundColor(.secondary)
+                }
             }
         }
 
@@ -533,10 +546,12 @@ struct HubSettingsView: View {
         return HubChecklist.items(status: status, error: statusError, facts: facts, now: Date())
     }
 
-    /// A device of the patient; an admin taps it, or swipes it, for its role and removal.
+    /// A device of the patient; an admin taps it, or swipes it, for its role and removal, and a phone
+    /// taps a Mac to claim it (Fork).
     @ViewBuilder
     private func deviceEntry(_ device: HubClient.Device) -> some View {
-        if isAdmin, device.current != true || (offers("roles") && device.role != nil) {
+        let claimable = macs[device.id] != nil && !HubClient.isMac // Fork
+        if claimable || (isAdmin && (device.current != true || (offers("roles") && device.role != nil))) {
             Menu {
                 deviceActions(device)
             } label: {
@@ -550,29 +565,36 @@ struct HubSettingsView: View {
 
     @ViewBuilder
     private func deviceActions(_ device: HubClient.Device) -> some View {
-        if offers("roles"), let role = device.role {
-            Button(role == .admin ? "Make Member" : "Make Admin") {
-                if device.current == true, role == .admin {
-                    deviceToDemote = device
-                } else {
-                    Task { await setRole(role == .admin ? .member : .admin, of: device) }
+        if let mac = macs[device.id], !HubClient.isMac { macActions(device, mac) } // Fork
+        if isAdmin {
+            if offers("roles"), let role = device.role {
+                Button(role == .admin ? "Make Member" : "Make Admin") {
+                    if device.current == true, role == .admin {
+                        deviceToDemote = device
+                    } else {
+                        Task { await setRole(role == .admin ? .member : .admin, of: device) }
+                    }
                 }
+                .tint(.blue)
             }
-            .tint(.blue)
-        }
-        if device.current != true {
-            Button("Remove", role: .destructive) { deviceToRemove = device }
+            if device.current != true {
+                Button("Remove", role: .destructive) { deviceToRemove = device }
+            }
         }
     }
 
     private func deviceRow(_ device: HubClient.Device) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
+                if macs[device.id] != nil { // Fork
+                    Image(systemName: "laptopcomputer").foregroundColor(.secondary)
+                }
                 Text(device.name).foregroundColor(.primary)
                 if device.current == true {
                     Text("This device").font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
+                if let mac = macs[device.id] { claimBadge(mac) } // Fork
                 if device.pushFailingSince != nil {
                     Label("Push failing", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -581,6 +603,69 @@ struct HubSettingsView: View {
             }
             Text(deviceDetail(device)).font(.caption).foregroundColor(.secondary)
         }
+    }
+
+    // MARK: Fork: Macs
+
+    /// This phone's id on the hub: the person a Mac it claims is for.
+    private var myDeviceID: UUID? {
+        devices.first(where: { $0.current == true })?.id
+    }
+
+    /// On a Mac: whether someone claimed it, and how, until then.
+    @ViewBuilder
+    private var macSection: some View {
+        Section(
+            header: Text("This Mac"),
+            footer: Text("LoopFollow on a Mac uses LF Hub for Pager. Alarms on this Mac come from LoopFollow itself, while it runs.")
+        ) {
+            if let id = myDeviceID, let claim = macs[id] {
+                if let name = claim.claimedByName {
+                    Label("Claimed by \(name)", systemImage: "checkmark.seal.fill")
+                        .foregroundColor(.green)
+                } else {
+                    Label("Unclaimed", systemImage: "questionmark.circle")
+                        .foregroundColor(.orange)
+                    Text("On your iPhone, open Settings → LF Hub → Devices, and tap this Mac to claim it. Until then, Pager on this Mac pages no one.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                Text("Checking…").foregroundColor(.secondary)
+            }
+        }
+    }
+
+    /// "Claimed by Dad" or "Unclaimed", beside a Mac in the device list.
+    private func claimBadge(_ mac: HubClient.MacClaim) -> some View {
+        let claimed = mac.claimedBy != nil
+        return Text(claimed ? mac.claimedByName.map { "Claimed by \($0)" } ?? "Claimed" : "Unclaimed")
+            .font(.caption.weight(.semibold))
+            .foregroundColor(claimed ? .green : .orange)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Capsule().fill((claimed ? Color.green : Color.orange).opacity(0.15)))
+    }
+
+    /// Claim an unclaimed Mac; release one this phone's person claimed, or, as an admin, any.
+    @ViewBuilder
+    private func macActions(_ device: HubClient.Device, _ mac: HubClient.MacClaim) -> some View {
+        if mac.claimedBy == nil {
+            Button("Claim as My Mac") { Task { await claim(device) } }
+                .tint(.green)
+        } else if mac.claimedBy == myDeviceID || isAdmin {
+            Button("Release Claim", role: .destructive) { Task { await release(device) } }
+        }
+    }
+
+    private func claim(_ device: HubClient.Device) async {
+        await run("Couldn't Claim the Mac") { try await HubClient.shared.claimMac(device.id) }
+        await reload()
+    }
+
+    private func release(_ device: HubClient.Device) async {
+        await run("Couldn't Release the Mac") { try await HubClient.shared.releaseMac(device.id) }
+        await reload()
     }
 
     /// Whether the device is an admin, when it was last used, and its app version.
@@ -662,6 +747,8 @@ struct HubSettingsView: View {
         } catch {
             LogManager.shared.log(category: .hub, message: "Hub device list failed: \(error.localizedDescription)")
         }
+        // Fork: the Macs, and who claimed each; a hub without them has none.
+        macs = (try? await HubClient.shared.macClaims()) ?? [:]
     }
 
     private func readNotificationPermission() async {
@@ -733,7 +820,7 @@ struct HubSettingsView: View {
             }
         }
         await reload()
-        if connected, backgroundRefreshType.value != .hub { offeringHubMode = true }
+        if connected, backgroundRefreshType.value != .hub, !HubClient.isMac { offeringHubMode = true } // Fork: a Mac joins for Pager alone
     }
 
     private func sendSources() async {

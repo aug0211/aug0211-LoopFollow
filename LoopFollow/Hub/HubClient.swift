@@ -969,6 +969,7 @@ final class HubClient {
         }
         WatchWidgetPush.addClientSetting(to: &settings) // Fork: the watch complication's push token.
         HubCriticalAlerts.addClientSettings(to: &settings) // Fork: the alarms the hub sends as critical alerts.
+        addPlatform(to: &settings) // Fork: a Mac says so.
         return settings
     }
 
@@ -1762,5 +1763,59 @@ extension StorageValue: ClientSetting {
         guard let decoded = try? JSONDecoder().decode(T.self, from: json) else { return false }
         value = decoded
         return true
+    }
+}
+
+// MARK: - Fork: LoopFollow on a Mac
+
+/// Fork: LoopFollow on a Mac joins LF Hub for Pager alone: the hub sends it no alarms, and it alarms
+/// by itself while it runs, as before. It tells the hub it is a Mac in its client settings. It is no
+/// one until a person claims it from their iPhone (Settings → LF Hub → Devices); claimed, it is
+/// theirs, as their watch is: it pages as them, sees their conversations, and shows their pages.
+extension HubClient {
+    /// LoopFollow on a Mac.
+    static var isMac: Bool {
+        #if targetEnvironment(macCatalyst)
+            return true
+        #else
+            return false
+        #endif
+    }
+
+    /// This device joins LF Hub: an iPhone with iOS 26, for everything, or a Mac, for Pager.
+    static var canJoin: Bool { isSupported || isMac }
+
+    /// Pager works here: in Hub mode on an iPhone, or joined, on a Mac.
+    var pagerAvailable: Bool { isHubMode || (Self.isMac && isConnected) }
+
+    /// The client setting with which a Mac tells the hub it is one.
+    static func addPlatform(to settings: inout [String: Any]) {
+        if isMac { settings["lfPlatform"] = "mac" }
+    }
+
+    /// One of the patient's Macs, and the person who claimed it, by their phone's id and name.
+    struct MacClaim: Decodable, Equatable {
+        let id: UUID
+        let claimedBy: UUID?
+        let claimedByName: String?
+    }
+
+    /// The patient's Macs, by id, with who claimed each.
+    func macClaims() async throws -> [UUID: MacClaim] {
+        struct Answer: Decodable {
+            let macs: [MacClaim]
+        }
+        let answer = try Self.decoder.decode(Answer.self, from: await send("GET", "/v1/devices/macs"))
+        return Dictionary(answer.macs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Claims the Mac for this phone's person.
+    func claimMac(_ id: UUID) async throws {
+        _ = try await send("POST", "/v1/devices/\(id.uuidString.lowercased())/claim")
+    }
+
+    /// Releases the Mac's claim: its claimer, an admin, or the Mac itself.
+    func releaseMac(_ id: UUID) async throws {
+        _ = try await send("DELETE", "/v1/devices/\(id.uuidString.lowercased())/claim")
     }
 }

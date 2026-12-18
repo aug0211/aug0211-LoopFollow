@@ -311,7 +311,7 @@ enum SettingsRoute: Hashable, Identifiable {
         }
 
         var data: [SettingsRoute] = [.nightscout, .dexcom]
-        if HubClient.isSupported {
+        if HubClient.canJoin { // Fork: a Mac joins too, for Pager
             data.append(.hub)
             app.append(.pager) // Fork: Pager
         }
