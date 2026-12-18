@@ -255,7 +255,7 @@ struct PagePayload: Codable, Equatable {
     let doneByName: String?
 
     /// What a Pager push is besides a page, which is open until one of the people it went to marks
-    /// it done.
+    /// it done, or its sender cancels it.
     enum Kind: String, Codable {
         /// A reply to a page, never done.
         case reply
@@ -263,6 +263,8 @@ struct PagePayload: Codable, Equatable {
         case done
         /// To the people a page went to, quietly, in place of its alert, once it is done.
         case update
+        /// To the people a page went to, in place of its alert, as loud as the page: "Dad: 🚫 Canceled".
+        case cancel
     }
 
     init?(userInfo: [AnyHashable: Any]) {
@@ -382,13 +384,15 @@ enum PagerAppGroup {
         reply = page
     }
 
-    /// The alert's title and body, with the names this watch gives the people. A Done's body, what
-    /// was done, is LF Hub's: nil here.
+    /// The alert's title and body, with the names this watch gives the people. The body of a Done or
+    /// a cancel, what was done or canceled, is LF Hub's: nil here.
     static func alert(for page: PagePayload) -> (title: String, body: String?) {
         let name = settings.label(for: page.from) ?? page.fromName
         switch page.kind {
         case .done:
             return (PagerText.doneTitle(name: name), nil)
+        case .cancel:
+            return (PagerText.canceledTitle(name: name), nil)
         case .update:
             let doer = page.doneBy.flatMap { settings.label(for: $0) } ?? page.doneByName ?? "someone"
             return PagerText.update(name: name, text: page.text, doneBy: doer)
@@ -510,7 +514,8 @@ enum PagerText {
     static let alertReplies = 2
 
     static let defaultMessages = ["Take 1 tab", "Check your BG", "Call me", "Come home"]
-    static let defaultReplies = ["On it", "Call me", "OK"]
+    /// None: the Quick Replies are the ones set under Settings → Pager.
+    static let defaultReplies: [String] = []
 
     /// The message's words with single spaces, line breaks included, at most `maxLength` characters.
     static func clean(_ raw: String) -> String {
@@ -535,6 +540,11 @@ enum PagerText {
     /// A page marked done, to its sender: "User: ✅ Done" (LF Hub's PageAlertText.Done).
     static func doneTitle(name: String) -> String {
         "\(name): ✅ Done"
+    }
+
+    /// A page its sender canceled, to the people it went to: "Dad: 🚫 Canceled" (PageAlertText.Canceled).
+    static func canceledTitle(name: String) -> String {
+        "\(name): 🚫 Canceled"
     }
 
     /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by User" (PageAlertText.Update).
@@ -660,9 +670,11 @@ enum PagerReplies {
 
 // Fork: Pager's conversations. LF Hub keeps each page, and each reply to one, for a day. A page is
 // open until one of the people it went to marks it done; then its sender is told, as loud as a page,
-// and its alert, where the others got it, reads as done. The message button's list shows, with a
-// person: their pages still open, to mark done, then the Quick Messages, then the last day's pages
-// and replies between them, each with whether it is done.
+// and its alert, where the others got it, reads as done. Until then its sender can cancel it: the
+// people it went to are told, as loud as a page, in its alert's place. The message button's list
+// shows, with a person: their pages still open, to mark done; this person's own still open, to
+// cancel; the Quick Messages; and the last day's pages and replies between them, each with whether
+// it is done or canceled.
 
 /// A page or a reply of the last day, as LF Hub lists them (GET /v1/pager/messages).
 struct PagerMessage: Decodable, Equatable, Identifiable {
@@ -680,9 +692,11 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     var doneBy: String?
     var doneByName: String?
     var doneAt: Date?
+    /// When its sender canceled it.
+    var canceledAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt
+        case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt, canceledAt
     }
 
     init(from decoder: Decoder) throws {
@@ -699,9 +713,13 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         doneBy = try c.decodeIfPresent(String.self, forKey: .doneBy).map(PagerID.normalized)
         doneByName = try c.decodeIfPresent(String.self, forKey: .doneByName)
         doneAt = try c.decodeIfPresent(Double.self, forKey: .doneAt).map { Date(timeIntervalSince1970: $0) }
+        canceledAt = try c.decodeIfPresent(Double.self, forKey: .canceledAt).map { Date(timeIntervalSince1970: $0) }
     }
 
     var isDone: Bool { doneBy != nil }
+    var isCanceled: Bool { canceledAt != nil }
+    /// A page neither done nor canceled.
+    var isOpen: Bool { !reply && !isDone && !isCanceled }
 
     /// Who sent it, and to whom, as Pager names them: "Dad", "Dad to All", "To User", "Mom to Dad".
     func people(me: String?, settings: PagerSettings) -> String {
@@ -712,8 +730,10 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         return to == me ? sender : "\(sender) to \(target)"
     }
 
-    /// A page's state: "✅ Done by User, 3:42 PM", "✅ Done by you", or "Not done yet".
+    /// A page's state: "✅ Done by User, 3:42 PM", "✅ Done by you", "🚫 Canceled, 3:45 PM", or "Not
+    /// done yet".
     func status(me: String?, settings: PagerSettings) -> String {
+        if let canceledAt { return "🚫 Canceled, \(PagerTime.short(canceledAt))" }
         guard let doneBy else { return "Not done yet" }
         let who = doneBy == me ? "you" : (settings.label(for: doneBy) ?? doneByName ?? "someone")
         return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
@@ -770,14 +790,35 @@ struct PagerConversation: Equatable {
     }
 
     /// The pages to this person, or to everyone, from `button`'s person, or from anyone with
-    /// everyone, that no one has marked done yet, newest first: theirs to do.
+    /// everyone, that no one has marked done yet, nor their sender canceled, newest first: theirs to do.
     func open(for button: PagerButton) -> [PagerMessage] {
         let open: [PagerMessage] = messages.filter { message in
-            guard !message.reply, !message.isDone, message.from != me else { return false }
+            guard message.isOpen, message.from != me else { return false }
             guard message.to == nil || message.to == me else { return false }
             return button.pagesEveryone || message.from == button.target
         }
         return Array(open.reversed())
+    }
+
+    /// This person's own pages to `button`'s person, or all of them with everyone, that no one has
+    /// marked done yet, newest first: theirs to cancel.
+    func waiting(for button: PagerButton) -> [PagerMessage] {
+        let waiting: [PagerMessage] = messages.filter { message in
+            guard message.isOpen, message.from == me else { return false }
+            return button.pagesEveryone || message.to == button.target
+        }
+        return Array(waiting.reversed())
+    }
+
+    /// The page `id` canceled, until LF Hub's list says so too.
+    func markingCanceled(_ id: String) -> PagerConversation {
+        var marked = self
+        if let index = marked.messages.firstIndex(where: { $0.id == PagerID.normalized(id) }),
+           marked.messages[index].isOpen
+        {
+            marked.messages[index].canceledAt = Date()
+        }
+        return marked
     }
 
     /// The page `id` marked done by this person, named `name`, until LF Hub's list says so too.

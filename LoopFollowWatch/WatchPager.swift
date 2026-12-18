@@ -79,6 +79,8 @@ final class WatchPager: ObservableObject {
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
     /// rhythm; an update, once a page is done, only changes the conversation, which is read again.
     func arrived(_ page: PagePayload) {
+        // A canceled page's voice message, not played yet, never plays.
+        if page.kind == .cancel, let voice = lastVoice, voice.id == page.id { expireVoice(voice) }
         if page.kind != .update {
             received(page)
             Self.playPageHaptic()
@@ -92,7 +94,7 @@ final class WatchPager: ObservableObject {
     func markDone(_ pageID: String) async -> WatchHub.DoneResult {
         let result = await WatchHub.shared.done(pageID: pageID)
         switch result {
-        case .done, .already:
+        case .done, .already, .canceled:
             PagerFollowUps.stop(pageID: pageID)
             PagerReplies.removeAlert(pageID: pageID)
             conversation = conversation?.markingDone(pageID, name: "You")
@@ -103,6 +105,15 @@ final class WatchPager: ObservableObject {
         case .failed:
             break
         }
+        loadConversation()
+        return result
+    }
+
+    /// Cancels page `pageID`, which this person sent, while no one has marked it done: LF Hub tells
+    /// the people it went to, as loud as the page.
+    func cancel(_ pageID: String) async -> WatchHub.CancelResult {
+        let result = await WatchHub.shared.cancel(pageID: pageID)
+        if result == .canceled { conversation = conversation?.markingCanceled(pageID) }
         loadConversation()
         return result
     }

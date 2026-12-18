@@ -654,6 +654,15 @@ final class PhonePagerInbox: ObservableObject {
         case done
         /// Someone had marked it done already: their name on LF Hub.
         case already(String?)
+        /// Its sender had canceled it.
+        case canceled
+        case failed(String)
+    }
+
+    enum CancelResult: Equatable {
+        case canceled
+        /// One of the people it went to had marked it done: their name on LF Hub.
+        case done(String?)
         case failed(String)
     }
 
@@ -686,20 +695,12 @@ final class PhonePagerInbox: ObservableObject {
         let result: DoneResult
         do {
             let answer = try await HubClient.shared.pagerDone(pageID)
-            result = answer.already ? .already(answer.by) : .done
-        } catch let error as HubClient.HubError {
-            switch error {
-            case .notConnected: result = .failed("Not on LF Hub")
-            case let .http(code, _) where code == 403: result = .failed("Not a page to you")
-            case let .http(code, _) where code == 404: result = .failed("More than a day old")
-            case let .http(code, _) where code == 429: result = .failed("Too many. Wait a minute")
-            default: result = .failed("No connection to LF Hub")
-            }
+            result = answer.canceled ? .canceled : answer.already ? .already(answer.by) : .done
         } catch {
-            result = .failed("No connection to LF Hub")
+            result = .failed(Self.why(error, refused: "Not a page to you"))
         }
         switch result {
-        case .done, .already:
+        case .done, .already, .canceled:
             PagerReplies.removeAlert(pageID: pageID)
             conversation = conversation?.markingDone(pageID, name: "You")
         case .failed:
@@ -707,6 +708,33 @@ final class PhonePagerInbox: ObservableObject {
         }
         load()
         return result
+    }
+
+    /// Cancels page `pageID`, which this phone's person sent, while no one has marked it done: LF Hub
+    /// tells the people it went to, as loud as the page.
+    func cancel(_ pageID: String) async -> CancelResult {
+        let result: CancelResult
+        do {
+            let answer = try await HubClient.shared.pagerCancel(pageID)
+            result = answer.canceled ? .canceled : .done(answer.doneBy)
+        } catch {
+            result = .failed(Self.why(error, refused: "Not a page you sent"))
+        }
+        if result == .canceled { conversation = conversation?.markingCanceled(pageID) }
+        load()
+        return result
+    }
+
+    /// Why LF Hub did not take a Done or a cancel, in a few words.
+    private static func why(_ error: Error, refused: String) -> String {
+        guard let error = error as? HubClient.HubError else { return "No connection to LF Hub" }
+        switch error {
+        case .notConnected: return "Not on LF Hub"
+        case let .http(code, _) where code == 403: return refused
+        case let .http(code, _) where code == 404: return "More than a day old"
+        case let .http(code, _) where code == 429: return "Too many. Wait a minute"
+        default: return "No connection to LF Hub"
+        }
     }
 }
 
@@ -1243,7 +1271,8 @@ private struct PhonePagerView: View {
 /// Fork: the iPhone Pager's message button: the conversation with a button's person, or with
 /// everyone, as on the watch. Their pages still open, each with ✅ Done; the Quick Messages, in their
 /// order, and a field to say (with the keyboard's microphone) or type one, any of which pages at
-/// once; and the last day's pages and replies, each page with whether it is done, and by whom.
+/// once; and the last day's pages and replies, each page with whether it is done, and by whom, or
+/// canceled. This person's own pages still open come before the Quick Messages, each with Cancel Page.
 private struct PhonePagerConversationSheet: View {
     let button: PagerButton
     /// The button's name.
@@ -1254,15 +1283,20 @@ private struct PhonePagerConversationSheet: View {
     @ObservedObject private var inbox = PhonePagerInbox.shared
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
-    /// Pages being marked done.
+    /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
     /// Why a page could not be marked done.
     @State private var problem: String?
+    /// Why a page could not be canceled.
+    @State private var cancelProblem: String?
+    /// The page Cancel Page asks about.
+    @State private var confirming: PagerMessage?
 
     var body: some View {
         let open = inbox.open(for: button)
-        let openIDs = Set(open.map(\.id))
-        let earlier = (inbox.conversation?.thread(for: button) ?? []).filter { !openIDs.contains($0.id) }
+        let waiting = inbox.conversation?.waiting(for: button) ?? []
+        let shown = Set((open + waiting).map(\.id))
+        let earlier = (inbox.conversation?.thread(for: button) ?? []).filter { !shown.contains($0.id) }
         NavigationStack {
             List {
                 if !open.isEmpty {
@@ -1275,6 +1309,19 @@ private struct PhonePagerConversationSheet: View {
                     } footer: {
                         if let problem {
                             Text(problem).foregroundStyle(.red)
+                        }
+                    }
+                }
+                if !waiting.isEmpty {
+                    Section {
+                        ForEach(waiting) { message in
+                            waitingRow(message)
+                        }
+                    } header: {
+                        Text("Waiting")
+                    } footer: {
+                        if let cancelProblem {
+                            Text(cancelProblem).foregroundStyle(.red)
                         }
                     }
                 }
@@ -1321,9 +1368,68 @@ private struct PhonePagerConversationSheet: View {
                 if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
             }
             .refreshable { inbox.load() }
+            .confirmationDialog("Cancel this page?", isPresented: Binding(
+                get: { confirming != nil },
+                set: { if !$0 { confirming = nil } }
+            ), titleVisibility: .visible, presenting: confirming) { message in
+                Button("Cancel Page", role: .destructive) { cancel(message) }
+                Button("Keep", role: .cancel) {}
+            } message: { _ in
+                Text("An alert tells them it's canceled.")
+            }
         }
         .presentationDetents([.medium, .large])
         .onAppear { inbox.load() }
+    }
+
+    /// One of this person's own pages still open: whom and when, what it said, and Cancel Page.
+    private func waitingRow(_ message: PagerMessage) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                caption(message)
+                Text(message.summary)
+                    .font(.body.weight(.semibold))
+                Text("Not done yet")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button(role: .destructive) {
+                confirming = message
+            } label: {
+                if marking.contains(message.id) {
+                    ProgressView()
+                } else {
+                    Text("Cancel Page")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .disabled(marking.contains(message.id))
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func cancel(_ message: PagerMessage) {
+        confirming = nil
+        guard !marking.contains(message.id) else { return }
+        marking.insert(message.id)
+        cancelProblem = nil
+        Task { @MainActor in
+            let result = await inbox.cancel(message.id)
+            marking.remove(message.id)
+            switch result {
+            case .canceled:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case let .done(name):
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                cancelProblem = "Already done by \(name ?? "someone")"
+            case let .failed(why):
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                cancelProblem = why
+            }
+        }
     }
 
     /// A page to mark done: who sent it and when, what it said, and ✅ Done.
@@ -1394,6 +1500,9 @@ private struct PhonePagerConversationSheet: View {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             case .already:
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case .canceled:
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                problem = "Canceled by its sender"
             case let .failed(why):
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 problem = why

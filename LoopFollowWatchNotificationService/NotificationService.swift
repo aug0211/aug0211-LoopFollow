@@ -52,15 +52,22 @@ final class NotificationService: UNNotificationServiceExtension {
                 deliver(content)
                 return
             }
+            // A page its sender canceled: the alerts that followed it stop, and its voice message,
+            // not played yet, never plays. The cancel then comes as loud as the page, in its place.
+            if page.kind == .cancel {
+                PagerFollowUps.stop(pageID: page.id)
+                if PagerAppGroup.lastVoice?.id == page.id { PagerAppGroup.markPlayed(page.id) }
+                PagerVoiceFiles.remove(pageID: page.id)
+            }
             PagerAppGroup.received(page)
             if page.voice != nil {
                 PagerAppGroup.noteVoiceAlert(pageID: page.id, requestID: request.identifier, at: page.at)
             }
             // "Dad: take 1 tab": the message, split between title and body as the hub splits it. A
-            // Done keeps the hub's body: what was done.
+            // Done or a cancel keeps the hub's body: what was done or canceled.
             let alert = PagerAppGroup.alert(for: page)
             content.title = alert.title
-            if page.kind != .done { content.body = alert.body ?? "" }
+            if page.kind != .done, page.kind != .cancel { content.body = alert.body ?? "" }
             Task {
                 if let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL {
                     _ = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL)
