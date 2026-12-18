@@ -22,7 +22,7 @@ struct PagerSettingsView: View {
         Form {
             if !HubClient.shared.isHubMode {
                 Section {
-                    Text("Pager pages through LF Hub. Connect under Settings → LF Hub.")
+                    Text("Pager works in LF Hub mode: join under Settings → LF Hub, then choose LoopFollow Hub under Settings → Background Refresh.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -301,23 +301,10 @@ enum HubPeople {
 }
 
 /// Fork: each person's Pager button follows their user's name on LF Hub (Settings → LF Hub → Users),
-/// here and on the watch, so a name shows the same everywhere.
+/// here and on the watch, so a name shows the same everywhere. The names come with the users
+/// (HubPeople), which the open app reads again as soon as one changes.
 @MainActor
 enum PagerNames {
-    /// How often the hub sync reads the names again.
-    private static let every: TimeInterval = 15 * 60
-    private static var readAt: Date?
-
-    /// Reads the people from LF Hub and follows their names, at most every 15 minutes unless
-    /// `now`; quiet when the hub can't be reached.
-    static func refresh(now: Bool = false) async {
-        guard HubClient.shared.pagerAvailable else { return }
-        if !now, let readAt, Date().timeIntervalSince(readAt) < every { return }
-        readAt = Date()
-        guard let people = try? PagerPerson.list(from: await HubClient.shared.pagerPeople()) else { return }
-        follow(people)
-    }
-
     static func follow(_ people: [PagerPerson]) {
         follow(Dictionary(people.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }))
     }
@@ -663,8 +650,8 @@ final class PhonePager {
     {
         let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
         do {
+            // The open app reads the conversation again as LF Hub's bundle tells of the page.
             let outcome = try await HubClient.shared.pagerPage(to: target, text: message, voice: voice, about: about)
-            PhonePagerInbox.shared.load()
             guard outcome.reached > 0 else { return .failed(outcome.people == 0 ? "No one to page" : "No one reached") }
             return .sent
         } catch let error as HubClient.HubError {
@@ -708,7 +695,6 @@ final class PhonePager {
     /// opening it is never just silent.
     func opened(_ page: PagePayload) async {
         PhonePagerInbox.shared.markRead([page.id])
-        PhonePagerInbox.shared.load()
         guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id) else { return }
         PagerVoiceFiles.removeOld()
         if PagerVoiceFiles.playable(page),
@@ -762,26 +748,6 @@ final class PhonePagerInbox: ObservableObject {
     /// Pages and replies LF Hub was told this person read, so each is told once.
     private var readSent: Set<String> = []
 
-    /// Follows Pager while a chat is open on a device without the live bundle, as a Mac out of Hub
-    /// mode: LF Hub holds each request until Pager changes, then the conversation is read again, so a
-    /// status shows at once without asking every few seconds. Ends when the task is canceled.
-    func follow() async {
-        var known: Int64?
-        while !Task.isCancelled {
-            do {
-                let change = try await HubClient.shared.pagerChange(since: known, wait: 25)
-                if let known, change != known { load() }
-                known = change
-            } catch {
-                if Task.isCancelled { return }
-                // The hub can't be reached: try again shortly, and read what changed meanwhile.
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                known = nil
-                load()
-            }
-        }
-    }
-
     /// Tells LF Hub this person read these pages and replies, each once; those it could not take
     /// go again next time.
     func markRead(_ ids: [String]) {
@@ -797,7 +763,8 @@ final class PhonePagerInbox: ObservableObject {
         }
     }
 
-    /// Reads the conversation from LF Hub again; a read asked for while one runs follows it.
+    /// Reads the conversation from LF Hub again; a read asked for while one runs follows it. The open
+    /// app's bundle asks for one as soon as Pager changes on LF Hub, so nothing else needs to.
     func load() {
         guard HubClient.shared.pagerAvailable else { return }
         guard !loading else {
@@ -806,7 +773,6 @@ final class PhonePagerInbox: ObservableObject {
         }
         loading = true
         Task {
-            await PagerNames.refresh()
             repeat {
                 loadAgain = false
                 if let fresh = try? await HubClient.shared.pagerMessages() { conversation = fresh }
@@ -838,7 +804,6 @@ final class PhonePagerInbox: ObservableObject {
         case .failed:
             break
         }
-        load()
         return result
     }
 
@@ -853,7 +818,6 @@ final class PhonePagerInbox: ObservableObject {
             result = .failed(Self.why(error, refused: "Not a page you sent"))
         }
         if result == .canceled { conversation = conversation?.markingCanceled(pageID) }
-        load()
         return result
     }
 
@@ -1025,12 +989,7 @@ struct PhonePagerArea: View {
                 .multilineTextAlignment(.center)
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task {
-                    while !Task.isCancelled {
-                        try? await Task.sleep(nanoseconds: 30_000_000_000)
-                        inbox.load()
-                    }
-                }
+                // Claimed, LF Hub's bundle tells of it at once, and Pager shows.
         } else if HubClient.shared.pagerAvailable, !stored.value.buttons.isEmpty {
             GeometryReader { space in
                 let available = min(space.size.width, space.size.height)
@@ -1169,14 +1128,9 @@ private struct PhonePagerView: View {
                     PhonePagerConversationView(button: current, name: name(current), settings: settings)
                 }
             }
-            // The badges and conversations stay current while Pager shows: a page's Done may reach
-            // this person's watch rather than this iPhone.
-            .task {
-                while !Task.isCancelled {
-                    inbox.load()
-                    try? await Task.sleep(nanoseconds: 60_000_000_000)
-                }
-            }
+            // The badges and conversations stay current while Pager shows, read again as LF Hub's
+            // bundle tells of each change, a Done that reached this person's watch included.
+            .task { if inbox.conversation == nil { inbox.load() } }
     }
 
     // MARK: The carousel
@@ -1644,13 +1598,9 @@ private struct PhonePagerConversationView: View {
         } message: { _ in
             Text("Their alert changes to Canceled, quietly.")
         }
-        // LF Hub tells the open app at once when a page comes, is read, done or canceled (the
-        // bundle's pager part), and a page's push reloads it too; this only covers a missed one.
-        // Without it, as on a Mac out of Hub mode, the chat waits on LF Hub for each change instead.
-        .task {
-            inbox.load()
-            if !HubBundle.shared.isActive { await inbox.follow() }
-        }
+        // LF Hub's bundle tells the open app at once when a page comes, is read, done or canceled,
+        // and the conversation is read again then; here only when it never was.
+        .task { if inbox.conversation == nil { inbox.load() } }
         // What shows here, sent to this person, they have now read.
         .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }
     }

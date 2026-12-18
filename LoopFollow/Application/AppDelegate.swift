@@ -320,12 +320,17 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             message: "Will present notification: keys=\(userInfoKeys), interruption=\(content.interruptionLevel.rawValue), title=\(content.title.isEmpty ? "empty" : "set"), body=\(content.body.isEmpty ? "empty" : "set")"
         )
 
-        // Fork: Pager's conversation is read again; a page's update, once it is done or canceled,
-        // goes quietly into Notification Center in place of the page.
+        // Fork: Pager, whose conversation LF Hub's bundle has the open app read again. A page's update,
+        // once it is done or canceled, goes quietly into Notification Center in place of the page; a
+        // ✅ Done shows without its sound, with a tap, as the open conversation shows it too.
         if let page = PagePayload(userInfo: content.userInfo) {
-            Task { @MainActor in PhonePagerInbox.shared.load() }
             if page.kind == .update || page.kind == .cancel {
                 completionHandler([.list])
+                return
+            }
+            if page.kind == .done {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                completionHandler([.banner, .list])
                 return
             }
         }

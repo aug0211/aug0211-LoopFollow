@@ -130,8 +130,12 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in WatchPager.shared.arrived(page) }
             // Fork: the app is in front, on a raised wrist: the page is seen, so no alerts follow it.
             if WKApplication.shared().applicationState == .active { PagerFollowUps.stop(pageID: page.id) }
-            // A page's update, once it is done or canceled, goes quietly into Notification Center.
-            if page.kind == .update || page.kind == .cancel {
+            // A page's update, once it is done or canceled, goes quietly into Notification Center; so
+            // does a ✅ Done while the app is open, which taps once and shows in Pager, never with the
+            // page's sound.
+            if page.kind == .update || page.kind == .cancel
+                || (page.kind == .done && WKApplication.shared().applicationState == .active)
+            {
                 completionHandler([.list])
                 return
             }

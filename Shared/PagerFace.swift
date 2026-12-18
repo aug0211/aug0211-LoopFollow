@@ -205,30 +205,45 @@ struct PagerGroupIcon<Avatar: View>: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color.white.opacity(0.17)))
             ForEach(Array(shown.enumerated()), id: \.offset) { index, id in
+                let spot = Self.spot(index, of: shown.count)
                 let own = Self.scatter(id)
-                let angle = min(max(Self.angle(index, of: shown.count) + own.angle, Self.leftmost), Self.rightmost)
-                let photo = (small * own.scale).rounded()
-                let out = radius * own.reach
+                let angle = (spot.angle + own.angle) * .pi / 180
+                let out = radius * spot.reach * own.reach
+                let photo = (small * spot.scale * own.scale).rounded()
                 avatar(id, photo)
                     .frame(width: photo, height: photo)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Color.black, lineWidth: max(1, size * 0.045)))
                     .rotationEffect(.degrees(own.tilt))
-                    .offset(x: cos(angle) * out, y: sin(angle) * out)
+                    .offset(x: max(cos(angle) * out, -radius * Self.leftmost), y: sin(angle) * out)
                     .allowsHitTesting(false)
             }
         }
         .frame(width: size, height: size)
     }
 
-    /// As far round as a photo goes either way, after its scatter: none so far left that it leaves
-    /// the screen, the icon sitting near its edge.
-    static var leftmost: CGFloat { CGFloat(-130.0 * Double.pi / 180) }
-    static var rightmost: CGFloat { CGFloat(5.0 * Double.pi / 180) }
+    /// How far left of the icon's center a photo's center goes, by the radius: no further, so none
+    /// leaves the screen, the icon sitting near its edge.
+    static var leftmost: CGFloat { 0.6 }
 
-    /// A little of each person's own, the same on every screen and every time it draws: how far
-    /// round, how far out and how big their photo sits, and its tilt, so the photos look dropped
-    /// round the icon by hand rather than spaced by rule.
+    /// Where the photo `index` of `count` sits: round from up and to the icon's left to its right,
+    /// in degrees, how far out by the radius, and how big. Placed by hand for each count, near and
+    /// far, big and small by turns, so no two side by side line up, as a handful dropped round it.
+    static func spot(_ index: Int, of count: Int) -> (angle: CGFloat, reach: CGFloat, scale: CGFloat) {
+        let spots: [(CGFloat, CGFloat, CGFloat)]
+        switch count {
+        case ...1: spots = [(-60, 1, 1)]
+        case 2: spots = [(-122, 1.02, 1), (-38, 0.86, 0.86)]
+        case 3: spots = [(-140, 0.76, 0.92), (-86, 1.08, 1.04), (-14, 0.94, 0.84)]
+        case 4: spots = [(-138, 0.78, 0.9), (-97, 1.1, 1.02), (-50, 0.84, 0.86), (-6, 1, 0.94)]
+        default: spots = [(-140, 0.75, 0.88), (-104, 1.08, 1), (-66, 0.82, 0.84), (-34, 1.1, 0.92), (-2, 0.86, 0.8)]
+        }
+        let spot = spots[min(max(index, 0), spots.count - 1)]
+        return (angle: spot.0, reach: spot.1, scale: spot.2)
+    }
+
+    /// A little of each person's own on top of their spot, the same on every screen and every time
+    /// it draws: degrees round, how far out and how big, and its tilt.
     static func scatter(_ id: String) -> (angle: CGFloat, reach: CGFloat, scale: CGFloat, tilt: Double) {
         // FNV-1a, then mixed, so ids alike in all but a letter still land apart. Not hashValue,
         // which changes each launch.
@@ -241,18 +256,10 @@ struct PagerGroupIcon<Avatar: View>: View {
         hash ^= hash >> 33
         // -1 to 1, from 16 bits of the hash each.
         func unit(_ shift: UInt64) -> Double { Double((hash >> shift) & 0xFFFF) / 65535 * 2 - 1 }
-        return (angle: CGFloat(unit(0) * 11 * Double.pi / 180),
-                reach: CGFloat(1 + unit(16) * 0.09),
-                scale: CGFloat(1 + unit(32) * 0.12),
-                tilt: unit(48) * 9)
-    }
-
-    /// Spread over the top of the icon, from up and to its left round to its right.
-    static func angle(_ index: Int, of count: Int) -> CGFloat {
-        let start = -125.0 * Double.pi / 180
-        let end = 0.0
-        guard count > 1 else { return CGFloat(-90.0 * Double.pi / 180) }
-        return CGFloat(start + (end - start) * Double(index) / Double(count - 1))
+        return (angle: CGFloat(unit(0) * 6),
+                reach: CGFloat(1 + unit(16) * 0.05),
+                scale: CGFloat(1 + unit(32) * 0.07),
+                tilt: unit(48) * 10)
     }
 }
 

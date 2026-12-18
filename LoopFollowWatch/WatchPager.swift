@@ -56,20 +56,26 @@ final class WatchPager: ObservableObject {
 
     /// Reads this person's pages and replies of the last day from LF Hub again; a read asked for while
     /// one runs follows it.
-    /// Follows Pager while a chat is open: LF Hub holds each request until Pager changes, then the
-    /// conversation is read again. Ends when the task is canceled, as the chat closes.
+    /// Follows Pager while a chat is open on a raised wrist: LF Hub holds each request until Pager
+    /// changes and answers with the conversation, so a status shows in one request, and none go
+    /// while nothing changes but one each 25 seconds. Ends when the task is canceled, as the chat
+    /// closes or the wrist goes down.
     func follow() async {
         var known: Int64?
         while !Task.isCancelled {
-            if let change = await WatchHub.shared.pagerChange(since: known, wait: 25) {
-                if let known, change != known { loadConversation() }
+            switch await WatchHub.shared.messages(since: known, wait: 25) {
+            case let .changed(fresh, change):
+                conversation = fresh
+                // A hub that can't hold the request answers at once: then ask again in a while.
+                if change == nil || change == known { try? await Task.sleep(nanoseconds: 10_000_000_000) }
                 known = change
-            } else {
+            case .same:
+                continue
+            case nil:
                 if Task.isCancelled { return }
-                // LF Hub can't be reached: try again shortly, and read what changed meanwhile.
+                // LF Hub can't be reached: try again shortly, from what it has then.
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 known = nil
-                loadConversation()
             }
         }
     }
