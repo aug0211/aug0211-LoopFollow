@@ -1511,12 +1511,16 @@ private struct PhonePagerConversationView: View {
     @State private var confirming: PagerMessage?
     /// The message the field's next message replies to, from Reply… on it.
     @State private var replyingTo: PagerMessage?
+    /// Nudges going out, by the message each is on, which shows them at once.
+    @State private var nudgesGoing: [String: [String]] = [:]
 
     private static let bottom = "bottom"
 
     var body: some View {
         let me = inbox.conversation?.me
-        let chat = inbox.conversation?.chat(for: button) ?? []
+        // Nudges sit on the messages they nudge, not in the chat as messages of their own.
+        let nudges = inbox.conversation?.nudges ?? (on: [:], ids: [])
+        let chat = (inbox.conversation?.chat(for: button) ?? []).filter { !nudges.ids.contains($0.id) }
         let going = outgoing.filter { !arrived($0) }
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         ScrollViewReader { proxy in
@@ -1538,7 +1542,8 @@ private struct PhonePagerConversationView: View {
                         if Self.startsTime(message, after: previous) {
                             timeHeader(message.at)
                         }
-                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine)
+                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine,
+                                   nudges: Self.merged(nudges.on[message.id] ?? [], nudgesGoing[message.id] ?? []))
                     }
                     ForEach(going) { item in
                         outgoingRow(item)
@@ -1626,9 +1631,10 @@ private struct PhonePagerConversationView: View {
     /// with who sent it. Under it, ✅ Done for a page to do, and how it went.
     @ViewBuilder
     private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
-                            newest: Bool) -> some View
+                            newest: Bool, nudges: [String]) -> some View
     {
         let mine = message.from == me
+        let tapbacks = message.isDone || !nudges.isEmpty
         let startsRun = previous?.from != message.from || Self.startsTime(message, after: previous)
         let endsRun = next.map { $0.from != message.from || Self.startsTime($0, after: message) } ?? true
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
@@ -1651,7 +1657,7 @@ private struct PhonePagerConversationView: View {
             HStack(alignment: .bottom, spacing: 12) {
                 if mine { Spacer(minLength: 56) }
                 if !mine { avatar(message, shown: endsRun) }
-                bubble(message, mine: mine, tail: endsRun)
+                bubble(message, mine: mine, tail: endsRun, nudges: nudges)
                     .contextMenu { menu(message, me: me) }
                 if !mine { Spacer(minLength: 56) }
             }
@@ -1659,11 +1665,20 @@ private struct PhonePagerConversationView: View {
                 .padding(mine ? .trailing : .leading, mine ? 8 : 50)
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(.top, startsRun ? 10 : 0)
+        .padding(.top, startsRun || tapbacks ? 10 : 0)
         .padding(.bottom, hasUnder(message, mine: mine, me: me, newest: newest) ? 6 : 0)
     }
 
-    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool) -> some View {
+    /// Each emoji once, those already on the message first.
+    private static func merged(_ shown: [String], _ going: [String]) -> [String] {
+        var all = shown
+        for emoji in going where !all.contains(emoji) {
+            all.append(emoji)
+        }
+        return all
+    }
+
+    private func bubble(_ message: PagerMessage, mine: Bool, tail: Bool, nudges: [String]) -> some View {
         // Theirs in the color of their Pager button; gray for someone without one.
         let hex = mine ? nil : senderColor(message)
         let fill = mine ? Color.blue : hex.map(PagerSettingsView.color) ?? Color(.systemGray5)
@@ -1675,15 +1690,12 @@ private struct PhonePagerConversationView: View {
             .padding(.vertical, 8)
             .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
             .overlay(alignment: mine ? .topLeading : .topTrailing) {
-                // ✅ on a page marked done, as a tapback sits in Messages.
-                if message.isDone {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .green)
-                        .background(Circle().fill(Color(.systemBackground)).padding(-2))
-                        .offset(x: mine ? -8 : 8, y: -8)
-                        .accessibilityLabel("Done")
+                // Its nudges and ✅ once done, on its outer top corner, as tapbacks sit in Messages.
+                if message.isDone || !nudges.isEmpty {
+                    PagerTapbacks(emojis: nudges, done: message.isDone, size: 20, ring: Color(.systemBackground))
+                        .alignmentGuide(.leading) { $0[.trailing] - 12 }
+                        .alignmentGuide(.trailing) { $0[.leading] + 12 }
+                        .offset(y: -10)
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
@@ -1936,8 +1948,28 @@ private struct PhonePagerConversationView: View {
 
     /// A nudge on one of this person's messages: a reply to it, to whom it went, everyone for a page to
     /// everyone, which says what it is about.
+    /// A nudge on one of this person's messages: it sits on the message at once, as a tapback, and goes
+    /// to whom the message went as a reply to it, whose alert says what it's about.
     private func nudge(_ message: PagerMessage, with emoji: String) {
-        send(PagerText.nudge(emoji, on: message), to: message.to ?? PagerButton.everyone, about: message.id)
+        problem = nil
+        nudgesGoing[message.id, default: []].append(emoji)
+        Task { @MainActor in
+            let outcome = await PhonePager.shared.page(to: message.to ?? PagerButton.everyone,
+                                                       text: PagerText.nudge(emoji, on: message), about: message.id)
+            switch outcome {
+            case .sent:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                // LF Hub's list has it by now; it shows from there.
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            case let .failed(why):
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                problem = "Nudge not sent: \(why)"
+            }
+            if var going = nudgesGoing[message.id], let index = going.firstIndex(of: emoji) {
+                going.remove(at: index)
+                nudgesGoing[message.id] = going.isEmpty ? nil : going
+            }
+        }
     }
 
     private func send(_ text: String, to target: String, about: String?) {

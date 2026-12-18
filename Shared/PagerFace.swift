@@ -183,6 +183,39 @@ struct PagerBubbleShape: Shape {
     }
 }
 
+/// Fork: what sits on a message's top corner, as Messages shows tapbacks: each nudge's emoji, and ✅
+/// once it is done, each in a small circle ringed in the chat's background.
+struct PagerTapbacks: View {
+    let emojis: [String]
+    let done: Bool
+    /// Each circle's diameter.
+    let size: CGFloat
+    /// The chat's background.
+    let ring: Color
+
+    var body: some View {
+        HStack(spacing: -size * 0.12) {
+            ForEach(emojis, id: \.self) { emoji in
+                Text(emoji)
+                    .font(.system(size: size * 0.62))
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(Color(white: 0.26)))
+                    .background(Circle().fill(ring).padding(-size * 0.11))
+                    .accessibilityLabel("Nudged \(emoji)")
+            }
+            if done {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: size))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .green)
+                    .background(Circle().fill(ring).padding(-size * 0.11))
+                    .accessibilityLabel("Done")
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// Fork: Everyone's message button on Pager: the chat icon, with the family around it in small
 /// circles, as Messages shows a group. `avatar` draws one person, by their hub id, at a side.
 struct PagerGroupIcon<Avatar: View>: View {
