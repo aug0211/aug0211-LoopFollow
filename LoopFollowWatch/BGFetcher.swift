@@ -177,6 +177,39 @@ class BGFetcher: ObservableObject {
         return min(max(rawDelay, lateReadingPollFloor), readingGapCeiling)
     }
 
+    // MARK: - Fork: the saved reading at launch
+
+    /// A saved reading this old is not shown at launch; the app loads as before.
+    private static let savedReadingMaxAge: TimeInterval = 60 * 60
+
+    init() {
+        showSavedReading()
+    }
+
+    /// Fork: until the first fetch lands, the app shows what the complication shows: the last
+    /// reading and the history saved in the App Group, with their age, so a cold launch opens on
+    /// a reading rather than a spinner. The first fetch replaces them. A dose is never calculated
+    /// from them alone: the calculator still needs a fresh loop status (staleInputReason).
+    private func showSavedReading() {
+        guard let saved = WidgetData.load() else { return }
+        let age = Date().timeIntervalSince(saved.bgTimestamp)
+        guard age < Self.savedReadingMaxAge, age > -5 * 60 else { return }
+        let current = BGReading(bgValue: saved.bgValue, direction: saved.direction,
+                                timestamp: saved.bgTimestamp, delta: saved.delta)
+        // Newest first, as a fetch leaves them, with the current reading in place of its point.
+        let older = saved.history
+            .filter { $0.timestamp < saved.bgTimestamp }
+            .sorted { $0.timestamp > $1.timestamp }
+        var history = [current]
+        for (index, point) in older.enumerated() {
+            let delta: Int? = index + 1 < older.count ? point.value - older[index + 1].value : nil
+            history.append(BGReading(bgValue: point.value, direction: BGReading.directionArrow(""),
+                                     timestamp: point.timestamp, delta: delta))
+        }
+        currentBG = current
+        bgHistory = history
+    }
+
     func start(config: WatchConfig) {
         stop()
         profileLoaded = false
