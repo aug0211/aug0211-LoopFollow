@@ -225,6 +225,7 @@ struct PagerSettingsView: View {
         guard HubClient.shared.isHubMode else { return }
         do {
             people = try PagerPerson.list(from: await HubClient.shared.pagerPeople())
+            PagerNames.follow(people)
             loaded = true
             problem = nil
         } catch {
@@ -250,6 +251,37 @@ struct PagerPerson: Decodable, Identifiable {
     }
 }
 
+/// Fork: each person's Pager button follows their user's name on LF Hub (Settings → LF Hub → Users),
+/// here and on the watch, so a name shows the same everywhere.
+@MainActor
+enum PagerNames {
+    /// How often the hub sync reads the names again.
+    private static let every: TimeInterval = 15 * 60
+    private static var readAt: Date?
+
+    /// Reads the people from LF Hub and follows their names, at most every 15 minutes unless
+    /// `now`; quiet when the hub can't be reached.
+    static func refresh(now: Bool = false) async {
+        guard HubClient.shared.pagerAvailable else { return }
+        if !now, let readAt, Date().timeIntervalSince(readAt) < every { return }
+        readAt = Date()
+        guard let people = try? PagerPerson.list(from: await HubClient.shared.pagerPeople()) else { return }
+        follow(people)
+    }
+
+    static func follow(_ people: [PagerPerson]) {
+        follow(Dictionary(people.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// Takes the names, by hub id; sends the watch its settings again when one changed.
+    static func follow(_ names: [String: String]) {
+        var settings = Storage.shared.pagerSettings.value
+        guard settings.followNames(names) else { return }
+        Storage.shared.pagerSettings.value = settings
+        PhoneSessionManager.shared.sendConfig()
+    }
+}
+
 /// Fork: one Pager button: its name on the watch and its color, from the colors Pager offers.
 private struct PagerButtonEditor: View {
     @Binding var button: PagerButton
@@ -259,8 +291,17 @@ private struct PagerButtonEditor: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Name on the Watch"), footer: Text(caption)) {
-                TextField("Name", text: $button.label)
+            if button.pagesEveryone {
+                Section(header: Text("Name on the Watch"), footer: Text(caption)) {
+                    TextField("Name", text: $button.label)
+                }
+            } else {
+                Section(
+                    header: Text("Name"),
+                    footer: Text("\(caption). A person's button shows their user name, which they or an admin change under Settings → LF Hub → Users.")
+                ) {
+                    Text(button.label.isEmpty ? "No name" : button.label)
+                }
             }
 
             Section(header: Text("Color")) {
@@ -677,6 +718,7 @@ final class PhonePagerInbox: ObservableObject {
         }
         loading = true
         Task {
+            await PagerNames.refresh()
             repeat {
                 loadAgain = false
                 if let fresh = try? await HubClient.shared.pagerMessages() { conversation = fresh }

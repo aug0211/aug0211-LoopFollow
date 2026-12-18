@@ -44,6 +44,9 @@ struct HubSettingsView: View {
     @State private var devices: [HubClient.Device] = []
     /// Fork: the patient's Macs, by id, with who claimed each.
     @State private var macs: [UUID: HubClient.MacClaim] = [:]
+    @State private var users: HubClient.Users? // Fork: users, each with their devices
+    @State private var renaming: HubClient.User? // Fork
+    @State private var newUserName = "" // Fork
     @State private var deviceToRemove: HubClient.Device?
     /// This phone, about to stop being an admin.
     @State private var deviceToDemote: HubClient.Device?
@@ -193,6 +196,18 @@ struct HubSettingsView: View {
                 Button("Make Member") { Task { await setRole(.member, of: device) } }
             } message: { _ in
                 Text("This phone can no longer change the data source, invite or manage phones. Only another admin can make it an admin again.")
+            }
+            // Fork: rename a user.
+            .alert("Rename User", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                   presenting: renaming)
+            { user in
+                TextField("Name", text: $newUserName)
+                    .textInputAutocapitalization(.words)
+                Button("Save") { Task { await rename(user, to: newUserName) } }
+                Button("Use the Phone's Name") { Task { await rename(user, to: "") } }
+                Button("Cancel", role: .cancel) {}
+            } message: { user in
+                Text("Pages, replies and Pager show \(user.me ? "your" : "this") name on every device. At most \(HubClient.userNameLimit) characters.")
             }
     }
 
@@ -479,7 +494,9 @@ struct HubSettingsView: View {
             }
         }
 
-        if !devices.isEmpty {
+        if let users { // Fork: users, each with their devices
+            usersSections(users)
+        } else if !devices.isEmpty {
             Section {
                 ForEach(devices) { device in
                     deviceEntry(device)
@@ -545,17 +562,17 @@ struct HubSettingsView: View {
     /// A device of the patient; an admin taps it, or swipes it, for its role and removal, and a phone
     /// taps a Mac to claim it (Fork).
     @ViewBuilder
-    private func deviceEntry(_ device: HubClient.Device) -> some View {
+    private func deviceEntry(_ device: HubClient.Device, kind: String? = nil, grouped: Bool = false) -> some View {
         let claimable = macs[device.id] != nil && !HubClient.isMac // Fork
         if claimable || (isAdmin && (device.current != true || (offers("roles") && device.role != nil))) {
             Menu {
                 deviceActions(device)
             } label: {
-                deviceRow(device).contentShape(Rectangle())
+                deviceRow(device, kind: kind, grouped: grouped).contentShape(Rectangle())
             }
             .swipeActions { deviceActions(device) }
         } else {
-            deviceRow(device)
+            deviceRow(device, kind: kind, grouped: grouped)
         }
     }
 
@@ -579,18 +596,20 @@ struct HubSettingsView: View {
         }
     }
 
-    private func deviceRow(_ device: HubClient.Device) -> some View {
+    /// Fork: `kind` ("phone", "watch" or "mac") shows its icon; `grouped`, under its user, leaves out
+    /// a Mac's claim, which the user above says.
+    private func deviceRow(_ device: HubClient.Device, kind: String? = nil, grouped: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                if macs[device.id] != nil { // Fork
-                    Image(systemName: "laptopcomputer").foregroundColor(.secondary)
+                if let icon = deviceIcon(device, kind: kind) { // Fork
+                    Image(systemName: icon).foregroundColor(.secondary).frame(width: 22)
                 }
                 Text(device.name).foregroundColor(.primary)
                 if device.current == true {
                     Text("This device").font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
-                if let mac = macs[device.id] { claimBadge(mac) } // Fork
+                if !grouped, let mac = macs[device.id] { claimBadge(mac) } // Fork
                 if device.pushFailingSince != nil {
                     Label("Push failing", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -622,7 +641,7 @@ struct HubSettingsView: View {
                 } else {
                     Label("Unclaimed", systemImage: "questionmark.circle")
                         .foregroundColor(.orange)
-                    Text("On your iPhone, open Settings → LF Hub → Devices, and tap this Mac to claim it. Until then, Pager on this Mac pages no one.")
+                    Text("On your iPhone, open Settings → LF Hub, and tap this Mac under Other Devices to claim it. Until then, Pager on this Mac pages no one.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -661,6 +680,106 @@ struct HubSettingsView: View {
 
     private func release(_ device: HubClient.Device) async {
         await run("Couldn't Release the Mac") { try await HubClient.shared.releaseMac(device.id) }
+        await reload()
+    }
+
+    // MARK: Fork: users
+
+    /// This device's user first, then the others as the hub lists them.
+    private func orderedUsers(_ list: HubClient.Users) -> [HubClient.User] {
+        list.users.filter(\.me) + list.users.filter { !$0.me }
+    }
+
+    /// A section for each user: their name, then their devices; then the devices no user has.
+    @ViewBuilder
+    private func usersSections(_ list: HubClient.Users) -> some View {
+        let byID = Dictionary(devices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = orderedUsers(list)
+        ForEach(ordered) { user in
+            Section {
+                userRow(user)
+                ForEach(user.devices) { entry in
+                    if let device = byID[entry.id] {
+                        deviceEntry(device, kind: entry.kind, grouped: true)
+                    }
+                }
+            } header: {
+                if user.id == ordered.first?.id { Text("Users") }
+            } footer: {
+                if user.id == ordered.last?.id { Text(usersFooter) }
+            }
+        }
+        let kinds = Dictionary(list.others.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        let others = devices.filter { kinds[$0.id] != nil }
+        if !others.isEmpty {
+            Section {
+                ForEach(others) { device in
+                    deviceEntry(device, kind: kinds[device.id])
+                }
+            } header: {
+                Text("Other Devices")
+            } footer: {
+                Text(HubClient.isMac
+                    ? "A watch no iPhone has linked, or a Mac no one has claimed."
+                    : "A watch no iPhone has linked, or a Mac no one has claimed. Tap a Mac to claim it as yours: it then pages as you, and shows the pages that come to you.")
+            }
+        }
+    }
+
+    private var usersFooter: String {
+        let rename = isAdmin ? "Tap a name to rename anyone." : "Tap your name to rename yourself."
+        let devices = isAdmin ? " Tap a device to change its role or remove it." : ""
+        return "Each person's name shows everywhere on Pager: pages, replies, ✅ Done and the Pager buttons. \(rename)\(devices)"
+    }
+
+    /// The user's name, large, with "You" for this device's user; theirs or an admin's to rename.
+    @ViewBuilder
+    private func userRow(_ user: HubClient.User) -> some View {
+        let canRename = user.me || isAdmin
+        let label = HStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.fill")
+                .font(.title2)
+                .foregroundColor(.accentColor)
+            Text(user.name)
+                .font(.headline)
+                .foregroundColor(.primary)
+            if user.me {
+                Text("You").font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            if canRename {
+                Image(systemName: "pencil").foregroundColor(.secondary)
+            }
+        }
+        if canRename {
+            Button {
+                newUserName = user.name
+                renaming = user
+            } label: {
+                label.contentShape(Rectangle())
+            }
+            .accessibilityHint("Renames \(user.name)")
+        } else {
+            label
+        }
+    }
+
+    private func deviceIcon(_ device: HubClient.Device, kind: String?) -> String? {
+        switch kind {
+        case "phone": return "iphone"
+        case "watch": return "applewatch"
+        case "mac": return "laptopcomputer"
+        default: return macs[device.id] != nil ? "laptopcomputer" : nil
+        }
+    }
+
+    private func rename(_ user: HubClient.User, to name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= HubClient.userNameLimit else {
+            actionError = ActionError(title: "Name Too Long", message: "A name has at most \(HubClient.userNameLimit) characters.")
+            return
+        }
+        await run("Couldn't Rename \(user.name)") { try await HubClient.shared.renameUser(user.id, to: trimmed) }
         await reload()
     }
 
@@ -745,6 +864,13 @@ struct HubSettingsView: View {
         }
         // Fork: the Macs, and who claimed each; a hub without them has none.
         macs = (try? await HubClient.shared.macClaims()) ?? [:]
+        // Fork: the users, each with their devices; Pager's buttons follow their names.
+        if offers("users"), let list = try? await HubClient.shared.users() {
+            users = list
+            PagerNames.follow(Dictionary(list.users.map { ($0.id.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first }))
+        } else {
+            users = nil
+        }
     }
 
     private func readNotificationPermission() async {
