@@ -24,6 +24,7 @@ final class HubBundle {
     enum Part: String, CaseIterable {
         case entries, profile, devicestatus, treatments, sage, cage, iage, dbsize
         case pager // Fork: Pager's conversations changed; the open app reads them again at once.
+        case people // Fork: a user's name or photo changed; the open app reads the users again at once.
 
         /// The task whose fetch reads this part.
         var task: TaskID? {
@@ -33,7 +34,7 @@ final class HubBundle {
             case .devicestatus: return .deviceStatus
             case .treatments, .sage, .cage, .iage: return .treatments
             case .dbsize: return .dbSize
-            case .pager: return nil // Fork
+            case .pager, .people: return nil // Fork
             }
         }
     }
@@ -155,6 +156,7 @@ final class HubBundle {
             let changed = apply(data)
             if !changed.isEmpty { rerunTasks(for: changed) }
             if changed.contains(.pager) { Task { @MainActor in PhonePagerInbox.shared.load() } } // Fork
+            if changed.contains(.people) { Task { @MainActor in await HubPeople.refresh(now: true) } } // Fork
             return changed
         } catch is CancellationError {
             return nil

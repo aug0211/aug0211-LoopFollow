@@ -1366,6 +1366,7 @@ final class HubClient {
             uploadSoon { try await $0.pushHubSettings() }
         }
         await PagerNames.refresh() // Fork: Pager buttons follow users' names.
+        await HubPeople.refresh() // Fork: users' photos, across the app.
     }
 
     /// The hub answered 401 to this phone's key: another phone replaced it, an admin
@@ -1806,6 +1807,10 @@ extension HubClient {
     /// The client setting with which a Mac tells the hub it is one.
     static func addPlatform(to settings: inout [String: Any]) {
         if isMac { settings["lfPlatform"] = "mac" }
+        // The name this device sends remote commands under, by which the graph shows who sent a meal
+        // or bolus: LF Hub gives it with its user, so their photo shows there on every device.
+        let sender = Storage.shared.user.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sender.isEmpty { settings["lfSenderName"] = sender }
     }
 
     /// One of the patient's Macs, and the person who claimed it, by their phone's id and name.
@@ -1854,6 +1859,10 @@ extension HubClient {
         /// This device's user.
         let me: Bool
         let devices: [Device]
+        /// When they set their photo on LF Hub, Unix seconds; nil for none (or an older hub).
+        var photo: Double?
+        /// The name their phone sends remote commands under; nil for none.
+        var senderName: String?
     }
 
     /// The patient's users, and the devices no user has: a watch no phone names, a Mac no one claimed.
@@ -1868,6 +1877,20 @@ extension HubClient {
 
     func users() async throws -> Users {
         try Self.decoder.decode(Users.self, from: await send("GET", "/v1/users"))
+    }
+
+    /// The user's photo on LF Hub, a JPEG.
+    func userPhoto(_ id: UUID) async throws -> Data {
+        try await send("GET", "/v1/users/\(id.uuidString.lowercased())/photo")
+    }
+
+    /// Sets the user's photo, a small JPEG. Their own devices, or an admin.
+    func setUserPhoto(_ id: UUID, jpeg: Data) async throws {
+        _ = try await send("PUT", "/v1/users/\(id.uuidString.lowercased())/photo", rawBody: jpeg)
+    }
+
+    func removeUserPhoto(_ id: UUID) async throws {
+        _ = try await send("DELETE", "/v1/users/\(id.uuidString.lowercased())/photo")
     }
 
     /// Names the user; empty goes back to the name from their phone. Their own devices, or an admin.

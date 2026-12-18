@@ -54,6 +54,7 @@ final class SenderAvatarStore: ObservableObject {
     /// Saves a cropped photo. `original` is a newly picked photo; nil keeps the original from before (a re-crop).
     /// `offset` is in fractions of the crop circle's width.
     func setPhoto(_ cropped: UIImage, original: UIImage?, scale: CGFloat, offset: CGSize, for name: String) {
+        clearHub(for: name)
         let key = Self.key(name)
         var source = sources[key]
         if let original {
@@ -97,6 +98,7 @@ final class SenderAvatarStore: ObservableObject {
     }
 
     func setEmoji(_ emoji: String, for name: String) {
+        clearHub(for: name)
         removePhotoFile(for: name)
         removeOriginal(for: name)
         set(.emoji(emoji), for: name)
@@ -170,6 +172,57 @@ final class SenderAvatarStore: ObservableObject {
         guard case let .photo(fileName) = avatar(for: name) else { return }
         imageCache[fileName] = nil
         try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(fileName))
+    }
+
+    // MARK: Fork: photos from LF Hub
+
+    /// The names whose picture is a user's photo from LF Hub, with when it was set there.
+    private static let hubVersionsKey = "senderAvatarHubVersions"
+
+    private var hubVersions: [String: Double] {
+        get { (UserDefaults.standard.dictionary(forKey: Self.hubVersionsKey) as? [String: Double]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.hubVersionsKey) }
+    }
+
+    /// Whether each of `names` shows the LF Hub photo set at `version`, or a picture chosen here since.
+    func hasHubPhoto(version: Double, for names: [String]) -> Bool {
+        let versions = hubVersions
+        return names.allSatisfy { versions[Self.key($0)] == version && avatar(for: $0) != nil }
+    }
+
+    /// A user's photo from LF Hub, a JPEG, as the picture for each of their names: their name on LF Hub
+    /// and the name they send remote commands under.
+    func setHubPhoto(_ data: Data, version: Double, for names: [String]) {
+        guard let image = UIImage(data: data) else { return }
+        var versions = hubVersions
+        for name in names where !Self.key(name).isEmpty {
+            removeOriginal(for: name)
+            setPhoto(image, for: name)
+            versions[Self.key(name)] = version
+        }
+        hubVersions = versions
+    }
+
+    /// The user has no photo on LF Hub now: those of their names that showed it go back to their initial.
+    func removeHubPhoto(for names: [String]) {
+        var versions = hubVersions
+        for name in names where versions[Self.key(name)] != nil {
+            remove(for: name)
+            versions[Self.key(name)] = nil
+        }
+        hubVersions = versions
+    }
+
+    /// A picture chosen on this device is no longer LF Hub's.
+    private func clearHub(for name: String) {
+        var versions = hubVersions
+        guard versions.removeValue(forKey: Self.key(name)) != nil else { return }
+        hubVersions = versions
+    }
+
+    /// A photo as LF Hub keeps it: square, 256 pixels, JPEG.
+    static func hubJPEG(_ image: UIImage) -> Data? {
+        square(image, side: 256).jpegData(compressionQuality: 0.85)
     }
 
     private static var folder: URL {
