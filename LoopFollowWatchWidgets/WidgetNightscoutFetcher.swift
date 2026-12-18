@@ -17,7 +17,7 @@ enum WidgetNightscoutFetcher {
         let shared = UserDefaults(suiteName: WidgetData.appGroupID) ?? .standard
         let nsURL = shared.string(forKey: "nsURL") ?? ""
         let nsToken = shared.string(forKey: "nsToken") ?? ""
-        let trioSmoothing = shared.bool(forKey: "trioSmoothing")
+        let smoothingFrom = shared.object(forKey: "trioSmoothingFrom") as? Double
 
         guard !nsURL.isEmpty else {
             completion(.failed(WidgetData.load()))
@@ -31,7 +31,8 @@ enum WidgetNightscoutFetcher {
         if !nsToken.isEmpty {
             queryItems.append(URLQueryItem(name: "token", value: nsToken))
         }
-        queryItems.append(URLQueryItem(name: "count", value: "3"))
+        // While Trio smooths, 4 hours of readings: enough to smooth the newest as Trio does.
+        queryItems.append(URLQueryItem(name: "count", value: smoothingFrom == nil ? "3" : "48"))
         queryItems.append(URLQueryItem(name: "find[type][$ne]", value: "cal"))
         components?.queryItems = queryItems
 
@@ -44,28 +45,6 @@ enum WidgetNightscoutFetcher {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = timeout
 
-        // While Trio smooths, its newest loops too: the BG it uploads with each.
-        let group = DispatchGroup()
-        let loops = LoopsBox()
-        if trioSmoothing, var loopComponents = URLComponents(string: nsURL) {
-            loopComponents.path = "/api/v1/devicestatus.json"
-            var loopItems = TrioSmoothing.loopQuery(count: 3)
-            if !nsToken.isEmpty {
-                loopItems.append(URLQueryItem(name: "token", value: nsToken))
-            }
-            loopComponents.queryItems = loopItems
-            if let loopURL = loopComponents.url {
-                var loopRequest = URLRequest(url: loopURL)
-                loopRequest.cachePolicy = .reloadIgnoringLocalCacheData
-                loopRequest.timeoutInterval = timeout
-                group.enter()
-                URLSession.shared.dataTask(with: loopRequest) { data, _, _ in
-                    loops.value = data.map(TrioSmoothing.loops(fromDeviceStatus:))
-                    group.leave()
-                }.resume()
-            }
-        }
-
         URLSession.shared.dataTask(with: request) { data, _, error in
             if error != nil {
                 completion(.failed(WidgetData.load()))
@@ -77,15 +56,9 @@ enum WidgetNightscoutFetcher {
                 return
             }
 
-            group.notify(queue: .global()) {
-                completion(mergeResponse(data: data, loops: loops.value))
-            }
+            let result = mergeResponse(data: data, smoothingFrom: smoothingFrom)
+            completion(result)
         }.resume()
-    }
-
-    /// Trio's loops, filled in by their request.
-    private final class LoopsBox: @unchecked Sendable {
-        var value: [TrioSmoothing.Loop]?
     }
 
     // MARK: - Parsing + merge
@@ -116,32 +89,37 @@ enum WidgetNightscoutFetcher {
         "NONE": "-", "": "-",
     ]
 
-    /// While the Trio device smooths, `loops` are its newest loops: the newest reading shows as
-    /// Trio ran on it, with Trio's value, arrow and change.
-    private static func mergeResponse(data: Data, loops: [TrioSmoothing.Loop]? = nil) -> FetchResult {
+    /// While the Trio device smooths, the entries as its algorithm sees them, as on the iPhone:
+    /// smoothed values and arrows from `from` on. Finger sticks stay as they are.
+    private static func smoothed(_ entries: [NSEntry], from: Double?) -> [NSEntry] {
+        guard let from else { return entries }
+        let valued = entries.indices.compactMap { index in entries[index].bgValue.map { (index, $0) } }
+        let input = valued.map { index, value in
+            TrioSmoothing.Reading(date: entries[index].date / 1000, sgv: value,
+                                  isManual: entries[index].sgv == nil && entries[index].mbg != nil)
+        }
+        var result = entries
+        for ((index, _), (reading, value)) in zip(valued, zip(input, TrioSmoothing.smoothedWithArrows(input)))
+            where !reading.isManual && reading.date >= from
+        {
+            result[index].sgv = Double(value.sgv)
+            result[index].direction = value.direction ?? "NONE"
+        }
+        return result
+    }
+
+    private static func mergeResponse(data: Data, smoothingFrom: Double? = nil) -> FetchResult {
         let cache = WidgetData.load()
 
-        guard let entries = try? JSONDecoder().decode([NSEntry].self, from: data),
-              let latest = entries.first,
-              var latestBG = latest.bgValue
-        else {
+        guard let decoded = try? JSONDecoder().decode([NSEntry].self, from: data) else {
+            return .failed(cache)
+        }
+        let entries = smoothed(decoded, from: smoothingFrom)
+        guard let latest = entries.first, let latestBG = latest.bgValue else {
             return .failed(cache)
         }
 
-        var latestTimestamp = latest.timestamp
-        var trio: (direction: String?, delta: Int?)?
-        if let loops, !loops.isEmpty {
-            let input = entries.compactMap { entry in
-                entry.bgValue.map {
-                    TrioSmoothing.Reading(date: entry.date / 1000, sgv: $0, isManual: entry.sgv == nil && entry.mbg != nil)
-                }
-            }
-            if let newest = TrioSmoothing.newest(readings: input, loops: loops) {
-                latestBG = newest.reading.sgv
-                latestTimestamp = Date(timeIntervalSince1970: newest.reading.date)
-                trio = (newest.direction, newest.delta)
-            }
-        }
+        let latestTimestamp = latest.timestamp
 
         // If cache already has this reading (or newer), nothing to do.
         if let cache = cache, cache.bgTimestamp >= latestTimestamp {
@@ -150,9 +128,7 @@ enum WidgetNightscoutFetcher {
 
         // Compute delta from the 2nd entry if available, else from cache.
         let delta: Int?
-        if let trio {
-            delta = trio.delta
-        } else if entries.count >= 2, let prevBG = entries[1].bgValue {
+        if entries.count >= 2, let prevBG = entries[1].bgValue {
             delta = latestBG - prevBG
         } else if let cache = cache {
             delta = latestBG - cache.bgValue
@@ -160,7 +136,7 @@ enum WidgetNightscoutFetcher {
             delta = nil
         }
 
-        let direction = directionMap[trio.map { $0.direction ?? "" } ?? latest.direction ?? ""] ?? "-"
+        let direction = directionMap[latest.direction ?? ""] ?? "-"
 
         // Build new points from fetched entries.
         let newPoints = entries.compactMap { entry -> WidgetBGPoint? in
