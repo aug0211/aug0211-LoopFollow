@@ -593,6 +593,7 @@ private struct PressReporting: ButtonStyle {
 /// Messages, any of which pages at once; the chat stays, with how it went.
 private struct PagerConversationSheet: View {
     @ObservedObject private var pager = WatchPager.shared
+    @Environment(\.scenePhase) private var scenePhase
     let button: PagerButton
     /// The button's name.
     let name: String
@@ -723,10 +724,12 @@ private struct PagerConversationSheet: View {
         } message: { _ in
             Text("Their alert changes to Canceled, quietly.")
         }
-        .onAppear { pager.loadConversation() }
         // How each message went, Delivered and Read, while the chat is open: LF Hub holds a request
-        // until Pager changes, so each status shows the moment it does.
-        .task { await pager.follow() }
+        // until Pager changes, so each status shows the moment it does. Only on a raised wrist: down,
+        // the watch asks nothing, and raised, it reads the conversation at once and follows again.
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await pager.follow() }
+        }
         // What shows here, sent to this person, they have now read.
         .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
     }

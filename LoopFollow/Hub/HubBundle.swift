@@ -47,6 +47,8 @@ final class HubBundle {
     private var loading: Task<Void, Never>?
     private var loadingID: UUID?
     private var listening: Task<Void, Never>?
+    /// Fork: the hub's copy of the patient that `version` counts in, from its changes answers.
+    private var forkEpoch: String?
 
     /// How long a first fetch may wait for the bundle before going to Nightscout.
     private static let firstLoadWait: UInt64 = 3_000_000_000
@@ -148,15 +150,16 @@ final class HubBundle {
     @discardableResult
     private func fetch(wait: Int) async -> Set<Part>? {
         let known = lock.withLock { version }
+        let epoch = lock.withLock { forkEpoch } // Fork
         do {
-            guard let data = try await HubClient.shared.bundle(since: known, wait: wait) else {
+            guard let data = try await HubClient.shared.bundle(since: known, wait: wait, epoch: epoch) else { // Fork: only the parts that changed
                 markContact(Date())
                 return []
             }
             let changed = apply(data)
             if !changed.isEmpty { rerunTasks(for: changed) }
             if changed.contains(.pager) { Task { @MainActor in PhonePagerInbox.shared.load() } } // Fork
-            if changed.contains(.people) { Task { @MainActor in await HubPeople.refresh(now: true) } } // Fork
+            if changed.contains(.people) { Task { @MainActor in await HubPeople.refresh(now: true); PhonePagerInbox.shared.load() } } // Fork
             return changed
         } catch is CancellationError {
             return nil
@@ -191,6 +194,7 @@ final class HubBundle {
         let changed = Set(decoded.compactMap { part, bytes in parts[part] == bytes ? nil : part })
         parts.merge(decoded) { _, new in new }
         version = newVersion
+        forkEpoch = root["epoch"] as? String // Fork
         lastContact = receivedAt
         return changed
     }

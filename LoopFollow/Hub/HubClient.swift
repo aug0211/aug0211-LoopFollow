@@ -842,17 +842,6 @@ final class HubClient {
         try await PagerConversation(data: send("GET", "/v1/pager/messages"))
     }
 
-    /// Fork: Pager. Waits, up to `wait` seconds, until Pager changes past `since` (a page, reply, Done,
-    /// cancel, delivery or read, or a user's name or photo); the last change. Without `since`, at once.
-    func pagerChange(since: Int64?, wait: Int) async throws -> Int64 {
-        var path = "/v1/pager/changes"
-        if let since { path += "?since=\(since)&wait=\(wait)" }
-        let (data, code) = try await request("GET", path, timeout: TimeInterval(wait + 15))
-        guard code == 200 else { throw Self.httpError(code, data) }
-        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return (answer?["change"] as? NSNumber)?.int64Value ?? 0
-    }
-
     /// Fork: Pager. This phone's person read these pages and replies, so their senders see them read.
     func pagerRead(_ ids: [String]) async throws {
         _ = try await send("POST", "/v1/pager/read", body: ["ids": ids.map { PagerID.normalized($0) }])
@@ -1376,8 +1365,7 @@ final class HubClient {
             LogManager.shared.log(category: .hub, message: "Hub settings push failed: \(error.localizedDescription)")
             uploadSoon { try await $0.pushHubSettings() }
         }
-        await PagerNames.refresh() // Fork: Pager buttons follow users' names.
-        await HubPeople.refresh() // Fork: users' photos, across the app.
+        await HubPeople.refresh() // Fork: users' names on Pager's buttons, and their photos, across the app.
     }
 
     /// The hub answered 401 to this phone's key: another phone replaced it, an admin
@@ -1812,8 +1800,27 @@ extension HubClient {
     /// which iOS calls "iPad".
     static var defaultDeviceName: String { isMac ? "Mac" : UIDevice.current.model }
 
-    /// Pager works here: in Hub mode on an iPhone, or joined, on a Mac.
-    var pagerAvailable: Bool { isHubMode || (Self.isMac && isConnected) }
+    /// Pager works here: in Hub mode, on an iPhone or a Mac, where the live bundle tells the open app
+    /// of each change to Pager at once.
+    var pagerAvailable: Bool { isHubMode }
+
+    /// Fork: the bundle with only the parts that changed since version `since` of the hub's copy
+    /// `epoch`, from a hub that offers it, so the open app's long poll takes a Pager change or a new
+    /// reading without every other part again; else the whole bundle, as `bundle(since:wait:)`.
+    func bundle(since: Int64, wait: Int, epoch: String?) async throws -> Data? {
+        guard offers("bundleChanges") else { return try await bundle(since: since, wait: wait) }
+        guard isConnected else { throw HubError.notConnected }
+        var path = "/v1/patient/bundle/changes"
+        if since > 0, let epoch {
+            path += "?since=\(since)&epoch=\(epoch)" + (wait > 0 ? "&wait=\(wait)" : "")
+        }
+        let (data, code) = try await request("GET", path, timeout: TimeInterval(wait + 15))
+        switch code {
+        case 200: return data
+        case 304: return nil
+        default: throw Self.httpError(code, data)
+        }
+    }
 
     /// The client setting with which a Mac tells the hub it is one.
     static func addPlatform(to settings: inout [String: Any]) {

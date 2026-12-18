@@ -692,19 +692,6 @@ final class WatchHub: ObservableObject {
         return answer.1 == 204
     }
 
-    /// Fork: waits, up to `wait` seconds, until Pager changes past `since`; the last change, nil when
-    /// LF Hub can't be reached. Without `since`, at once.
-    func pagerChange(since: Int64?, wait: Int) async -> Int64? {
-        guard let joined, let key = WatchHubKeychain.load() else { return nil }
-        var path = "/v1/pager/changes"
-        if let since { path += "?since=\(since)&wait=\(wait)" }
-        guard let answer = try? await Self.call("GET", path, hubURL: joined.hubURL, key: key, timeout: TimeInterval(wait + 15)),
-              answer.1 == 200,
-              let object = (try? JSONSerialization.jsonObject(with: answer.0)) as? [String: Any]
-        else { return nil }
-        return (object["change"] as? NSNumber)?.int64Value
-    }
-
     /// Fork: a user of LF Hub, for their photo on Pager.
     struct HubUser: Decodable {
         let id: String
@@ -730,6 +717,27 @@ final class WatchHub: ObservableObject {
               answer.1 == 200
         else { return nil }
         return answer.0
+    }
+
+    /// Fork: the conversation once Pager changes past `since`, LF Hub holding the request up to `wait`
+    /// seconds, with the change it is as of; `.same` when nothing changed; nil when LF Hub can't be
+    /// reached. Without `since`, at once.
+    enum Messages {
+        case changed(PagerConversation, change: Int64?)
+        case same
+    }
+
+    func messages(since: Int64?, wait: Int) async -> Messages? {
+        guard let joined, let key = WatchHubKeychain.load() else { return nil }
+        var path = "/v1/pager/messages"
+        if let since { path += "?since=\(since)&wait=\(wait)" }
+        guard let answer = try? await Self.call("GET", path, hubURL: joined.hubURL, key: key,
+                                                timeout: TimeInterval(wait + 15))
+        else { return nil }
+        if answer.1 == 304 { return .same }
+        guard answer.1 == 200, let conversation = PagerConversation(data: answer.0) else { return nil }
+        let change = ((try? JSONSerialization.jsonObject(with: answer.0)) as? [String: Any])?["change"] as? NSNumber
+        return .changed(conversation, change: change?.int64Value)
     }
 
     func messages() async -> PagerConversation? {
