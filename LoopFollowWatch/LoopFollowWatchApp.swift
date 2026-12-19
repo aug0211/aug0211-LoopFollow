@@ -272,5 +272,6 @@ struct LoopFollowWatchApp: App {
         WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.category)
         WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.replyCategory)
         WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.askCategory) // Fork
+        WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.answerCategory) // Fork
     }
 }

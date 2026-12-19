@@ -222,6 +222,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             Task { @MainActor in await PhonePager.shared.opened(page) }
         }
 
+        if PagerReplies.clears(response) { // Fork: Clear, or Clear All Finished, on a Pager alert
+            Task { @MainActor in
+                await PagerReplies.clear(response)
+                completionHandler()
+            }
+            return
+        }
+
         if let page = PagerReplies.done(response) { // Fork: ✅ Done marks the page done and tells its sender
             Task { @MainActor in
                 await PhonePager.shared.done(page)

@@ -941,7 +941,10 @@ enum PagerText {
 /// The buttons on Pager's alerts, which answer without opening the app. A page's: ✅ Done, which marks
 /// it done and tells its sender, then the first `PagerText.alertReplies` Quick Replies, each paging
 /// the sender back with it, and Reply…, to say or type one. A reply's, and a Done's: Reply… alone. A
-/// page's update, once it is done or canceled, has none.
+/// page's update, once it is done or canceled, has none. Fork: a reply or a tapback about a page still
+/// open has the buttons of who gets it (LF Hub's OpenPageRole): the page's own for one it went to, ✅
+/// Done and Reply… for its sender. On the iPhone and the Mac, every alert but a page's or an ask's has
+/// Clear too, and a finished page's update Clear All Finished; the watch has its own Dismiss.
 enum PagerReplies {
     /// A Quick Reply's action: this, then the reply itself.
     static let actionPrefix = "lfhub.page.reply:"
@@ -951,6 +954,17 @@ enum PagerReplies {
     static let doneAction = "lfhub.page.done"
     /// The category of a reply, and of a Done (LF Hub's PageReplyCategory).
     static let replyCategory = "lfhub-reply"
+    /// Fork: the category of a reply or a tapback to a page's sender while the page is open (LF Hub's
+    /// PageAnswerCategory): ✅ Done, which closes it, then Reply….
+    static let answerCategory = "lfhub-answer"
+    /// Fork: the category of a page's update once it is done, canceled, replaced or expired (LF Hub's
+    /// PageUpdateCategory).
+    static let updateCategory = "lfhub-done"
+    /// Fork: Clear: the alert goes from Notification Center.
+    static let clearAction = "lfhub.page.clear"
+    /// Fork: Clear All Finished: every Pager alert of a page that is done, canceled, replaced or expired
+    /// goes, and the "✅ Done" each sender got.
+    static let clearFinishedAction = "lfhub.page.clear.finished"
 
     /// The page's alert category and the reply's, with `replies`.
     static func categories(_ replies: [String]) -> [UNNotificationCategory] {
@@ -965,15 +979,48 @@ enum PagerReplies {
         let done = UNNotificationAction(identifier: doneAction, title: "✅ Done", options: [])
         // Fork: an ask, as "I need help": I'm on it takes it, as ✅ Done does a page.
         let onIt = UNNotificationAction(identifier: doneAction, title: "I'm on it", options: [])
+        // Fork: Clear, on the iPhone and the Mac; a watch's alert has its own Dismiss.
+        #if os(watchOS)
+            let clear: [UNNotificationAction] = []
+            let finished: [UNNotificationAction] = []
+        #else
+            let clear = [UNNotificationAction(identifier: clearAction, title: "Clear", options: [])]
+            let finished = [UNNotificationAction(identifier: clearFinishedAction, title: "Clear All Finished", options: [])]
+        #endif
         // Dismissing a page reaches the app too, which stops the alerts that follow it on the watch.
         return [
             UNNotificationCategory(identifier: PagePayload.category, actions: [done] + answers, intentIdentifiers: [],
                                    options: [.customDismissAction]),
             UNNotificationCategory(identifier: PagePayload.askCategory, actions: [onIt, typed], intentIdentifiers: [],
                                    options: [.customDismissAction]),
-            UNNotificationCategory(identifier: replyCategory, actions: [typed], intentIdentifiers: [],
+            UNNotificationCategory(identifier: replyCategory, actions: [typed] + clear, intentIdentifiers: [],
                                    options: [.customDismissAction]),
+            UNNotificationCategory(identifier: answerCategory, actions: [done, typed] + clear, intentIdentifiers: [],
+                                   options: [.customDismissAction]),
+            UNNotificationCategory(identifier: updateCategory, actions: clear + finished, intentIdentifiers: [],
+                                   options: []),
         ]
+    }
+
+    /// Fork: Clear or Clear All Finished was tapped on a Pager alert.
+    static func clears(_ response: UNNotificationResponse) -> Bool {
+        response.actionIdentifier == clearAction || response.actionIdentifier == clearFinishedAction
+    }
+
+    /// Fork: Clear takes the alert out of Notification Center; Clear All Finished takes every Pager
+    /// alert of a finished page with it: an update (done, canceled, replaced or expired) or a ✅ Done.
+    static func clear(_ response: UNNotificationResponse) async {
+        let center = UNUserNotificationCenter.current()
+        var ids = [response.notification.request.identifier]
+        if response.actionIdentifier == clearFinishedAction {
+            for alert in await center.deliveredNotifications() {
+                guard let page = PagePayload(userInfo: alert.request.content.userInfo),
+                      page.kind == .update || page.kind == .cancel || page.kind == .done
+                else { continue }
+                ids.append(alert.request.identifier)
+            }
+        }
+        center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
     /// The page whose alert's ✅ Done was tapped; nil for any other answer.
