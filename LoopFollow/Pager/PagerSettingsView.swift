@@ -698,32 +698,117 @@ final class PhonePager {
             .add(UNNotificationRequest(identifier: "lfpage-done-\(page.id)", content: content, trigger: nil))
     }
 
-    /// A page's alert was opened on the iPhone: its voice message plays, out loud, once, as on the
-    /// watch. LF Hub keeps a clip five minutes; when it can no longer play, an alert says so, so
-    /// opening it is never just silent.
+    /// A page's alert, or a message's, was opened on the iPhone: LoopFollow opens its chat
+    /// (PhonePagerRoute), and its voice message plays there, out loud, once, within five minutes of
+    /// the page, as on the watch. Later, or once played, it waits in the chat, which plays it all day.
     func opened(_ page: PagePayload) async {
         PhonePagerInbox.shared.markRead([page.id])
-        guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id) else { return }
+        PhonePagerRoute.shared.open(page)
+        guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id), PagerVoiceFiles.playable(page) else { return }
         PagerVoiceFiles.removeOld()
-        if PagerVoiceFiles.playable(page),
-           let file = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: Storage.shared.hubURL.value),
-           PhonePagerRecorder.shared.play(file)
-        {
-            PagerAppGroup.markPlayed(page.id)
-            PagerVoiceFiles.remove(pageID: page.id)
+        defer { PagerVoiceFiles.remove(pageID: page.id) }
+        guard let file = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: Storage.shared.hubURL.value),
+              let clip = try? Data(contentsOf: file)
+        else { return }
+        // Kept for the chat, which plays it again from there without asking LF Hub.
+        let kept = PagerChatVoice.save(clip, for: page.id) ?? file
+        if PhonePagerChatPlayer.shared.play(kept, id: PagerID.normalized(page.id)) { PagerAppGroup.markPlayed(page.id) }
+    }
+}
+
+/// Fork: a Pager alert opened on the iPhone or the Mac opens LoopFollow on its chat, as a message's
+/// notification opens its conversation in Messages: Remote, where Pager is, from its tab or from the
+/// Menu, and the conversation the alert belongs in (PagerConversation.chat(for:)).
+@MainActor
+final class PhonePagerRoute: ObservableObject {
+    static let shared = PhonePagerRoute()
+
+    /// The alert whose chat Pager opens, until it does.
+    @Published var page: PagePayload?
+    /// Remote is in the Menu, not a tab of its own: the Menu opens it (MoreMenuView).
+    @Published var remoteInMenu = false
+
+    func open(_ page: PagePayload) {
+        // Whatever covers the tabs goes, so Pager shows.
+        UIApplication.shared.topMost?.dismiss(animated: true)
+        if let tab = Storage.shared.orderedTabBarItems().prefix(4).firstIndex(of: .remote) {
+            Observable.shared.selectedTabIndex.value = tab
+        } else {
+            Observable.shared.selectedTabIndex.value = 4
+            remoteInMenu = true
+        }
+        self.page = page
+    }
+}
+
+/// Fork: plays voice messages in the chat on the iPhone and the Mac, one at a time, out loud even with
+/// the iPhone silenced, as an opened page's does: a tap plays one, its clip fetched from LF Hub the
+/// first time and kept for its day (PagerChatVoice), and a tap again stops it.
+@MainActor
+final class PhonePagerChatPlayer: ObservableObject {
+    static let shared = PhonePagerChatPlayer()
+
+    struct Playing: Equatable {
+        let id: String
+        let start: Date
+        let length: TimeInterval
+    }
+
+    @Published private(set) var playing: Playing?
+    /// The message whose clip is on its way from LF Hub.
+    @Published private(set) var loading: String?
+    /// Messages that could not play when last tapped.
+    @Published private(set) var failed: Set<String> = []
+    private var ending: Task<Void, Never>?
+
+    /// How message `id`'s voice row shows.
+    func phase(_ id: String) -> PagerVoiceRow.Phase {
+        if let playing, playing.id == id { return .playing(start: playing.start, length: playing.length) }
+        if loading == id { return .loading }
+        return failed.contains(id) ? .failed : .idle
+    }
+
+    /// Plays the message's voice message, or stops it while it plays.
+    func toggle(_ message: PagerMessage) {
+        if playing?.id == message.id {
+            stop()
             return
         }
-        PagerVoiceFiles.remove(pageID: page.id)
-        let name = Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName
-        // Opened from a closed app, the screen may take a moment to be there to show the alert.
-        for _ in 0 ..< 10 {
-            if let screen = UIApplication.shared.topMost, screen.view.window != nil {
-                screen.presentSimpleAlert(title: "Can't Play \(name)'s Voice Message",
-                                          message: "A voice message plays within 5 minutes, with LF Hub reachable.")
-                return
-            }
-            try? await Task.sleep(nanoseconds: 500_000_000)
+        guard loading == nil else { return }
+        let id = message.id
+        loading = id
+        Task {
+            let file = await Self.clip(id)
+            loading = nil
+            if let file, play(file, id: id) { failed.remove(id) } else { failed.insert(id) }
         }
+    }
+
+    /// Plays the clip at `file` as message `id`'s; false when it cannot.
+    @discardableResult
+    func play(_ file: URL, id: String) -> Bool {
+        guard let length = PhonePagerRecorder.shared.play(file) else { return false }
+        playing = Playing(id: id, start: Date(), length: length)
+        ending?.cancel()
+        ending = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.playing?.id == id else { return }
+            self.playing = nil
+        }
+        return true
+    }
+
+    func stop() {
+        ending?.cancel()
+        if playing != nil { PhonePagerRecorder.shared.stopPlaying() }
+        playing = nil
+    }
+
+    /// The message's clip: kept since it last played, or fetched from LF Hub now.
+    private static func clip(_ id: String) async -> URL? {
+        if let saved = PagerChatVoice.saved(id) { return saved }
+        guard let data = try? await HubClient.shared.pagerVoice(id) else { return nil }
+        return PagerChatVoice.save(data, for: id)
     }
 }
 
@@ -943,11 +1028,11 @@ final class PhonePagerRecorder {
     }
 
     /// Plays a voice message that came in, out loud even with the iPhone silenced, ducking other
-    /// audio; false when it cannot. Not while recording.
-    func play(_ url: URL) -> Bool {
+    /// audio: how long it plays, or nil when it cannot. Not while recording.
+    func play(_ url: URL) -> TimeInterval? {
         guard recorder == nil, let clip = try? Data(contentsOf: url),
               let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue)
-        else { return false }
+        else { return nil }
         stopPlaying()
         do {
             let session = AVAudioSession.sharedInstance()
@@ -955,12 +1040,12 @@ final class PhonePagerRecorder {
             try session.setActive(true)
         } catch {
             deactivate()
-            return false
+            return nil
         }
         player.volume = 1
         guard player.play() else {
             deactivate()
-            return false
+            return nil
         }
         self.player = player
         let length = player.duration + 0.5
@@ -968,7 +1053,7 @@ final class PhonePagerRecorder {
             try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
             if self.player === player { self.stopPlaying() }
         }
-        return true
+        return player.duration
     }
 
     func stopPlaying() {
@@ -1057,6 +1142,7 @@ private struct PhonePagerView: View {
     /// grows and the rest goes beside it.
     var width: CGFloat? = nil
     @ObservedObject private var inbox = PhonePagerInbox.shared
+    @ObservedObject private var route = PhonePagerRoute.shared
 
     /// The target of the button in the middle.
     @State private var selection: String?
@@ -1162,7 +1248,11 @@ private struct PhonePagerView: View {
                 if selection == nil { selection = buttons.first?.target }
                 // Asks for the microphone before the first hold, as the watch does.
                 Task { _ = await PhonePagerRecorder.shared.microphoneAllowed() }
+                openRoutedChat()
             }
+            // An opened Pager alert opens its chat, once the conversation tells where it belongs.
+            .onChange(of: route.page) { _, _ in openRoutedChat() }
+            .onReceive(inbox.$conversation) { _ in openRoutedChat() }
             .onDisappear {
                 endHold()
             }
@@ -1178,11 +1268,24 @@ private struct PhonePagerView: View {
             .navigationDestination(isPresented: $showMessages) {
                 if let current {
                     PhonePagerConversationView(button: current, name: name(current), settings: settings)
+                        .id(current.target)
                 }
             }
             // The badges and conversations stay current while Pager shows, read again as LF Hub's
             // bundle tells of each change, a Done that reached this person's watch included.
             .task { if inbox.conversation == nil { inbox.load() } }
+    }
+
+    /// Opens the chat of the Pager alert opened last (PhonePagerRoute), on its button: Everyone's,
+    /// or the person's. A reply, a Done or a tapback waits for the conversation, which tells where
+    /// the message it is about is. Without a button for that chat, Pager shows as it is.
+    private func openRoutedChat() {
+        guard let page = route.page, page.all || page.about == nil || inbox.conversation != nil else { return }
+        route.page = nil
+        let target = inbox.conversation?.chat(for: page) ?? (page.all ? PagerButton.everyone : page.from)
+        guard let button = buttons.first(where: { $0.target == target }) else { return }
+        selection = button.target
+        showMessages = true
     }
 
     // MARK: The carousel
@@ -1544,6 +1647,7 @@ private struct PhonePagerConversationView: View {
     let settings: PagerSettings
 
     @ObservedObject private var inbox = PhonePagerInbox.shared
+    @ObservedObject private var player = PhonePagerChatPlayer.shared
     @State private var draft = ""
     @FocusState private var composing: Bool
     /// Messages sent from here until LF Hub's list has them: going, or why they did not go.
@@ -1742,9 +1846,7 @@ private struct PhonePagerConversationView: View {
         let hex = mine ? nil : senderColor(message)
         let fill = mine ? Color.blue : hex.map(PagerSettingsView.color) ?? Color(.systemGray5)
         let ink = mine ? Color.white : hex.map { PagerColors.isLight($0) ? Color.black : Color.white } ?? Color.primary
-        return Text(bubbleText(message))
-            .font(.body)
-            .foregroundStyle(ink)
+        return bubbleContent(message, ink: ink)
             .padding(.horizontal, 13)
             .padding(.vertical, 8)
             .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
@@ -1759,6 +1861,28 @@ private struct PhonePagerConversationView: View {
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
+    }
+
+    /// What the bubble shows: a voice message, to play, over its message if it has one; or the
+    /// message; or that it paged.
+    @ViewBuilder
+    private func bubbleContent(_ message: PagerMessage, ink: Color) -> some View {
+        if let seconds = message.voiceSeconds {
+            VStack(alignment: .leading, spacing: 6) {
+                PagerVoiceRow(phase: player.phase(message.id), seconds: seconds, ink: ink, size: 30, width: 110) {
+                    player.toggle(message)
+                }
+                if let text = message.text, !text.isEmpty {
+                    Text(text)
+                        .font(.body)
+                        .foregroundStyle(ink)
+                }
+            }
+        } else {
+            Text(bubbleText(message))
+                .font(.body)
+                .foregroundStyle(ink)
+        }
     }
 
     /// What the bubble says: the message, a voice message with its length, or that it paged.

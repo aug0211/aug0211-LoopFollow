@@ -616,6 +616,53 @@ enum PagerVoiceFiles {
     }
 }
 
+/// Fork: voice messages in the chat. LF Hub keeps a voice message's clip with the message for its day
+/// (GET /v1/pager/messages/{id}/voice), so the chat plays it on any device, as often as asked, that
+/// day. A device fetches a clip as it first plays and keeps it in its caches for the day, by message.
+enum PagerChatVoice {
+    /// As long as LF Hub keeps the message.
+    static let lifetime: TimeInterval = 24 * 60 * 60
+
+    private static var directory: URL? {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let directory = caches.appendingPathComponent("PagerChatVoice", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Where the message's clip is kept; nil for an id that is not a hub id.
+    private static func url(for messageID: String) -> URL? {
+        guard let id = UUID(uuidString: messageID) else { return nil }
+        return directory?.appendingPathComponent("\(id.uuidString).m4a")
+    }
+
+    /// The message's clip, kept since it first played.
+    static func saved(_ messageID: String) -> URL? {
+        guard let url = url(for: messageID), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    /// Keeps the message's clip; its file, or nil when it cannot be kept. Clips past their day go.
+    static func save(_ clip: Data, for messageID: String) -> URL? {
+        removeOld()
+        guard !clip.isEmpty, let url = url(for: messageID), (try? clip.write(to: url, options: .atomic)) != nil
+        else { return nil }
+        return url
+    }
+
+    static func removeOld() {
+        guard let directory,
+              let files = try? FileManager.default.contentsOfDirectory(at: directory,
+                                                                       includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return }
+        let cutoff = Date().addingTimeInterval(-lifetime)
+        for file in files {
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let modified, modified < cutoff { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+}
+
 // Fork: Pager messages. A page can carry a short message: a Quick Message picked on Pager, or one
 // said or typed there, or a Quick Reply picked on a page's alert, which pages the sender back. Each
 // phone keeps its own lists under Settings → Pager, in the order they show, and its watch gets them
@@ -1042,6 +1089,18 @@ struct PagerConversation: Equatable {
         guard !inEveryone else { return false }
         let them = button.target
         return message.from == them && message.to == me || message.from == me && message.to == them
+    }
+
+    /// The chat a Pager alert belongs in, by its Pager button's target: Everyone's for a page to
+    /// everyone, else the sender's. A reply, a ✅ Done or a tapback goes where the message it is about
+    /// is, when this conversation has it: Everyone's for one to everyone, or a reply to one.
+    func chat(for page: PagePayload) -> String {
+        if page.all { return PagerButton.everyone }
+        if let about = page.about, let message = messages.first(where: { $0.id == about }) {
+            let inEveryone = message.reply ? message.about.map(everyonePages.contains) ?? false : message.to == nil
+            if inEveryone { return PagerButton.everyone }
+        }
+        return page.from
     }
 
     /// `button`'s chat, oldest first, as a conversation reads.

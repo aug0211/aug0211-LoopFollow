@@ -481,11 +481,28 @@ final class PagerVoiceRecorder {
         guard let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue) else { return false }
         player.volume = 1
         guard player.play() else { return false }
-        // Heard: the file goes as the message starts playing.
+        // Heard: the file goes as the message starts playing, kept for the chat, which plays it again.
+        _ = PagerChatVoice.save(clip, for: pageID)
         PagerVoiceFiles.remove(pageID: pageID)
         self.player = player
         playingPage = pageID
         return true
+    }
+
+    /// Plays a voice message in the chat from its kept clip (PagerChatVoice), which stays: how long it
+    /// plays, or nil when it cannot. Not while recording.
+    func play(file url: URL) -> TimeInterval? {
+        guard recorder == nil, let clip = try? Data(contentsOf: url) else { return nil }
+        stopPlaying()
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+        guard let player = try? AVAudioPlayer(data: clip, fileTypeHint: AVFileType.m4a.rawValue) else { return nil }
+        player.volume = 1
+        guard player.play() else { return nil }
+        self.player = player
+        playingPage = url.deletingPathExtension().lastPathComponent
+        return player.duration
     }
 
     func stopPlaying() {
@@ -496,6 +513,75 @@ final class PagerVoiceRecorder {
 
     private func deactivate() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Fork: plays voice messages in the watch's chat, one at a time: a tap plays one, its clip fetched
+/// from LF Hub with the watch's own key the first time and kept for its day (PagerChatVoice), and a
+/// tap again stops it.
+@MainActor
+final class WatchPagerChatPlayer: ObservableObject {
+    static let shared = WatchPagerChatPlayer()
+
+    struct Playing: Equatable {
+        let id: String
+        let start: Date
+        let length: TimeInterval
+    }
+
+    @Published private(set) var playing: Playing?
+    /// The message whose clip is on its way from LF Hub.
+    @Published private(set) var loading: String?
+    /// Messages that could not play when last tapped.
+    @Published private(set) var failed: Set<String> = []
+    private var ending: Task<Void, Never>?
+
+    /// How message `id`'s voice row shows.
+    func phase(_ id: String) -> PagerVoiceRow.Phase {
+        if let playing, playing.id == id { return .playing(start: playing.start, length: playing.length) }
+        if loading == id { return .loading }
+        return failed.contains(id) ? .failed : .idle
+    }
+
+    /// Plays the message's voice message, or stops it while it plays.
+    func toggle(_ message: PagerMessage) {
+        if playing?.id == message.id {
+            stop()
+            return
+        }
+        guard loading == nil else { return }
+        let id = message.id
+        loading = id
+        Task {
+            let file = await Self.clip(id)
+            loading = nil
+            guard let file, let length = PagerVoiceRecorder.shared.play(file: file) else {
+                failed.insert(id)
+                WKInterfaceDevice.current().play(.failure)
+                return
+            }
+            failed.remove(id)
+            playing = Playing(id: id, start: Date(), length: length)
+            ending?.cancel()
+            ending = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+                guard !Task.isCancelled, let self, self.playing?.id == id else { return }
+                self.playing = nil
+            }
+        }
+    }
+
+    func stop() {
+        ending?.cancel()
+        if playing != nil { PagerVoiceRecorder.shared.stopPlaying() }
+        playing = nil
+    }
+
+    /// The message's clip: kept since it last played, or fetched from LF Hub now.
+    private static func clip(_ id: String) async -> URL? {
+        if let saved = PagerChatVoice.saved(id) { return saved }
+        guard let data = await WatchHub.shared.pagerVoice(id) else { return nil }
+        return PagerChatVoice.save(data, for: id)
     }
 }
 
