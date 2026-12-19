@@ -979,6 +979,7 @@ final class HubClient {
         }
         WatchWidgetPush.addClientSetting(to: &settings) // Fork: the watch complication's push token.
         HubCriticalAlerts.addClientSettings(to: &settings) // Fork: the alarms the hub sends as critical alerts.
+        PagerBadge.addClientSetting(to: &settings) // Fork: whether the hub's badge shows BG or unread pages.
         addPlatform(to: &settings) // Fork: a Mac says so.
         return settings
     }
