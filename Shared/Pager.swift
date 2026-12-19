@@ -616,6 +616,22 @@ enum PagerVoiceFiles {
     }
 }
 
+/// Fork: a person's face in a chat, under the latest message they have read there
+/// (PagerConversation.seen(in:)).
+struct PagerSeenFace: Equatable, Identifiable {
+    /// The person, by the hub id of their phone.
+    let person: String
+    /// Their name on LF Hub, for one without a Pager button.
+    let name: String
+    /// When they read that message, or sent it.
+    let at: Date
+
+    var id: String { person }
+
+    /// The most faces under a message; the rest show as "+2".
+    static let shown = 5
+}
+
 /// Fork: voice messages in the chat. LF Hub keeps a voice message's clip with the message for its day
 /// (GET /v1/pager/messages/{id}/voice), so the chat plays it on any device, as often as asked, that
 /// day. A device fetches a clip as it first plays and keeps it in its caches for the day, by message.
@@ -1009,10 +1025,12 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         return receipts.contains { $0.deliveredAt != nil } ? "Delivered" : "Sent"
     }
 
-    /// It went to `me`, who has not read it yet.
-    func unread(by me: String?) -> Bool {
-        guard let me, from != me, let mine = receipts.first(where: { $0.person == me }) else { return false }
-        return mine.readAt == nil
+    /// Someone else's, in a chat `me` sees, that `me` has not read yet: one that went to them, or one
+    /// that shows to them without going to them, as a Quick Reply in Everyone. Reading it marks it read
+    /// for them on LF Hub, which moves their face down in the chat (PagerConversation.seen(in:)).
+    func unseen(by me: String?) -> Bool {
+        guard let me, from != me else { return false }
+        return receipts.first { $0.person == me }?.readAt == nil
     }
 
     /// What it said: its message, else its voice message's length, else that it paged.
@@ -1101,6 +1119,28 @@ struct PagerConversation: Equatable {
             if inEveryone { return PagerButton.everyone }
         }
         return page.from
+    }
+
+    /// Who has read how far in `chat` (oldest first), as Messenger shows it: each other person's face
+    /// under the latest message there they have read, by message id, in the order they read them. A
+    /// person has read what they sent, and their face does not show under their own message, which
+    /// says as much; as they read on, it moves down. This person's own face never shows.
+    func seen(in chat: [PagerMessage]) -> [String: [PagerSeenFace]] {
+        var latest: [String: (index: Int, face: PagerSeenFace)] = [:]
+        for (index, message) in chat.enumerated() {
+            if message.from != me {
+                latest[message.from] = (index, PagerSeenFace(person: message.from, name: message.fromName, at: message.at))
+            }
+            for receipt in message.receipts where receipt.person != me {
+                guard let readAt = receipt.readAt else { continue }
+                latest[receipt.person] = (index, PagerSeenFace(person: receipt.person, name: receipt.name, at: readAt))
+            }
+        }
+        var faces: [String: [PagerSeenFace]] = [:]
+        for (person, entry) in latest where chat[entry.index].from != person {
+            faces[chat[entry.index].id, default: []].append(entry.face)
+        }
+        return faces.mapValues { $0.sorted { $0.at == $1.at ? $0.person < $1.person : $0.at < $1.at } }
     }
 
     /// `button`'s chat, oldest first, as a conversation reads.

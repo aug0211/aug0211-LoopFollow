@@ -23,6 +23,8 @@ final class WatchPager: ObservableObject {
     @Published private(set) var lastPages: [String: Date]
     /// A page's alert was opened: the app shows Pager, on the button that pages the sender back.
     @Published var openPending = false
+    /// The alert opened last, whose chat Pager opens: Everyone's, or the sender's (PagerView).
+    @Published var openChat: PagePayload?
     /// The last page with a voice message, until it plays.
     @Published private(set) var lastVoice: PagePayload?
     /// The person whose button Pager shows next: the sender of a voice message as it plays, so
@@ -115,12 +117,13 @@ final class WatchPager: ObservableObject {
         }
     }
 
-    /// The pages and replies to this person that `button`'s conversation shows and they have not
-    /// read: LF Hub is told they read them, so their senders see it.
+    /// The pages and replies of others that `button`'s conversation shows and this person has not
+    /// read: LF Hub is told they read them, so their senders see it, and everyone in the chat sees how
+    /// far they have read.
     func markShownRead(for button: PagerButton, in conversation: PagerConversation?) {
         guard let conversation else { return }
         let shown = conversation.open(for: button) + conversation.thread(for: button)
-        markRead(shown.filter { $0.unread(by: conversation.me) }.map(\.id))
+        markRead(shown.filter { $0.unseen(by: conversation.me) }.map(\.id))
     }
 
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
@@ -277,11 +280,12 @@ final class WatchPager: ObservableObject {
         }
     }
 
-    /// A page's alert was opened: Pager shows, on the sender's button, and plays its voice message.
+    /// A page's alert, or a message's, was opened: Pager shows, in the chat it belongs in, and plays
+    /// its voice message.
     func opened(_ page: PagePayload) {
         markRead([page.id])
+        openChat = page
         received(page)
-        focus = page.from
         openPending = true
         playVoice(page)
     }
