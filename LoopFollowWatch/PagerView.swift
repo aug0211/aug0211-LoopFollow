@@ -276,9 +276,9 @@ struct PagerView: View {
 
     /// What the top of the button says.
     private func top(isCurrent: Bool) -> String {
-        guard isCurrent else { return "HOLD TO TALK" }
+        guard isCurrent else { return "PUSH TO TALK" }
         if recordStart != nil { return "RECORDING" }
-        return phase == .sending || phase == .sent ? "" : "HOLD TO TALK"
+        return phase == .sending || phase == .sent ? "" : "PUSH TO TALK"
     }
 
     /// What the bottom of the button says.

@@ -41,7 +41,7 @@ struct PagerSettingsView: View {
 
             Section(
                 header: Text("Buttons"),
-                footer: Text("Swipe up or down on Pager to switch. Hold a button to talk: letting go on it sends the voice message, and sliding off it drops it. Slide the knob under it to page. Pager starts on the first button, and on the person who paged you until you page them back.")
+                footer: Text("Swipe up or down on Pager to switch. Push to talk: hold a button down and speak. Letting go on it sends the voice message, and sliding off it drops it. Slide the knob under it to page. Pager starts on the first button, and on the person who paged you until you page them back.")
             ) {
                 ForEach($stored.value.buttons) { $button in
                     NavigationLink {
@@ -1487,9 +1487,9 @@ private struct PhonePagerView: View {
     }
 
     private func top(isCurrent: Bool) -> String {
-        guard isCurrent else { return "HOLD TO TALK" }
+        guard isCurrent else { return "PUSH TO TALK" }
         if recordStart != nil { return "RECORDING" }
-        return phase == .sending || phase == .sent ? "" : "HOLD TO TALK"
+        return phase == .sending || phase == .sent ? "" : "PUSH TO TALK"
     }
 
     private func curve(isCurrent: Bool) -> String {
