@@ -164,6 +164,13 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         if let page = PagePayload(userInfo: response.notification.request.content.userInfo) {
             PagerFollowUps.stop(pageID: page.id)
         }
+        if let answer = PagerReplies.answer(response) { // Fork: 👍 Yes or 👎 No answers a question, the app unopened
+            Task { @MainActor in
+                await WatchPager.shared.answer(answer.page, emoji: answer.emoji)
+                completionHandler()
+            }
+            return
+        }
         if let page = PagerReplies.done(response) { // Fork: ✅ Done marks the page done and tells its sender
             Task { @MainActor in
                 await WatchPager.shared.done(page)
@@ -273,5 +280,6 @@ struct LoopFollowWatchApp: App {
         WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.replyCategory)
         WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.askCategory) // Fork
         WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.answerCategory) // Fork
+        WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.questionCategory) // Fork
     }
 }

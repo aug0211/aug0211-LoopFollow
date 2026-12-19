@@ -230,6 +230,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             return
         }
 
+        if let answer = PagerReplies.answer(response) { // Fork: 👍 Yes or 👎 No answers a question, the app unopened
+            Task { @MainActor in
+                await PhonePager.shared.answer(answer.page, emoji: answer.emoji)
+                completionHandler()
+            }
+            return
+        }
+
         if let page = PagerReplies.done(response) { // Fork: ✅ Done marks the page done and tells its sender
             Task { @MainActor in
                 await PhonePager.shared.done(page)

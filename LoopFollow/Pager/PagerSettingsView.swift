@@ -688,6 +688,18 @@ final class PhonePager {
 
     /// ✅ Done on a page's alert: marks it done, and LF Hub tells its sender. When it cannot be, an
     /// alert says so, since the app may not be open to show it.
+    /// Fork: 👍 Yes or 👎 No on a question's alert answers it, the app unopened; it says so when it
+    /// could not.
+    func answer(_ page: PagePayload, emoji: String) async {
+        guard !(await PhonePagerInbox.shared.answer(page.pageID, emoji: emoji)) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Not answered"
+        content.body = "\(Storage.shared.pagerSettings.value.label(for: page.from) ?? page.fromName): \(page.text ?? "Page"). Open Pager to answer."
+        content.sound = .default
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "lfpage-answer-\(page.id)", content: content, trigger: nil))
+    }
+
     func done(_ page: PagePayload) async {
         guard case let .failed(why) = await PhonePagerInbox.shared.markDone(page.pageID) else { return }
         let content = UNMutableNotificationContent()
@@ -992,6 +1004,15 @@ final class PhonePagerInbox: ObservableObject {
             conversation = before
             return false
         }
+    }
+
+    /// Fork: answers page `pageID` yes or no, 👍 or 👎: LF Hub marks it done with the answer and tells
+    /// its sender, and its alert here goes.
+    func answer(_ pageID: String, emoji: String) async -> Bool {
+        guard await react(pageID, emoji: emoji) else { return false }
+        PagerReplies.removeAlert(pageID: pageID)
+        conversation = conversation?.markingDone(pageID, name: "You")
+        return true
     }
 
     /// The pages from `button`'s person, or from anyone with everyone, still to be marked done here.
@@ -1981,6 +2002,8 @@ private struct PhonePagerConversationView: View {
     @State private var confirming: PagerMessage?
     /// The message the field's next message replies to, from Reply… on it.
     @State private var replyingTo: PagerMessage?
+    /// Fork: messages count as read only while the app is in front.
+    @Environment(\.scenePhase) private var scenePhase
     /// When this screen last redrew for a page whose window ended.
     @State private var tick = Date()
 
@@ -2066,10 +2089,14 @@ private struct PhonePagerConversationView: View {
         // and the conversation is read again then; here only when it never was.
         .task { if inbox.conversation == nil { inbox.load() } }
         // While it shows, what comes into it comes in quietly, as in Messages.
-        .onAppear { PagerOpenChat.target = button.target }
+        .onAppear {
+            PagerOpenChat.target = button.target
+            markShownRead(inbox.conversation)
+        }
         .onDisappear { if PagerOpenChat.target == button.target { PagerOpenChat.target = nil } }
-        // What shows here, sent to this person, they have now read.
+        // What shows here, sent to this person, they have now read: only while it is on screen.
         .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { markShownRead(inbox.conversation) } }
         // A page whose window ends leaves Now for Today, then and there.
         .task(id: inbox.conversation?.nextEnd) {
             if await PagerClock.waited(until: inbox.conversation?.nextEnd) { tick = Date() }
@@ -2109,17 +2136,36 @@ private struct PhonePagerConversationView: View {
             if let seconds = message.voiceSeconds {
                 voiceRow(message, seconds: seconds)
             }
-            Button {
-                markDone(message)
-            } label: {
-                Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+            if message.isQuestion {
+                // Fork: a question, as "feel low?": 👍 Yes or 👎 No answers it.
+                HStack(spacing: 10) {
+                    ForEach(PagerTapback.answers, id: \.self) { emoji in
+                        Button {
+                            answer(message, with: emoji)
+                        } label: {
+                            Text(marking.contains(message.id) ? "…" : PagerTapback.answered(emoji))
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.blue)
+                        .controlSize(.large)
+                        .disabled(marking.contains(message.id))
+                    }
+                }
+            } else {
+                Button {
+                    markDone(message)
+                } label: {
+                    Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .controlSize(.large)
+                .disabled(marking.contains(message.id))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
-            .controlSize(.large)
-            .disabled(marking.contains(message.id))
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
@@ -2227,8 +2273,8 @@ private struct PhonePagerConversationView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(message.isDone ? Color.green : Color.secondary)
                 }
-                if !message.reactions.isEmpty {
-                    Text(message.reactions.map { "\($0.emoji) \($0.person == me ? "You" : $0.name)" }.joined(separator: "  "))
+                if !message.shownReactions.isEmpty {
+                    Text(message.shownReactions.map { "\($0.emoji) \($0.person == me ? "You" : $0.name)" }.joined(separator: "  "))
                         .font(.caption)
                 }
             }
@@ -2453,6 +2499,23 @@ private struct PhonePagerConversationView: View {
     }
 
     /// A tapback, as Messages does it: the same one again takes it off.
+    /// Fork: answers a question yes or no, 👍 or 👎, and it is done.
+    private func answer(_ message: PagerMessage, with emoji: String) {
+        guard !marking.contains(message.id) else { return }
+        marking.insert(message.id)
+        problem = nil
+        Task { @MainActor in
+            let answered = await inbox.answer(message.id, emoji: emoji)
+            marking.remove(message.id)
+            if answered {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                problem = "Answer not sent"
+            }
+        }
+    }
+
     private func react(_ message: PagerMessage, with emoji: String) {
         let next = message.tapback(by: inbox.conversation?.me) == emoji ? nil : emoji
         problem = nil
@@ -2578,7 +2641,10 @@ private struct PhonePagerConversationView: View {
     /// The pages and replies to this person that the chat shows and they have not read: LF Hub is
     /// told they read them, so their senders see it.
     private func markShownRead(_ conversation: PagerConversation?) {
-        guard let conversation else { return }
+        // Fork: LoopFollow runs on in the background, and a chat left open there is not being read.
+        guard let conversation, UIApplication.shared.applicationState == .active,
+              PagerOpenChat.target == button.target
+        else { return }
         let unread = conversation.chat(for: button).filter { $0.unseen(by: conversation.me) }.map(\.id)
         if !unread.isEmpty { inbox.markRead(unread) }
     }

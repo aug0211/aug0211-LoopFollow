@@ -125,7 +125,8 @@ final class WatchPager: ObservableObject {
     /// read: LF Hub is told they read them, so their senders see it, and everyone in the chat sees how
     /// far they have read.
     func markShownRead(for button: PagerButton, in conversation: PagerConversation?) {
-        guard let conversation else { return }
+        // Fork: only on a raised wrist, with Pager in front: a chat left open is not being read.
+        guard let conversation, WKApplication.shared().applicationState == .active else { return }
         let shown = conversation.open(for: button) + conversation.thread(for: button)
         markRead(shown.filter { $0.unseen(by: conversation.me) }.map(\.id))
     }
@@ -344,6 +345,37 @@ final class WatchPager: ObservableObject {
 
     /// This person's tapback on a message, from touching and holding it: `emoji`, or off with nil. It
     /// shows at once; LF Hub tells whoever sent the message, or, on one's own, those it went to.
+    /// Fork: answers page `pageID` yes or no, 👍 or 👎: LF Hub marks it done with the answer and tells
+    /// its sender, and its alert, and the alerts that follow it, go.
+    func answer(pageID: String, emoji: String) async -> Bool {
+        let before = conversation
+        conversation = conversation?.reacting(pageID, emoji: emoji)
+        guard await WatchHub.shared.react(id: pageID, emoji: emoji) else {
+            conversation = before
+            return false
+        }
+        PagerFollowUps.stop(pageID: pageID)
+        PagerReplies.removeAlert(pageID: pageID)
+        conversation = conversation?.markingDone(pageID, name: "You")
+        if let reply, reply.pageID == PagerID.normalized(pageID) {
+            PagerAppGroup.reply = nil
+            self.reply = nil
+        }
+        return true
+    }
+
+    /// Fork: 👍 Yes or 👎 No on a question's alert answers it, the app unopened; it says so when it
+    /// could not.
+    func answer(_ page: PagePayload, emoji: String) async {
+        guard !(await answer(pageID: page.pageID, emoji: emoji)) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Not answered"
+        content.body = "\(settings.label(for: page.from) ?? page.fromName): \(page.text ?? "Page"). Open Pager to answer."
+        content.sound = .default
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "lfpage-answer-\(page.id)", content: content, trigger: nil))
+    }
+
     func react(_ message: PagerMessage, emoji: String?) async -> Bool {
         let before = conversation
         conversation = conversation?.reacting(message.id, emoji: emoji)

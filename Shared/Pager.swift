@@ -577,7 +577,7 @@ enum PagerAppGroup {
         let name = settings.label(for: page.from) ?? page.fromName
         switch page.kind {
         case .done:
-            return (PagerText.doneTitle(name: name, ask: page.isAsk), nil)
+            return (PagerText.doneTitle(name: name, ask: page.isAsk, answer: page.emoji), nil)
         case .cancel:
             switch page.ended {
             case "expired": return PagerText.expired(name: name, text: page.text)
@@ -586,7 +586,7 @@ enum PagerAppGroup {
             }
         case .update:
             let doer = page.doneBy.flatMap { settings.label(for: $0) } ?? page.doneByName ?? "someone"
-            return PagerText.update(name: name, text: page.text, doneBy: doer, ask: page.isAsk)
+            return PagerText.update(name: name, text: page.text, doneBy: doer, ask: page.isAsk, answer: page.emoji)
         case .reply, nil:
             return PagerText.withLines(PagerText.alert(name: name, text: page.text, all: page.all,
                                                        voiceSeconds: page.voice?.seconds),
@@ -602,15 +602,23 @@ enum PagerAppGroup {
 /// done, and ❓, a nudge as loud as a page: whoever sent it, or, on one's own, those it went to. Older
 /// tapbacks still show by name.
 enum PagerTapback {
-    static let all = ["✅", "❓"]
+    static let all = ["✅", "❓", "👍", "👎"]
+    /// Fork: yes and no (LF Hub's HubEngine.Answers): from one an open page went to, not an ask, they
+    /// answer it, as "feel low?" asks, and mark it done with the answer.
+    static let answers = ["👍", "👎"]
+
+    /// Fork: an answer as its alert says it: "👍 Yes", "👎 No".
+    static func answered(_ emoji: String) -> String {
+        emoji == "👎" ? "👎 No" : "\(emoji) Yes"
+    }
 
     static func name(_ emoji: String) -> String {
         switch emoji {
         case "✅": return "Done"
         case "❓": return "Question"
         case "❤️": return "Love"
-        case "👍": return "Like"
-        case "👎": return "Dislike"
+        case "👍": return "Yes"
+        case "👎": return "No"
         case "😂": return "Haha"
         case "‼️": return "Emphasize"
         default: return emoji
@@ -854,8 +862,17 @@ enum PagerText {
 
     /// A page marked done, to its sender: "User: ✅ Done"; an ask, "Dad is on it" (LF Hub's
     /// PageAlertText.Done).
-    static func doneTitle(name: String, ask: Bool = false) -> String {
-        ask ? "\(name) is on it" : "\(name): ✅ Done"
+    static func doneTitle(name: String, ask: Bool = false, answer: String? = nil) -> String {
+        if ask { return "\(name) is on it" }
+        // Fork: a page answered yes or no: "User: 👍 Yes".
+        if let answer, PagerTapback.answers.contains(answer) { return "\(name): \(PagerTapback.answered(answer))" }
+        return "\(name): ✅ Done"
+    }
+
+    /// Fork: a question, as "feel low?", which 👍 Yes and 👎 No answer: its message ends with "?"
+    /// (LF Hub's PageAlertText.IsQuestion).
+    static func isQuestion(_ text: String?) -> Bool {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") == true
     }
 
     /// Fork: a page's alert with the lines after its message, each its own: the person's newest
@@ -898,9 +915,17 @@ enum PagerText {
 
     /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by User"; an ask's, "Dad is on it"
     /// (PageAlertText.Update).
-    static func update(name: String, text: String?, doneBy: String, ask: Bool = false) -> (title: String, body: String?) {
-        let who = !ask ? "Done by \(doneBy)" : doneBy == "you" ? "You're on it" : "\(doneBy) is on it"
-        return ("✅ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, who)
+    static func update(name: String, text: String?, doneBy: String, ask: Bool = false,
+                       answer: String? = nil) -> (title: String, body: String?)
+    {
+        let title = alert(name: name, text: text, all: false, voiceSeconds: nil).title
+        if ask { return ("✅ " + title, doneBy == "you" ? "You're on it" : "\(doneBy) is on it") }
+        // Fork: answered yes or no: "👎 Dad: feel low?", "User said no".
+        if let answer, PagerTapback.answers.contains(answer) {
+            let said = answer == "👎" ? "no" : "yes"
+            return ("\(answer) " + title, doneBy == "you" ? "You said \(said)" : "\(doneBy) said \(said)")
+        }
+        return ("✅ " + title, "Done by \(doneBy)")
     }
 
     /// What of the message shows on the title line after "Name: ", and the rest, which shows only
@@ -960,6 +985,11 @@ enum PagerReplies {
     /// Fork: the category of a page's update once it is done, canceled, replaced or expired (LF Hub's
     /// PageUpdateCategory).
     static let updateCategory = "lfhub-done"
+    /// Fork: the category of a question, as "feel low?", and of a reply or a tapback about one still
+    /// open, to one it went to (LF Hub's PageQuestionCategory): 👍 Yes, 👎 No, a Quick Reply, Reply….
+    static let questionCategory = "lfhub-question"
+    /// Fork: 👍 Yes or 👎 No: this, then the tapback.
+    static let answerPrefix = "lfhub.page.answer:"
     /// Fork: Clear: the alert goes from Notification Center.
     static let clearAction = "lfhub.page.clear"
     /// Fork: Clear All Finished: every Pager alert of a page that is done, canceled, replaced or expired
@@ -975,6 +1005,11 @@ enum PagerReplies {
         var answers: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
             UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
         }
+        // Fork: a question's: 👍 Yes and 👎 No, then the first Quick Reply, to fill four buttons.
+        let yesNo = PagerTapback.answers.map {
+            UNNotificationAction(identifier: answerPrefix + $0, title: PagerTapback.answered($0), options: [])
+        }
+        let questionAnswers: [UNNotificationAction] = yesNo + Array(answers.prefix(1)) + [typed]
         answers.append(typed)
         let done = UNNotificationAction(identifier: doneAction, title: "✅ Done", options: [])
         // Fork: an ask, as "I need help": I'm on it takes it, as ✅ Done does a page.
@@ -997,9 +1032,21 @@ enum PagerReplies {
                                    options: [.customDismissAction]),
             UNNotificationCategory(identifier: answerCategory, actions: [done, typed] + clear, intentIdentifiers: [],
                                    options: [.customDismissAction]),
+            UNNotificationCategory(identifier: questionCategory, actions: questionAnswers, intentIdentifiers: [],
+                                   options: [.customDismissAction]),
             UNNotificationCategory(identifier: updateCategory, actions: clear + finished, intentIdentifiers: [],
                                    options: []),
         ]
+    }
+
+    /// Fork: the page whose alert's 👍 Yes or 👎 No was tapped, and the answer; nil for any other.
+    static func answer(_ response: UNNotificationResponse) -> (page: PagePayload, emoji: String)? {
+        let action = response.actionIdentifier
+        guard action.hasPrefix(answerPrefix),
+              let page = PagePayload(userInfo: response.notification.request.content.userInfo)
+        else { return nil }
+        let emoji = String(action.dropFirst(answerPrefix.count))
+        return PagerTapback.answers.contains(emoji) ? (page, emoji) : nil
     }
 
     /// Fork: Clear or Clear All Finished was tapped on a Pager alert.
@@ -1236,6 +1283,11 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
             if untilTaken, doneBy != from {
                 return (who == "you" ? "You're on it" : "\(who) is on it") + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
             }
+            // Fork: answered yes or no: "👍 User said yes, 6:33 PM".
+            if let answer {
+                let said = answer == "👎" ? "no" : "yes"
+                return "\(answer) \(who == "you" ? "You" : who) said \(said)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
+            }
             return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
         }
         if let replacedAt { return "↻ Replaced, \(PagerTime.short(replacedAt))" }
@@ -1264,6 +1316,20 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         guard let me, from != me else { return false }
         return receipts.first { $0.person == me }?.readAt == nil
     }
+
+    /// Fork: the answer, 👍 or 👎, of whoever marked it done with one: yes or no.
+    var answer: String? {
+        guard let doneBy else { return nil }
+        return reactions.first { $0.person == doneBy && PagerTapback.answers.contains($0.emoji) }?.emoji
+    }
+
+    /// Fork: the tapbacks to show under it: all but its answer, which its status says.
+    var shownReactions: [Reaction] {
+        reactions.filter { !($0.person == doneBy && PagerTapback.answers.contains($0.emoji)) }
+    }
+
+    /// Fork: a question, as "feel low?", that 👍 Yes and 👎 No answer; never an ask.
+    var isQuestion: Bool { !reply && !untilTaken && PagerText.isQuestion(text) }
 
     /// What it said: its message, else its voice message's length, else that it paged.
     var summary: String {

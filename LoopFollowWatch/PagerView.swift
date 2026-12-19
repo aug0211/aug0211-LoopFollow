@@ -894,8 +894,11 @@ private struct PagerConversationSheet: View {
         .task(id: pager.conversation?.nextEnd) {
             if await PagerClock.waited(until: pager.conversation?.nextEnd) { tick = Date() }
         }
-        // What shows here, sent to this person, they have now read.
+        // What shows here, sent to this person, they have now read: only on a raised wrist.
         .onReceive(pager.$conversation) { conversation in pager.markShownRead(for: button, in: conversation) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { pager.markShownRead(for: button, in: pager.conversation) }
+        }
     }
 
     // MARK: Now
@@ -928,19 +931,38 @@ private struct PagerConversationSheet: View {
             if let seconds = message.voiceSeconds {
                 voiceRow(message, seconds: seconds)
             }
-            Button {
-                markDone(message)
-            } label: {
-                Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
-                    .font(.body.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
+            if message.isQuestion {
+                // Fork: a question, as "feel low?": 👍 Yes or 👎 No answers it, each the card's width.
+                ForEach(PagerTapback.answers, id: \.self) { emoji in
+                    Button {
+                        answer(message, with: emoji)
+                    } label: {
+                        Text(marking.contains(message.id) ? "…" : PagerTapback.answered(emoji))
+                            .font(.body.weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(.blue)
+                    .disabled(marking.contains(message.id))
+                }
+            } else {
+                Button {
+                    markDone(message)
+                } label: {
+                    Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
+                        .font(.body.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(.green)
+                .disabled(marking.contains(message.id))
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(.green)
-            .disabled(marking.contains(message.id))
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card))
@@ -1042,8 +1064,8 @@ private struct PagerConversationSheet: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(message.isDone ? Color.green : Color.secondary)
                 }
-                if !message.reactions.isEmpty {
-                    Text(message.reactions.map(\.emoji).joined(separator: " "))
+                if !message.shownReactions.isEmpty {
+                    Text(message.shownReactions.map(\.emoji).joined(separator: " "))
                         .font(.caption2)
                 }
             }
@@ -1136,7 +1158,7 @@ private struct PagerConversationSheet: View {
     }
 
     /// Over the screen, blurred behind, as Messages on the watch shows a message touched and held: ✅,
-    /// which marks an open page done, and ❓, a nudge, this person's own ringed in blue; under them, Reply,
+    /// which marks an open page done, ❓, a nudge, and 👍 and 👎, yes and no, this person's own ringed in blue; under them, Reply,
     /// the Quick Replies, and Cancel Page on one's own still open. X, where < was, puts it away.
     private func heldOverlay(_ message: PagerMessage, me: String?) -> some View {
         let mine = message.from == me
@@ -1353,6 +1375,19 @@ private struct PagerConversationSheet: View {
         }
     }
 
+    /// Fork: answers a question yes or no, 👍 or 👎, and it is done.
+    private func answer(_ message: PagerMessage, with emoji: String) {
+        guard !marking.contains(message.id) else { return }
+        marking.insert(message.id)
+        problem = nil
+        Task { @MainActor in
+            let answered = await pager.answer(pageID: message.id, emoji: emoji)
+            marking.remove(message.id)
+            WKInterfaceDevice.current().play(answered ? .success : .failure)
+            if !answered { problem = "Answer not sent" }
+        }
+    }
+
     private func markDone(_ message: PagerMessage) {
         guard !marking.contains(message.id) else { return }
         marking.insert(message.id)
@@ -1387,6 +1422,8 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
     private var window: (start: Date, end: Date)?
     /// Fork: the color of the sender's Pager button.
     private var hex = PagerColors.yellow
+    /// Fork: the page or reply this alert shows, read once the alert is on screen.
+    private var seenID: String?
 
     override var body: PagerNotificationView {
         PagerNotificationView(title: title, message: message, window: window, hex: hex)
@@ -1401,11 +1438,17 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
             PagerFollowUps.stop(pageID: page.id)
             if page.kind == nil, let end = page.expiresAt { window = (page.at, end) }
             hex = PagerAppGroup.settings.buttons.first { $0.target == page.from }?.color ?? PagerColors.yellow
-            // Seen: its sender sees it read.
-            if page.kind == nil || page.kind == .reply {
-                Task { @MainActor in WatchPager.shared.markRead([page.id]) }
-            }
+            // Seen once it shows (didAppear): its sender sees it read.
+            if page.kind == nil || page.kind == .reply { seenID = page.id }
         }
+    }
+
+    /// Fork: the alert is on screen: what it shows is read.
+    override func didAppear() {
+        super.didAppear()
+        guard let id = seenID else { return }
+        seenID = nil
+        Task { @MainActor in WatchPager.shared.markRead([id]) }
     }
 }
 
