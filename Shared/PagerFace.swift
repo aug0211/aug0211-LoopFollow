@@ -7,7 +7,8 @@ import SwiftUI
 import UIKit
 
 // Fork: Pager. The round Pager button, made after Walkie-Talkie's: the button's color in a soft
-// diagonal gradient, a walkie-talkie in the middle and "PUSH TO TALK" curved along the top.
+// diagonal gradient, a walkie-talkie in the middle, "HOLD TO TALK" curved along the top and what a
+// push does, "PUSH TO PAGE" or "PUSH TO SEND", along the bottom.
 // Sizes are fractions of the diameter, measured from Walkie-Talkie on an Apple Watch Ultra. The
 // watch's Pager page and the iPhone's preview of a button both draw it.
 
@@ -24,9 +25,9 @@ extension Color {
 struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
-    var top: String = "PUSH TO TALK"
-    /// Nothing while waiting: the top says what to do.
-    var curve: String = ""
+    var top: String = "HOLD TO TALK"
+    /// While waiting, what a push does.
+    var curve: String = "PUSH TO PAGE"
     /// Gray, for a page that did not go out.
     var failed: Bool = false
     /// Red with white letters while a voice message is recorded; white with red ones on a red button.
@@ -156,86 +157,49 @@ struct PagerCurvedLabel: View {
     }
 }
 
-/// Fork: a chat bubble, as in Messages, on the iPhone, the Mac and the watch: rounded, with a tail at the bottom on the sender's side on
-/// the last of a run of their messages.
-struct PagerBubbleShape: Shape {
-    let mine: Bool
-    let tail: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let path = Path(roundedRect: rect, cornerRadius: 18, style: .continuous)
-        guard tail else { return path }
-        // The tail on the right; mirrored for the left.
-        var curl = Path()
-        curl.move(to: CGPoint(x: rect.maxX - 12, y: rect.maxY - 18))
-        curl.addCurve(to: CGPoint(x: rect.maxX + 6, y: rect.maxY),
-                      control1: CGPoint(x: rect.maxX - 10, y: rect.maxY - 7),
-                      control2: CGPoint(x: rect.maxX - 2, y: rect.maxY - 1))
-        curl.addCurve(to: CGPoint(x: rect.maxX - 22, y: rect.maxY - 3),
-                      control1: CGPoint(x: rect.maxX - 6, y: rect.maxY + 1),
-                      control2: CGPoint(x: rect.maxX - 14, y: rect.maxY))
-        curl.closeSubpath()
-        if !mine {
-            curl = curl.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.minX + rect.maxX, ty: 0))
-        }
-        // One outline: mirrored, the tail runs the other way round, and added as a second path its
-        // overlap with the bubble would cancel out and show the background, a dark spike.
-        return Path(path.cgPath.union(curl.cgPath))
-    }
-}
-
-/// Fork: the tapbacks on a message, as Messages shows them on its outer top corner: each in a small
-/// round bubble, this person's in blue and the others' in gray, the newest on top, and ✅ once it is
-/// done; the two dots of a thought bubble trail from them, down and away from the message.
-struct PagerTapbacks: View {
-    let reactions: [PagerMessage.Reaction]
-    /// This person, whose tapbacks are blue.
-    let me: String?
-    let done: Bool
-    /// Each bubble's diameter.
-    let size: CGFloat
-    /// The chat's background, ringing each so it stands off the message.
-    let ring: Color
-    /// The message is this person's, on the right: the tapbacks sit on its top left, the dots trailing
-    /// down to their left.
-    let onRight: Bool
-
-    private static let gray = Color(red: 0.23, green: 0.23, blue: 0.25)
+/// Fork: how long a page has left: a ring that empties over its window, with the minutes left in it, the
+/// same on the sender's devices and the receiver's. Past its end, it is empty and gray, and reads 0.
+struct PagerCountdownRing: View {
+    let start: Date
+    let end: Date
+    var size: CGFloat = 30
+    var color: Color = .yellow
 
     var body: some View {
-        let shown = Array(reactions.suffix(3))
-        let last = shown.last.map { $0.person == me ? Color.blue : Self.gray } ?? Color.green
-        HStack(spacing: -size * 0.32) {
-            ForEach(Array(shown.enumerated()), id: \.offset) { _, reaction in
-                Text(reaction.emoji)
-                    .font(.system(size: size * 0.56))
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(reaction.person == me ? Color.blue : Self.gray))
-                    .background(Circle().fill(ring).padding(-size * 0.08))
-                    .accessibilityLabel("\(reaction.person == me ? "You" : reaction.name): \(PagerTapback.name(reaction.emoji))")
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let total = max(end.timeIntervalSince(start), 1)
+            let left = max(end.timeIntervalSince(context.date), 0)
+            let width = max(2, size * 0.12)
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.18), lineWidth: width)
+                Circle()
+                    .trim(from: 0, to: left / total)
+                    .stroke(left > 0 ? color : Color.gray, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(Self.label(left))
+                    .font(.system(size: size * 0.34, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .padding(width)
             }
-            if done {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: size))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .green)
-                    .background(Circle().fill(ring).padding(-size * 0.08))
-                    .accessibilityLabel("Done")
-            }
+            .frame(width: size, height: size)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(left > 0 ? "\(Self.spoken(left)) left" : "Expired")
         }
-        .overlay(alignment: onRight ? .bottomLeading : .bottomTrailing) {
-            // The thought bubble's two dots.
-            ZStack(alignment: onRight ? .topTrailing : .topLeading) {
-                Circle().fill(last)
-                    .frame(width: size * 0.24, height: size * 0.24)
-                Circle().fill(last)
-                    .frame(width: size * 0.13, height: size * 0.13)
-                    .offset(x: onRight ? -size * 0.24 : size * 0.24, y: size * 0.3)
-            }
-            .frame(width: size * 0.5, height: size * 0.5, alignment: onRight ? .topTrailing : .topLeading)
-            .offset(x: onRight ? -size * 0.14 : size * 0.14, y: size * 0.36)
-        }
-        .allowsHitTesting(false)
+    }
+
+    /// The minutes left, rounded up, "5"; "0:42" in the last minute; "0" past the end.
+    static func label(_ left: TimeInterval) -> String {
+        if left <= 0 { return "0" }
+        let seconds = Int(left.rounded(.up))
+        if seconds < 60 { return String(format: "0:%02d", seconds) }
+        return "\(Int((left / 60).rounded(.up)))"
+    }
+
+    private static func spoken(_ left: TimeInterval) -> String {
+        let seconds = Int(left.rounded(.up))
+        return seconds < 60 ? "\(seconds) seconds" : "\(Int((left / 60).rounded(.up))) minutes"
     }
 }
 

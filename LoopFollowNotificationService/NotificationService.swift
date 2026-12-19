@@ -73,6 +73,10 @@ final class NotificationService: UNNotificationServiceExtension {
             deliver(content)
             return
         }
+        // Fork: Pager: a page with a window says until when it is good, in this phone's time.
+        if let page = PagePayload(userInfo: userInfo), page.kind == nil, let until = page.expiresAt {
+            content.body = content.body.isEmpty ? PagerText.goodUntil(until) : "\(content.body)\n\(PagerText.goodUntil(until))"
+        }
         // Fork: Pager: the hub is told the page reached this device, so its sender sees it delivered.
         if PagerDelivery.token(in: userInfo) != nil {
             Task {

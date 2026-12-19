@@ -27,20 +27,36 @@ struct PagerButton: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Pager on one phone and its watch: the buttons, the first being where Pager starts, and the Quick
-/// Messages and Quick Replies, in the order they show.
+/// Pager on one phone and its watch: the buttons, the first being where Pager starts, and the presets
+/// (Quick Messages) and Quick Replies, in the order they show.
 struct PagerSettings: Codable, Equatable {
     var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "Everyone", color: PagerColors.purple)]
-    /// Sent with a page from Pager's message button.
-    var messages: [String] = PagerText.defaultMessages
+    /// Fork: the presets, each a message Pager sends with a page and how long it is good for.
+    var presets: [PagerPreset] = PagerText.defaultMessages.map(PagerPreset.guess)
     /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
     var replies: [String] = PagerText.defaultReplies
 
-    private enum CodingKeys: String, CodingKey {
-        case buttons, messages, replies
+    /// The presets' messages, in order. Setting them keeps each one's window, by its words; a new one
+    /// gets the window its words suggest (`PagerPreset.guess`).
+    var messages: [String] {
+        get { presets.map(\.text) }
+        set {
+            let old = presets
+            presets = newValue.map { text in old.first { $0.text == text } ?? PagerPreset.guess(text) }
+        }
     }
 
-    /// Settings saved before a key existed take its default.
+    /// The preset with these words, else a message said or typed, open for `PagerWindow.typed`.
+    func preset(for text: String) -> PagerPreset {
+        presets.first { $0.text == text } ?? PagerPreset(text: text, minutes: PagerWindow.typed)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case buttons, presets, messages, replies
+    }
+
+    /// Settings saved before a key existed take its default; Quick Messages saved before presets
+    /// had windows get the window their words suggest.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = PagerSettings()
@@ -49,8 +65,23 @@ struct PagerSettings: Codable, Equatable {
         for index in buttons.indices where buttons[index].pagesEveryone && buttons[index].label == "All" {
             buttons[index].label = "Everyone"
         }
-        messages = try container.decodeIfPresent([String].self, forKey: .messages) ?? defaults.messages
+        if let presets = try container.decodeIfPresent([PagerPreset].self, forKey: .presets) {
+            self.presets = presets
+        } else if let messages = try container.decodeIfPresent([String].self, forKey: .messages) {
+            presets = messages.map(PagerPreset.guess)
+        } else {
+            presets = defaults.presets
+        }
         replies = try container.decodeIfPresent([String].self, forKey: .replies) ?? defaults.replies
+    }
+
+    /// The messages go too, for a watch app from before presets had windows.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(buttons, forKey: .buttons)
+        try container.encode(presets, forKey: .presets)
+        try container.encode(messages, forKey: .messages)
+        try container.encode(replies, forKey: .replies)
     }
 
     /// The label of the person's button, for "Dad paged you": their user's name on LF Hub, which the
@@ -84,6 +115,49 @@ struct PagerSettings: Codable, Equatable {
         guard let data, let settings = try? JSONDecoder().decode(PagerSettings.self, from: data) else { return nil }
         self = settings
     }
+}
+
+/// Fork: a Pager preset: a short message sent with a page, "Take 1 tab", and how long the page is good
+/// for. Once its window ends, the page expires everywhere it went, its alert too, so nobody acts on an
+/// old one. An ask, as "I need help", is open until someone takes it instead.
+struct PagerPreset: Codable, Equatable, Hashable, Identifiable {
+    var text: String
+    /// Minutes the page is open for; 0 for an ask, open until someone takes it.
+    var minutes: Int
+
+    var id: String { text }
+    var untilTaken: Bool { minutes == 0 }
+
+    /// The windows Settings offers, the ask last.
+    static let choices = [5, 10, 15, 30, 60, 0]
+
+    /// "5 min", "1 hour", or "Until someone takes it".
+    static func label(_ minutes: Int) -> String {
+        switch minutes {
+        case 0: return "Until someone takes it"
+        case 60: return "1 hour"
+        default: return "\(minutes) min"
+        }
+    }
+
+    var windowLabel: String { Self.label(minutes) }
+
+    /// The window a message's words suggest, for one without its own: an ask for help is open until
+    /// someone takes it, a meal for 30 minutes, anything else, as tabs or juice, for 5.
+    static func guess(_ text: String) -> PagerPreset {
+        let words = text.lowercased()
+        if words.contains("help") { return PagerPreset(text: text, minutes: 0) }
+        if words.contains("eat") { return PagerPreset(text: text, minutes: 30) }
+        return PagerPreset(text: text, minutes: PagerWindow.plain)
+    }
+}
+
+/// Fork: how long a page without a preset is good for, in minutes.
+enum PagerWindow {
+    /// A page alone, or a voice message alone.
+    static let plain = 5
+    /// A message said or typed.
+    static let typed = 30
 }
 
 enum PagerColors {
@@ -336,6 +410,23 @@ struct PagePayload: Codable, Equatable {
     let doneByName: String?
     /// A tapback: the emoji, one of `PagerTapback.all`.
     let emoji: String?
+    /// Fork: when a page's window ends; nil for none.
+    let expiresAt: Date?
+    /// Fork: an ask, open until someone takes it, as "I need help".
+    let untilTaken: Bool?
+    /// Fork: the person's newest reading as LF Hub put it on the alert, "BG 68 ↓ -4".
+    let bg: String?
+    /// Fork: the message of the open page this one replaced.
+    let replaces: String?
+    /// Fork: why a cancel's page ended when its sender did not cancel it: "expired" or "replaced".
+    let ended: String?
+    /// Fork: "replaced": the newer page's message.
+    let replacedBy: String?
+    /// Fork: a ❓ nudge, as loud as a page.
+    let loud: Bool?
+
+    /// Fork: an ask, which I'm on it takes.
+    var isAsk: Bool { untilTaken == true }
 
     /// What a Pager push is besides a page, which is open until one of the people it went to marks
     /// it done, or its sender cancels it.
@@ -369,6 +460,13 @@ struct PagePayload: Codable, Equatable {
         doneBy = (page["doneBy"] as? String).map(PagerID.normalized)
         doneByName = (page["doneByName"] as? String).map(PagerText.shortName)
         emoji = page["emoji"] as? String
+        expiresAt = (page["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+        untilTaken = page["untilTaken"] as? Bool
+        bg = page["bg"] as? String
+        replaces = page["replaces"] as? String
+        ended = page["ended"] as? String
+        replacedBy = page["replacedBy"] as? String
+        loud = page["loud"] as? Bool
     }
 
     /// The page this is about: itself, or the page a reply answers or that was marked done.
@@ -378,6 +476,8 @@ struct PagePayload: Codable, Equatable {
     var isPage: Bool { kind == nil }
 
     static let category = "lfhub-page"
+    /// Fork: an ask's category: I'm on it, then Reply….
+    static let askCategory = "lfhub-ask"
 }
 
 /// What the watch app shares with its notification extension about Pager: its settings, for the
@@ -477,14 +577,20 @@ enum PagerAppGroup {
         let name = settings.label(for: page.from) ?? page.fromName
         switch page.kind {
         case .done:
-            return (PagerText.doneTitle(name: name), nil)
+            return (PagerText.doneTitle(name: name, ask: page.isAsk), nil)
         case .cancel:
-            return PagerText.canceled(name: name, text: page.text)
+            switch page.ended {
+            case "expired": return PagerText.expired(name: name, text: page.text)
+            case "replaced": return PagerText.replaced(name: name, text: page.text, by: page.replacedBy)
+            default: return PagerText.canceled(name: name, text: page.text)
+            }
         case .update:
             let doer = page.doneBy.flatMap { settings.label(for: $0) } ?? page.doneByName ?? "someone"
-            return PagerText.update(name: name, text: page.text, doneBy: doer)
+            return PagerText.update(name: name, text: page.text, doneBy: doer, ask: page.isAsk)
         case .reply, nil:
-            return PagerText.alert(name: name, text: page.text, all: page.all, voiceSeconds: page.voice?.seconds)
+            return PagerText.withLines(PagerText.alert(name: name, text: page.text, all: page.all,
+                                                       voiceSeconds: page.voice?.seconds),
+                                       bg: page.bg, replaces: page.replaces, until: page.expiresAt)
         case .reaction:
             // What they did, "Loved “take 1 tab”", is LF Hub's.
             return (name, nil)
@@ -492,19 +598,21 @@ enum PagerAppGroup {
     }
 }
 
-/// Fork: Messages' tapbacks, which go on any of Pager's messages, as LF Hub offers them
-/// (HubEngine.Tapbacks): ❤️ 👍 👎 😂 ‼️ ❓, each with its name.
+/// Fork: Pager's tapbacks, as LF Hub offers them (HubEngine.Tapbacks): ✅, which marks an open page
+/// done, and ❓, a nudge as loud as a page: whoever sent it, or, on one's own, those it went to. Older
+/// tapbacks still show by name.
 enum PagerTapback {
-    static let all = ["❤️", "👍", "👎", "😂", "‼️", "❓"]
+    static let all = ["✅", "❓"]
 
     static func name(_ emoji: String) -> String {
         switch emoji {
+        case "✅": return "Done"
+        case "❓": return "Question"
         case "❤️": return "Love"
         case "👍": return "Like"
         case "👎": return "Dislike"
         case "😂": return "Haha"
         case "‼️": return "Emphasize"
-        case "❓": return "Question"
         default: return emoji
         }
     }
@@ -699,9 +807,11 @@ enum PagerText {
     static let titleLimit = 15
     /// The longest message a page carries; LF Hub refuses longer.
     static let maxLength = 100
-    /// The Quick Replies a page's alert offers, the first in the list, after ✅ Done and before
-    /// Reply…, to fill Apple's four buttons.
-    static let alertReplies = 2
+    /// The Quick Replies a page's alert offers, the first in the list, after ✅ Done and Can't now and
+    /// before Reply…, to fill Apple's four buttons.
+    static let alertReplies = 1
+    /// Fork: the answer every page's alert offers after ✅ Done, which pages its sender back with it.
+    static let cantNow = "Can't now"
 
     /// None: the Quick Messages are the ones set under Settings → Pager.
     static let defaultMessages: [String] = []
@@ -744,9 +854,43 @@ enum PagerText {
         return (shown, info.map { "\(text)\n\($0)" } ?? text)
     }
 
-    /// A page marked done, to its sender: "User: ✅ Done" (LF Hub's PageAlertText.Done).
-    static func doneTitle(name: String) -> String {
-        "\(name): ✅ Done"
+    /// A page marked done, to its sender: "User: ✅ Done"; an ask, "Dad is on it" (LF Hub's
+    /// PageAlertText.Done).
+    static func doneTitle(name: String, ask: Bool = false) -> String {
+        ask ? "\(name) is on it" : "\(name): ✅ Done"
+    }
+
+    /// Fork: a page's alert with the lines after its message, each its own: the person's newest
+    /// reading, "BG 68 ↓ -4", what it replaces, "Replaces “Take 1 tab”", and until when it is good,
+    /// "Good until 12:09" (LF Hub's PageAlertText.WithLines, without the last).
+    static func withLines(_ alert: (title: String, body: String?), bg: String?, replaces: String?,
+                          until: Date?) -> (title: String, body: String?)
+    {
+        var lines: [String] = []
+        if let bg, !bg.isEmpty { lines.append(bg) }
+        if let replaces, !replaces.isEmpty { lines.append("Replaces “\(replaces)”") }
+        if let until { lines.append(goodUntil(until)) }
+        guard !lines.isEmpty else { return alert }
+        if let body = alert.body, !body.isEmpty { lines.append(body) }
+        return (alert.title, lines.joined(separator: "\n"))
+    }
+
+    /// Fork: "Good until 12:09".
+    static func goodUntil(_ date: Date) -> String {
+        "Good until \(date.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Fork: a page whose window ended before anyone marked it done, in its alert's place: "⏱ Dad:
+    /// take 1 tab", "Expired. Don't act on it." (PageAlertText.Expired).
+    static func expired(name: String, text: String?) -> (title: String, body: String?) {
+        ("⏱ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, "Expired. Don't act on it.")
+    }
+
+    /// Fork: a page a newer one replaced, in its alert's place: "↻ Dad: take 1 tab", "Replaced by “Take 2
+    /// tabs”" (PageAlertText.Replaced).
+    static func replaced(name: String, text: String?, by newer: String?) -> (title: String, body: String?) {
+        ("↻ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title,
+         newer.map { "Replaced by “\($0)”" } ?? "Replaced by a newer message")
     }
 
     /// A page's alert once its sender canceled it: "🚫 Dad: take 1 tab", "Canceled" (PageAlertText.Canceled).
@@ -754,9 +898,11 @@ enum PagerText {
         ("🚫 " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, "Canceled")
     }
 
-    /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by User" (PageAlertText.Update).
-    static func update(name: String, text: String?, doneBy: String) -> (title: String, body: String?) {
-        ("✅ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, "Done by \(doneBy)")
+    /// A page's alert once it is done: "✅ Dad: take 1 tab", "Done by User"; an ask's, "Dad is on it"
+    /// (PageAlertText.Update).
+    static func update(name: String, text: String?, doneBy: String, ask: Bool = false) -> (title: String, body: String?) {
+        let who = !ask ? "Done by \(doneBy)" : doneBy == "you" ? "You're on it" : "\(doneBy) is on it"
+        return ("✅ " + alert(name: name, text: text, all: false, voiceSeconds: nil).title, who)
     }
 
     /// What of the message shows on the title line after "Name: ", and the rest, which shows only
@@ -810,18 +956,25 @@ enum PagerReplies {
 
     /// The page's alert category and the reply's, with `replies`.
     static func categories(_ replies: [String]) -> [UNNotificationCategory] {
-        var seen = Set<String>()
+        var seen: Set<String> = [PagerText.cantNow]
         let quick = replies.map(PagerText.clean).filter { !$0.isEmpty && seen.insert($0).inserted }
         let typed = UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
-        var answers: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
+        // Fork: Can't now first, so a page can always be answered without doing it.
+        var answers = [UNNotificationAction(identifier: actionPrefix + PagerText.cantNow, title: PagerText.cantNow,
+                                            options: [])]
+        answers += quick.prefix(PagerText.alertReplies).map {
             UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
         }
         answers.append(typed)
         let done = UNNotificationAction(identifier: doneAction, title: "✅ Done", options: [])
+        // Fork: an ask, as "I need help": I'm on it takes it, as ✅ Done does a page.
+        let onIt = UNNotificationAction(identifier: doneAction, title: "I'm on it", options: [])
         // Dismissing a page reaches the app too, which stops the alerts that follow it on the watch.
         return [
             UNNotificationCategory(identifier: PagePayload.category, actions: [done] + answers, intentIdentifiers: [],
+                                   options: [.customDismissAction]),
+            UNNotificationCategory(identifier: PagePayload.askCategory, actions: [onIt, typed], intentIdentifiers: [],
                                    options: [.customDismissAction]),
             UNNotificationCategory(identifier: replyCategory, actions: [typed], intentIdentifiers: [],
                                    options: [.customDismissAction]),
@@ -918,6 +1071,15 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     var receipts: [Receipt] = []
     /// Its tapbacks, one a person at most, oldest first.
     var reactions: [Reaction] = []
+    /// Fork: when its window ends; nil for none.
+    var expiresAt: Date?
+    /// Fork: an ask, open until someone takes it, as "I need help".
+    var untilTaken = false
+    /// Fork: the newer page that replaced it, and when.
+    var replacedBy: String?
+    var replacedAt: Date?
+    /// Fork: when LF Hub found its window over, with no one marking it done.
+    var expiredAt: Date?
 
     /// A person's tapback on it.
     struct Reaction: Decodable, Equatable {
@@ -970,6 +1132,7 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, from, fromName, to, about, reply, text, voiceSeconds, at, doneBy, doneByName, doneAt, canceledAt
         case receipts, reactions
+        case expiresAt, untilTaken, replacedBy, replacedAt, expiredAt
     }
 
     init(from decoder: Decoder) throws {
@@ -989,6 +1152,11 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
         canceledAt = try c.decodeIfPresent(Double.self, forKey: .canceledAt).map { Date(timeIntervalSince1970: $0) }
         receipts = try c.decodeIfPresent([Receipt].self, forKey: .receipts) ?? []
         reactions = (try c.decodeIfPresent([Reaction].self, forKey: .reactions) ?? []).sorted { $0.at < $1.at }
+        expiresAt = try c.decodeIfPresent(Double.self, forKey: .expiresAt).map { Date(timeIntervalSince1970: $0) }
+        untilTaken = try c.decodeIfPresent(Bool.self, forKey: .untilTaken) ?? false
+        replacedBy = try c.decodeIfPresent(String.self, forKey: .replacedBy).map(PagerID.normalized)
+        replacedAt = try c.decodeIfPresent(Double.self, forKey: .replacedAt).map { Date(timeIntervalSince1970: $0) }
+        expiredAt = try c.decodeIfPresent(Double.self, forKey: .expiredAt).map { Date(timeIntervalSince1970: $0) }
     }
 
     /// The tapback `me` put on it; nil for none.
@@ -998,8 +1166,15 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
 
     var isDone: Bool { doneBy != nil }
     var isCanceled: Bool { canceledAt != nil }
-    /// A page neither done nor canceled.
-    var isOpen: Bool { !reply && !isDone && !isCanceled }
+    /// Fork: a newer page replaced it.
+    var isReplaced: Bool { replacedBy != nil }
+    /// Fork: its window has ended, as LF Hub found or as the clock says.
+    var isExpired: Bool { expiredAt != nil || expiresAt.map { $0 <= Date() } == true }
+    /// A page neither done, canceled, replaced nor past its window.
+    var isOpen: Bool { !reply && !isDone && !isCanceled && !isReplaced && !isExpired }
+
+    /// Fork: how long its window is, for its countdown ring; nil for none.
+    var window: TimeInterval? { expiresAt.map { $0.timeIntervalSince(at) } }
 
     /// Who sent it, and to whom, as Pager names them: "Dad", "Dad to Everyone", "To User", "Mom to Dad".
     func people(me: String?, settings: PagerSettings) -> String {
@@ -1014,9 +1189,17 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     /// done yet".
     func status(me: String?, settings: PagerSettings) -> String {
         if let canceledAt { return "🚫 Canceled, \(PagerTime.short(canceledAt))" }
-        guard let doneBy else { return "Not done yet" }
-        let who = doneBy == me ? "you" : (settings.label(for: doneBy) ?? doneByName ?? "someone")
-        return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
+        if let doneBy {
+            let who = doneBy == me ? "you" : (settings.label(for: doneBy) ?? doneByName ?? "someone")
+            if untilTaken, doneBy != from {
+                return (who == "you" ? "You're on it" : "\(who) is on it") + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
+            }
+            return "✅ Done by \(who)" + (doneAt.map { ", \(PagerTime.short($0))" } ?? "")
+        }
+        if let replacedAt { return "↻ Replaced, \(PagerTime.short(replacedAt))" }
+        if isExpired { return "⏱ Expired, not done" + ((expiredAt ?? expiresAt).map { ", \(PagerTime.short($0))" } ?? "") }
+        if untilTaken { return "Waiting for someone to take it" }
+        return "Not done yet"
     }
 
     /// How a message `me` sent went, as Messages says it: "Read 3:42 PM", "Delivered" or "Sent"; to
@@ -1173,6 +1356,10 @@ struct PagerConversation: Equatable {
         thread(for: button).filter { $0.isOpen && $0.from == me }
     }
 
+    /// Fork: when the next open page's window ends, so a screen showing it redraws then: the page
+    /// leaves Now for Today, and the chip under the button lets it go.
+    var nextEnd: Date? { messages.filter(\.isOpen).compactMap(\.expiresAt).min() }
+
     /// This person's tapback `emoji` on message `id`, in place of theirs there, or none with nil, until
     /// LF Hub's list says so too.
     func reacting(_ id: String, emoji: String?) -> PagerConversation {
@@ -1207,5 +1394,16 @@ struct PagerConversation: Equatable {
             marked.messages[index].doneAt = Date()
         }
         return marked
+    }
+}
+
+/// Fork: waits until half a second past `end`, the end of a page's window, for a screen to redraw
+/// then; false when there is none or the wait was canceled first.
+enum PagerClock {
+    static func waited(until end: Date?) async -> Bool {
+        guard let end else { return false }
+        let wait = end.timeIntervalSinceNow + 0.5
+        if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        return !Task.isCancelled
     }
 }

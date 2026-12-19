@@ -271,5 +271,6 @@ struct LoopFollowWatchApp: App {
         // Fork: Pager's alerts in their long look: looking at one drops the alerts that follow it.
         WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.category)
         WKNotificationScene(controller: PagerNotificationController.self, category: PagerReplies.replyCategory)
+        WKNotificationScene(controller: PagerNotificationController.self, category: PagePayload.askCategory) // Fork
     }
 }

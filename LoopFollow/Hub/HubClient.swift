@@ -799,7 +799,7 @@ final class HubClient {
     /// message and a voice clip when there are; the people it reached, of those it went to. With
     /// `about`, the page it answers, it is a reply.
     func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?, about: String? = nil,
-                   presses: String? = nil) async throws -> (reached: Int, people: Int)
+                   presses: String? = nil, minutes: Int? = nil) async throws -> (reached: Int, people: Int)
     {
         var query = CharacterSet.urlQueryAllowed
         query.remove(charactersIn: "&=+?#")
@@ -812,12 +812,17 @@ final class HubClient {
             if let presses, let encoded = presses.addingPercentEncoding(withAllowedCharacters: query) {
                 path += "&presses=\(encoded)"
             }
+            // Fork: how long it is good for: its window, or until someone takes it.
+            if let minutes { path += minutes == 0 ? "&untilTaken=true" : "&window=\(minutes * 60)" }
             data = try await send("POST", path, rawBody: voice.clip)
         } else {
             var body: [String: Any] = ["to": target]
             if let text { body["text"] = text }
             if let about { body["about"] = PagerID.normalized(about) }
             if let presses { body["presses"] = presses }
+            if let minutes, about == nil {
+                if minutes == 0 { body["untilTaken"] = true } else { body["window"] = minutes * 60 }
+            }
             data = try await send("POST", "/v1/pager/page", body: body)
         }
         let outcome = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -826,11 +831,12 @@ final class HubClient {
 
     /// Fork: Pager. Marks a page done; LF Hub tells its sender. Whether someone had marked it done
     /// already, and their name; whether its sender had canceled it.
-    func pagerDone(_ pageID: String) async throws -> (already: Bool, by: String?, canceled: Bool) {
+    func pagerDone(_ pageID: String) async throws -> (already: Bool, by: String?, canceled: Bool, ended: String?) {
         let data = try await send("POST", "/v1/pager/done/\(PagerID.normalized(pageID))")
         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        // Fork: "replaced" or "expired": no longer one to act on.
         return (answer?["already"] as? Bool ?? false, answer?["doneByName"] as? String,
-                answer?["canceled"] as? Bool ?? false)
+                answer?["canceled"] as? Bool ?? false, answer?["ended"] as? String)
     }
 
     /// Fork: Pager. Cancels a page this phone's person sent; LF Hub tells the people it went to.

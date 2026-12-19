@@ -618,7 +618,7 @@ final class WatchHub: ObservableObject {
     /// voice message when there is one: an AAC clip and its length in milliseconds. With `about`, the
     /// page it answers, it is a reply.
     func page(to target: String, voice: (clip: Data, ms: Int)? = nil, text: String? = nil,
-              about: String? = nil) async -> PageResult
+              about: String? = nil, minutes: Int? = nil) async -> PageResult
     {
         guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
         // A message, if any: "take 1 tab".
@@ -638,6 +638,8 @@ final class WatchHub: ObservableObject {
                 if let presses, let encoded = presses.addingPercentEncoding(withAllowedCharacters: query) {
                     path += "&presses=\(encoded)"
                 }
+                // Fork: how long it is good for: its window, or until someone takes it.
+                if let minutes { path += minutes == 0 ? "&untilTaken=true" : "&window=\(minutes * 60)" }
                 response = try await Self.call("POST", path, hubURL: joined.hubURL, key: key,
                                                raw: (voice.clip, "audio/mp4"))
             } else {
@@ -645,6 +647,9 @@ final class WatchHub: ObservableObject {
                 if let message { body["text"] = message }
                 if let about { body["about"] = PagerID.normalized(about) }
                 if let presses { body["presses"] = presses }
+                if let minutes, about == nil {
+                    if minutes == 0 { body["untilTaken"] = true } else { body["window"] = minutes * 60 }
+                }
                 response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key, body: body)
             }
             let (data, code) = response
@@ -691,6 +696,10 @@ final class WatchHub: ObservableObject {
             case 200:
                 let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 if body?["canceled"] as? Bool == true { return .canceled }
+                // Fork: a newer page replaced it, or its window ended: no longer one to act on.
+                if let ended = body?["ended"] as? String {
+                    return .failed(ended == "replaced" ? "Replaced by a newer message" : "Expired. Check before acting")
+                }
                 return body?["already"] as? Bool == true ? .already(body?["doneByName"] as? String) : .done
             case 401:
                 removed(joined)

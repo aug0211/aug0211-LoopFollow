@@ -302,10 +302,10 @@ final class WatchPager: ObservableObject {
 
     /// Pages the button's person, or everyone, with a voice message or a short message when there is
     /// one. A page that reaches the person waiting to be paged back answers their page.
-    func page(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil, text: String? = nil) async
-        -> WatchHub.PageResult
+    func page(_ button: PagerButton, voice: (clip: Data, ms: Int)? = nil, text: String? = nil,
+              minutes: Int? = nil) async -> WatchHub.PageResult
     {
-        let result = await WatchHub.shared.page(to: button.target, voice: voice, text: text)
+        let result = await WatchHub.shared.page(to: button.target, voice: voice, text: text, minutes: minutes)
         guard case .sent = result else { return result }
         paged(button.target) { button.pages($0) }
         loadConversation()
@@ -674,7 +674,7 @@ struct WatchPagerPageIntent: AppIntent {
         else {
             return .result(dialog: "\(person.name) isn't on this watch's Pager.")
         }
-        switch await WatchPager.shared.page(button) {
+        switch await WatchPager.shared.page(button, minutes: PagerWindow.plain) {
         case .sent:
             return .result(dialog: "Paged \(person.name).")
         case let .failed(why):
