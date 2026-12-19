@@ -1666,6 +1666,8 @@ private struct PhonePagerConversationView: View {
     @State private var heldFrame: CGRect = .zero
     /// Where each message is on screen, kept without redrawing the chat as it scrolls.
     @State private var frames = BubbleFrames()
+    /// Each person's face moves from message to message as they read on.
+    @Namespace private var seenFaces
 
     private final class BubbleFrames {
         var rects: [String: CGRect] = [:]
@@ -1678,6 +1680,7 @@ private struct PhonePagerConversationView: View {
         let chat = inbox.conversation?.chat(for: button) ?? []
         let going = outgoing.filter { !arrived($0) }
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
+        let seen = inbox.conversation?.seen(in: chat) ?? [:]
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
@@ -1697,7 +1700,8 @@ private struct PhonePagerConversationView: View {
                         if Self.startsTime(message, after: previous) {
                             timeHeader(message.at)
                         }
-                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine)
+                        messageRow(message, previous: previous, next: next, me: me, newest: message.id == newestMine,
+                                   seen: seen[message.id] ?? [])
                     }
                     ForEach(going) { item in
                         outgoingRow(item)
@@ -1712,6 +1716,8 @@ private struct PhonePagerConversationView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                // A face that moves on glides down to the message it is under now, as in Messenger.
+                .animation(.spring(response: 0.45, dampingFraction: 0.85), value: seen)
             }
             // Pulled past its top or bottom, the chat bounces back, as in Messages.
             .scrollBounceBehavior(.always)
@@ -1790,10 +1796,11 @@ private struct PhonePagerConversationView: View {
     }
 
     /// One message: on the right in blue for this person's, else on the left in gray; in Everyone,
-    /// with who sent it. Under it, ✅ Done for a page to do, and how it went.
+    /// with who sent it. Under it, ✅ Done for a page to do, how it went, and the faces of those who
+    /// have read this far.
     @ViewBuilder
     private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
-                            newest: Bool) -> some View
+                            newest: Bool, seen: [PagerSeenFace]) -> some View
     {
         let mine = message.from == me
         let tapbacks = message.isDone || !message.reactions.isEmpty
@@ -1835,6 +1842,9 @@ private struct PhonePagerConversationView: View {
             }
             under(message, mine: mine, me: me, newest: newest)
                 .padding(mine ? .trailing : .leading, mine ? 8 : 50)
+            if !seen.isEmpty {
+                seenRow(seen)
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(.top, (startsRun ? 10 : 0) + (tapbacks ? 20 : 0))
@@ -1916,11 +1926,43 @@ private struct PhonePagerConversationView: View {
             Text(message.status(me: me, settings: settings))
                 .font(.caption2)
                 .foregroundStyle(message.isDone ? Color.green : Color.secondary)
-        } else if mine, newest, let delivery = message.delivery(me: me, settings: settings) {
+        } else if mine, newest, !message.receipts.contains(where: { $0.readAt != nil }),
+                  let delivery = message.delivery(me: me, settings: settings)
+        {
+            // Sent, then Delivered; once read, the faces of those who read it show instead.
             Text(delivery)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// The faces of those whose latest read in this chat is this message, small, at the right under
+    /// it, as in Messenger; each glides down to the next message as they read on.
+    private func seenRow(_ faces: [PagerSeenFace]) -> some View {
+        let names = faces.map(seenName)
+        return HStack(spacing: 3) {
+            ForEach(faces.prefix(PagerSeenFace.shown)) { face in
+                SenderAvatarView(name: seenName(face), size: 16,
+                                 fallbackColor: PagerSettingsView.color(
+                                     settings.buttons.first { $0.target == face.person }?.color ?? PagerColors.purple))
+                    .matchedGeometryEffect(id: face.person, in: seenFaces)
+            }
+            if faces.count > PagerSeenFace.shown {
+                Text("+\(faces.count - PagerSeenFace.shown)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, 6)
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Read by " + names.joined(separator: ", "))
+    }
+
+    /// A face's person, as Pager names them.
+    private func seenName(_ face: PagerSeenFace) -> String {
+        settings.label(for: face.person).flatMap { $0.isEmpty ? nil : $0 } ?? face.name
     }
 
     /// Whether a line shows under the message, for the room after it.
@@ -2303,7 +2345,7 @@ private struct PhonePagerConversationView: View {
     /// told they read them, so their senders see it.
     private func markShownRead(_ conversation: PagerConversation?) {
         guard let conversation else { return }
-        let unread = conversation.chat(for: button).filter { $0.unread(by: conversation.me) }.map(\.id)
+        let unread = conversation.chat(for: button).filter { $0.unseen(by: conversation.me) }.map(\.id)
         if !unread.isEmpty { inbox.markRead(unread) }
     }
 }

@@ -80,6 +80,7 @@ struct PagerView: View {
                 .navigationDestination(isPresented: $showMessages) {
                     if let current {
                         PagerConversationSheet(button: current, name: name(current))
+                            .id(current.target)
                     }
                 }
         }
@@ -143,6 +144,7 @@ struct PagerView: View {
         .onAppear {
             if backFromChat {
                 backFromChat = false
+                openRoutedChat()
                 return
             }
             pager.refresh()
@@ -150,14 +152,19 @@ struct PagerView: View {
             phase = .ready
             selection = buttons.indices.contains(pager.startIndex) ? buttons[pager.startIndex].target : nil
             showFocus()
+            openRoutedChat()
             // Asks for the microphone the first time Pager shows, rather than in the middle of a hold.
             Task { _ = await PagerVoiceRecorder.shared.microphoneAllowed() }
         }
+        // An opened Pager alert opens its chat, once the conversation tells where it belongs.
+        .onChange(of: pager.openChat) { _, _ in openRoutedChat() }
+        .onReceive(pager.$conversation) { _ in openRoutedChat() }
         .onDisappear {
             endHold()
         }
         .onChange(of: pager.reply) { _, _ in
-            guard holdStart == nil, recordStart == nil, phase != .sending,
+            // A chat that shows stays: a page from someone else doesn't change it.
+            guard !showMessages, holdStart == nil, recordStart == nil, phase != .sending,
                   buttons.indices.contains(pager.startIndex) else { return }
             withAnimation { selection = buttons[pager.startIndex].target }
         }
@@ -443,10 +450,26 @@ struct PagerView: View {
     private func showFocus() {
         guard let person = pager.focus else { return }
         pager.focus = nil
-        guard holdStart == nil, recordStart == nil, phase != .sending,
+        // An opened alert's chat, opening or open, stays as it is.
+        guard pager.openChat == nil, !showMessages, holdStart == nil, recordStart == nil, phase != .sending,
               let button = buttons.first(where: { !$0.pagesEveryone && $0.pages(person) })
         else { return }
         withAnimation { selection = button.target }
+    }
+
+    /// Opens the chat of the Pager alert opened last (WatchPager.openChat), on its button: Everyone's,
+    /// or the person's. A reply, a Done or a tapback waits for the conversation, which tells where the
+    /// message it is about is. Without a button for that chat, Pager shows on the sender's button.
+    private func openRoutedChat() {
+        guard let page = pager.openChat, page.all || page.about == nil || pager.conversation != nil else { return }
+        pager.openChat = nil
+        let target = pager.conversation?.chat(for: page) ?? (page.all ? PagerButton.everyone : page.from)
+        if let button = buttons.first(where: { $0.target == target }) {
+            selection = button.target
+            showMessages = true
+        } else if let button = buttons.first(where: { !$0.pagesEveryone && $0.pages(page.from) }) {
+            withAnimation { selection = button.target }
+        }
     }
 
     /// The button's name, without spaces typed around it.
@@ -631,6 +654,8 @@ private struct PagerConversationSheet: View {
     @State private var held: PagerMessage?
     /// Messages sent from here until LF Hub's list has them: going, or why they did not go.
     @State private var outgoing: [Outgoing] = []
+    /// Each person's face moves from message to message as they read on.
+    @Namespace private var seenFaces
 
     private static let field = "field"
     /// Messages' movement: quick, with a little give.
@@ -648,6 +673,7 @@ private struct PagerConversationSheet: View {
         let replacing = Set(outgoing.compactMap(arrivedID))
         let newestMine = going.isEmpty ? chat.last(where: { $0.from == me })?.id : nil
         let lastMine = chat.last?.from == me
+        let seen = pager.conversation?.seen(in: chat) ?? [:]
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -666,7 +692,7 @@ private struct PagerConversationSheet: View {
                         VStack(spacing: 0) {
                             if Self.startsTime(message, after: previous) { timeHeader(message.at) }
                             messageRow(message, previous: previous, next: next, me: me,
-                                       newest: message.id == newestMine)
+                                       newest: message.id == newestMine, seen: seen[message.id] ?? [])
                         }
                         .transition(replacing.contains(message.id) ? .identity : Self.arrival(mine: message.from == me))
                     }
@@ -690,6 +716,8 @@ private struct PagerConversationSheet: View {
                 .padding(.horizontal, 3)
                 .animation(Self.spring, value: chat.map(\.id))
                 .animation(Self.spring, value: going.map(\.id))
+                // A face that moves on glides down to the message it is under now, as in Messenger.
+                .animation(Self.spring, value: seen)
             }
             .onAppear { proxy.scrollTo(Self.field, anchor: .bottom) }
             .onChange(of: chat.count + going.count) { _, _ in
@@ -773,7 +801,7 @@ private struct PagerConversationSheet: View {
     /// under their name in Everyone; under it, ✅ Done for a page to do, and how it went.
     @ViewBuilder
     private func messageRow(_ message: PagerMessage, previous: PagerMessage?, next: PagerMessage?, me: String?,
-                            newest: Bool) -> some View
+                            newest: Bool, seen: [PagerSeenFace]) -> some View
     {
         let mine = message.from == me
         let tapbacks = message.isDone || !message.reactions.isEmpty
@@ -803,6 +831,9 @@ private struct PagerConversationSheet: View {
             }
             under(message, mine: mine, me: me, newest: newest)
                 .padding(mine ? .trailing : .leading, 10)
+            if !seen.isEmpty {
+                seenRow(seen)
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(.top, (startsRun ? 8 : 2) + (tapbacks ? 16 : 0))
@@ -885,9 +916,58 @@ private struct PagerConversationSheet: View {
             .padding(.top, 3)
         } else if !message.reply, message.isDone || message.isCanceled {
             statusLine(message.status(me: me, settings: pager.settings), done: message.isDone)
-        } else if mine, newest, let delivery = message.delivery(me: me, settings: pager.settings) {
+        } else if mine, newest, !message.receipts.contains(where: { $0.readAt != nil }),
+                  let delivery = message.delivery(me: me, settings: pager.settings)
+        {
+            // Sent, then Delivered; once read, the faces of those who read it show instead.
             statusLine(delivery, done: false)
         }
+    }
+
+    /// The faces of those whose latest read in this chat is this message, small, at the right under
+    /// it, as in Messenger; each glides down to the next message as they read on.
+    private func seenRow(_ faces: [PagerSeenFace]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(faces.prefix(PagerSeenFace.shown)) { face in
+                seenFace(face)
+                    .frame(width: 13, height: 13)
+                    .clipShape(Circle())
+                    .matchedGeometryEffect(id: face.person, in: seenFaces)
+            }
+            if faces.count > PagerSeenFace.shown {
+                Text("+\(faces.count - PagerSeenFace.shown)")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, 8)
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Read by " + faces.map(seenName).joined(separator: ", "))
+    }
+
+    /// A person's photo on LF Hub, or the first letter of their name on their Pager button's color.
+    @ViewBuilder
+    private func seenFace(_ face: PagerSeenFace) -> some View {
+        if let image = photos.image(for: face.person) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            let hex = pager.settings.buttons.first { $0.target == face.person }?.color ?? PagerColors.purple
+            ZStack {
+                Circle().fill(Color(pagerHex: hex))
+                Text(String(seenName(face).prefix(1)).uppercased())
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(PagerColors.isLight(hex) ? Color.black : Color.white)
+            }
+        }
+    }
+
+    /// A face's person, as Pager names them.
+    private func seenName(_ face: PagerSeenFace) -> String {
+        pager.settings.label(for: face.person).flatMap { $0.isEmpty ? nil : $0 } ?? face.name
     }
 
     /// Sent, Delivered, Read, or what became of a page, small and gray under it as in Messages.
