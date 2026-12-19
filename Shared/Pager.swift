@@ -27,24 +27,30 @@ struct PagerButton: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Pager on one phone and its watch: how long a tapped page waits to be taken back, the buttons,
-/// the first being where Pager starts, and the Quick Messages and Quick Replies, in the order they
-/// show.
+/// Pager on one phone and its watch: how long a press pages and how long a hold talks, how long a
+/// page waits to be taken back, the buttons, the first being where Pager starts, and the Quick
+/// Messages and Quick Replies, in the order they show.
 struct PagerSettings: Codable, Equatable {
-    /// How long a page from a tap waits before it goes, so a tap by mistake can be taken back; 0
-    /// sends it at once (`PagerHold`).
-    var undoSeconds: Int = 3
+    /// How long a page waits before it goes, so one by mistake can be taken back; 0 sends it at once
+    /// (`PagerHold`).
+    var undoSeconds: Int = 1
+    /// A press shorter than this is let go of unnoticed, so a brush of the button never pages.
+    var pagePressSeconds: Double = 0.3
+    /// Held this long, a press records a voice message rather than paging.
+    var talkHoldSeconds: Double = 1
     var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "Everyone", color: PagerColors.purple)]
     /// Sent with a page from Pager's message button.
     var messages: [String] = PagerText.defaultMessages
     /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
     var replies: [String] = PagerText.defaultReplies
 
-    /// The undo windows Settings → Pager offers: off, 3 seconds, 5 seconds.
-    static let undoChoices = [0, 3, 5]
+    /// The undo windows Settings → Pager offers: off, 1, 3 or 5 seconds.
+    static let undoChoices = [0, 1, 3, 5]
+    static let pagePressRange: ClosedRange<Double> = 0 ... 1
+    static let talkHoldRange: ClosedRange<Double> = 0.5 ... 3
 
     private enum CodingKeys: String, CodingKey {
-        case undoSeconds, buttons, messages, replies
+        case undoSeconds = "undoWindow", pagePressSeconds, talkHoldSeconds, buttons, messages, replies
     }
 
     /// Settings saved before a key existed take its default.
@@ -52,6 +58,8 @@ struct PagerSettings: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = PagerSettings()
         undoSeconds = try container.decodeIfPresent(Int.self, forKey: .undoSeconds) ?? defaults.undoSeconds
+        pagePressSeconds = try container.decodeIfPresent(Double.self, forKey: .pagePressSeconds) ?? defaults.pagePressSeconds
+        talkHoldSeconds = try container.decodeIfPresent(Double.self, forKey: .talkHoldSeconds) ?? defaults.talkHoldSeconds
         buttons = try container.decodeIfPresent([PagerButton].self, forKey: .buttons) ?? defaults.buttons
         // "All" is "Everyone" now, the family's group chat.
         for index in buttons.indices where buttons[index].pagesEveryone && buttons[index].label == "All" {
@@ -61,8 +69,19 @@ struct PagerSettings: Codable, Equatable {
         replies = try container.decodeIfPresent([String].self, forKey: .replies) ?? defaults.replies
     }
 
-    /// The undo window, in seconds; one not offered is taken as 3.
-    var undo: Int { Self.undoChoices.contains(undoSeconds) ? undoSeconds : 3 }
+    /// The undo window, in seconds; one not offered is taken as 1.
+    var undo: Int { Self.undoChoices.contains(undoSeconds) ? undoSeconds : 1 }
+
+    /// How long a press must last to page, within its range.
+    var pageAfter: TimeInterval {
+        min(max(pagePressSeconds, Self.pagePressRange.lowerBound), Self.pagePressRange.upperBound)
+    }
+
+    /// How long a hold must last to talk, within its range, and always a little past `pageAfter`, so
+    /// a press that pages comes first.
+    var talkAfter: TimeInterval {
+        max(min(max(talkHoldSeconds, Self.talkHoldRange.lowerBound), Self.talkHoldRange.upperBound), pageAfter + 0.2)
+    }
 
     /// The label of the person's button, for "Dad paged you": their user's name on LF Hub, which the
     /// button follows (`followNames`); nil without a button for them.
@@ -211,13 +230,12 @@ struct PagerColor: Identifiable, Equatable {
     var id: String { hex }
 }
 
-/// Fork: Pager's press, as Walkie-Talkie's and WhatsApp's: a tap pages, after the undo window
-/// (`PagerSettings.undoSeconds`), and a second tap while it waits takes it back. Held past `talk`, the
-/// button records a voice message instead: letting go on the button sends it, and sliding off the
-/// button drops it. Nothing to count, and a voice message starts almost at once.
+/// Fork: Pager's press, as Walkie-Talkie's and WhatsApp's. A press shorter than `PagerSettings.pageAfter`
+/// (0.3 s) is let go of unnoticed; one longer pages, after the undo window (`PagerSettings.undoSeconds`),
+/// and a tap while it waits takes it back. Held past `PagerSettings.talkAfter` (1 s), the button
+/// records a voice message instead: letting go on the button sends it, and sliding off the button
+/// drops it. Double Tap and VoiceOver page with no press to time.
 enum PagerHold {
-    /// Held this long, a press records rather than pages: about the feel of the system's long press.
-    static let talk: TimeInterval = 0.3
     /// After the finger leaves the button while recording, how long to wait for the let-go on it that
     /// sends; without one, the finger slid off and the message is dropped.
     static let slideOff: TimeInterval = 0.15

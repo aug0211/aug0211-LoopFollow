@@ -7,11 +7,11 @@ import WatchKit
 
 /// Fork: the Pager page, left of the main graph, laid out as Walkie-Talkie's. The buttons set on the
 /// iPhone under Settings → Pager sit in a vertical carousel, one at a time: dragging or turning the
-/// Crown rolls the next one in. A tap pages its person, or everyone, once the undo window set on the
-/// iPhone runs out, a ring running down meanwhile; a second tap, or Undo, takes it back, and Message
-/// writes to them instead. Pressing and holding talks, as in Walkie-Talkie: the button turns red and
-/// records within a moment, letting go on the button sends the voice message, and sliding off the
-/// button drops it. Double Tap pages, as a tap does. Starting to drag sends nothing. The message
+/// Crown rolls the next one in. A press pages its person, or everyone, once the undo window set on
+/// the iPhone runs out, a ring running down meanwhile; a touch shorter than the press set there does
+/// nothing, and a tap while the page waits, or Undo, takes it back, and Message writes to them
+/// instead. Holding on talks, as in Walkie-Talkie: the button turns red and records, letting go on
+/// the button sends the voice message, and sliding off the button drops it. Double Tap pages, as a tap does. Starting to drag sends nothing. The message
 /// button, in the bottom corner, opens the conversation
 /// with the button's person: their pages still open, to mark ✅ Done, this person's own, to cancel,
 /// the Quick Messages and Say or Type…, and the last day's pages and replies. A badge on a button
@@ -27,7 +27,9 @@ struct PagerView: View {
     @State private var recordStart: Date?
     /// The press became a voice message, so letting go sends that rather than a page.
     @State private var pressRecorded = false
-    /// A tapped page waiting out its undo window.
+    /// When the press now ending began, to tell a press that pages from a brush of the button.
+    @State private var pressStart: Date?
+    /// A page waiting out its undo window.
     @State private var pending: PendingPage?
     @State private var pendingTask: Task<Void, Never>?
     /// A word on the button for a moment: a page taken back, or a voice message dropped.
@@ -228,7 +230,7 @@ struct PagerView: View {
                 finishRecording(button)
             } else if pending?.target == button.target {
                 undoPage()
-            } else if !pressRecorded, phase != .sending {
+            } else if pressLongEnough(), !pressRecorded, phase != .sending {
                 pageSoon(button)
             }
         } label: {
@@ -334,7 +336,7 @@ struct PagerView: View {
         if let recordStart {
             progressRing(from: recordStart, over: PagerVoiceRecorder.longest)
         } else if let holdStart {
-            progressRing(from: holdStart, over: PagerHold.talk, color: .red)
+            progressRing(from: holdStart, over: pager.settings.talkAfter, color: .red)
         } else if let pending {
             progressRing(from: pending.start, over: pending.seconds, runsDown: true)
         } else if phase == .sending || phase == .sent {
@@ -495,8 +497,8 @@ struct PagerView: View {
 
     // MARK: - Holding
 
-    /// The press begins: held past `PagerHold.talk`, it records, with a tap on the wrist to say talk
-    /// now; let go sooner, it was a tap, which the button's action takes as a page.
+    /// The press begins: held past `PagerSettings.talkAfter`, it records, with a tap on the wrist to
+    /// say talk now; let go sooner, the button's action pages, if it lasted past `pageAfter`.
     private func pressBegan(_ button: PagerButton) {
         guard holdStart == nil, recordStart == nil, pending == nil, phase != .sending else { return }
         pressRecorded = false
@@ -504,9 +506,11 @@ struct PagerView: View {
         if case .failed = phase { phase = .ready }
         let start = Date()
         holdStart = start
+        pressStart = start
         holdTask?.cancel()
+        let talkAfter = pager.settings.talkAfter
         holdTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PagerHold.talk * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(talkAfter * 1_000_000_000))
             guard !Task.isCancelled, holdStart == start else { return }
             startRecording(button)
         }
@@ -535,8 +539,17 @@ struct PagerView: View {
         }
     }
 
-    /// A tap: the page goes once the undo window runs out, or at once with none. Meanwhile a second
-    /// tap, or Undo, takes it back, and Message writes to the person instead.
+    /// The press now ending lasted long enough to page, past `PagerSettings.pageAfter`; a shorter one
+    /// is let go of unnoticed, so a brush of the button never pages. Double Tap and VoiceOver press no
+    /// button to time, so they page.
+    private func pressLongEnough() -> Bool {
+        defer { pressStart = nil }
+        guard let pressStart else { return true }
+        return Date().timeIntervalSince(pressStart) >= pager.settings.pageAfter
+    }
+
+    /// A press that pages: the page goes once the undo window runs out, or at once with none.
+    /// Meanwhile a second tap, or Undo, takes it back, and Message writes to the person instead.
     private func pageSoon(_ button: PagerButton) {
         let seconds = TimeInterval(pager.settings.undo)
         guard seconds > 0 else {
@@ -597,6 +610,7 @@ struct PagerView: View {
     private func startRecording(_ button: PagerButton) {
         holdTask = nil
         holdStart = nil
+        pressStart = nil
         pressRecorded = true
         guard PagerVoiceRecorder.shared.microphoneGranted else {
             WKInterfaceDevice.current().play(.failure)

@@ -41,12 +41,27 @@ struct PagerSettingsView: View {
 
             Section(
                 header: Text("Paging"),
-                footer: Text("Tap a Pager button to page. The page waits this long first, with a ring running down: tap the button again, or Undo, to take it back, or Message to write instead. Press and hold to talk: it records in a moment, letting go on the button sends it, and sliding off the button drops it. On the watch, Double Tap pages too.")
+                footer: Text("Press a Pager button at least Press to Page to page; a shorter touch does nothing, so a brush of the button never pages. The page waits for the Undo Window, with a ring running down: tap the button again, or Undo, to take it back, or Message to write instead. Hold to Talk records a voice message: letting go on the button sends it, and sliding off the button drops it. On the watch, Double Tap pages too. These apply to this iPhone and its watch.")
             ) {
                 Picker("Undo Window", selection: $stored.value.undoSeconds) {
                     Text("Off").tag(0)
+                    Text("1 second").tag(1)
                     Text("3 seconds").tag(3)
                     Text("5 seconds").tag(5)
+                }
+                Stepper(value: $stored.value.pagePressSeconds, in: PagerSettings.pagePressRange, step: 0.1) {
+                    HStack {
+                        Text("Press to Page")
+                        Spacer()
+                        Text(String(format: "%.1f s", stored.value.pageAfter)).foregroundStyle(.secondary)
+                    }
+                }
+                Stepper(value: $stored.value.talkHoldSeconds, in: PagerSettings.talkHoldRange, step: 0.25) {
+                    HStack {
+                        Text("Hold to Talk")
+                        Spacer()
+                        Text(String(format: "%.2f s", stored.value.talkAfter)).foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -1261,7 +1276,9 @@ private struct PhonePagerView: View {
     @State private var phase: Phase = .ready
     @State private var holdTask: Task<Void, Never>?
     @State private var showMessages = false
-    /// A tapped page waiting out its undo window.
+    /// When the press now ending began, to tell a press that pages from a brush of the button.
+    @State private var pressStart: Date?
+    /// A page waiting out its undo window.
     @State private var pending: PhonePendingPage?
     @State private var pendingTask: Task<Void, Never>?
     /// A word on the button for a moment: a page taken back, or a voice message dropped.
@@ -1450,7 +1467,7 @@ private struct PhonePagerView: View {
                 finishRecording(button)
             } else if pending?.target == button.target {
                 undoPage()
-            } else if !pressRecorded, phase != .sending {
+            } else if pressLongEnough(), !pressRecorded, phase != .sending {
                 pageSoon(button)
             }
         } label: {
@@ -1549,7 +1566,7 @@ private struct PhonePagerView: View {
         if let recordStart {
             progressRing(from: recordStart, over: PhonePagerRecorder.longest)
         } else if let holdStart {
-            progressRing(from: holdStart, over: PagerHold.talk, color: .red)
+            progressRing(from: holdStart, over: settings.talkAfter, color: .red)
         } else if let pending {
             progressRing(from: pending.start, over: pending.seconds, runsDown: true)
         } else if phase == .sending || phase == .sent {
@@ -1643,8 +1660,8 @@ private struct PhonePagerView: View {
 
     // MARK: Holding
 
-    /// The press begins: held past `PagerHold.talk`, it records, with a firm tap to say talk now; let
-    /// go sooner, it was a tap, which the button's action takes as a page.
+    /// The press begins: held past `PagerSettings.talkAfter`, it records, with a firm tap to say talk
+    /// now; let go sooner, the button's action pages, if it lasted past `pageAfter`.
     private func pressBegan(_ button: PagerButton) {
         guard holdStart == nil, recordStart == nil, pending == nil, phase != .sending else { return }
         pressRecorded = false
@@ -1652,9 +1669,11 @@ private struct PhonePagerView: View {
         if case .failed = phase { phase = .ready }
         let start = Date()
         holdStart = start
+        pressStart = start
         holdTask?.cancel()
+        let talkAfter = settings.talkAfter
         holdTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PagerHold.talk * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(talkAfter * 1_000_000_000))
             guard !Task.isCancelled, holdStart == start else { return }
             startRecording(button)
         }
@@ -1682,8 +1701,17 @@ private struct PhonePagerView: View {
         }
     }
 
-    /// A tap: the page goes once the undo window runs out, or at once with none. Meanwhile a second
-    /// tap, or Undo, takes it back, and Message writes to the person instead.
+    /// The press now ending lasted long enough to page, past `PagerSettings.pageAfter`; a shorter one
+    /// is let go of unnoticed, so a brush of the button never pages. Double Tap and VoiceOver press no
+    /// button to time, so they page.
+    private func pressLongEnough() -> Bool {
+        defer { pressStart = nil }
+        guard let pressStart else { return true }
+        return Date().timeIntervalSince(pressStart) >= settings.pageAfter
+    }
+
+    /// A press that pages: the page goes once the undo window runs out, or at once with none.
+    /// Meanwhile a second tap, or Undo, takes it back, and Message writes to the person instead.
     private func pageSoon(_ button: PagerButton) {
         let seconds = TimeInterval(settings.undo)
         guard seconds > 0 else {
@@ -1743,6 +1771,7 @@ private struct PhonePagerView: View {
     private func startRecording(_ button: PagerButton) {
         holdTask = nil
         holdStart = nil
+        pressStart = nil
         pressRecorded = true
         guard PhonePagerRecorder.shared.microphoneGranted else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
