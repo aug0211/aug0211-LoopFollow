@@ -386,22 +386,35 @@ enum WatchPagerAlerts {
     }
 }
 
-/// Fork: Pager voice on the watch: records the message while a Pager button is held, and plays the
-/// ones that come in. Clips are AAC, one channel, 16 kHz, about 4 KB a second, at most 30 seconds,
-/// well under what LF Hub takes.
+/// Fork: Pager voice on the watch: the chirp as a press counts, then the message, recorded while the
+/// Pager button stays down, listening for speech; and the ones that come in, played. Clips are AAC,
+/// one channel, 16 kHz, about 4 KB a second, at most 30 seconds, well under what LF Hub takes.
 @MainActor
 final class PagerVoiceRecorder {
     static let shared = PagerVoiceRecorder()
 
     /// The longest message; recording stops by itself then.
     nonisolated static let longest: TimeInterval = 30
-    /// Shorter than this is a slip, and is not sent.
-    nonisolated static let shortest: TimeInterval = 0.5
+    /// Shorter than this is not sent as a voice message.
+    nonisolated static let shortest: TimeInterval = 0.2
 
     private var recorder: AVAudioRecorder?
     private var startedAt: Date?
     private var player: AVAudioPlayer?
     private var playingPage: String?
+    private var chirpPlayer: AVAudioPlayer?
+    /// Gives the audio session back once the chirp has played.
+    private var releasing: Task<Void, Never>?
+    /// Starts recording once the chirp has played.
+    private var recordTask: Task<Void, Never>?
+    /// Reads the meter while recording.
+    private var meterTask: Task<Void, Never>?
+    /// How long the meter has read speech, and the loudest it read, in dB.
+    private var spoken: TimeInterval = 0
+    private(set) var loudest: Float?
+
+    /// Whether the message so far has had speech in it (PagerPress.speechLevel).
+    var heardSpeech: Bool { spoken >= PagerPress.speechTime }
 
     private var file: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("pager-voice.m4a")
@@ -421,16 +434,70 @@ final class PagerVoiceRecorder {
         AVAudioApplication.shared.recordPermission == .granted
     }
 
-    /// Starts recording; false when the microphone cannot be used.
-    func start() -> Bool {
-        stopPlaying()
+    /// A press counted: the chirp plays, and once it has, the message records, when Pager may use the
+    /// microphone. Without it, the press goes as a page.
+    func begin() {
         cancel()
+        chirp()
+        guard microphoneGranted else { return }
+        releasing?.cancel()
+        releasing = nil
+        recordTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PagerPress.afterChirp * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self.recordTask = nil
+            self.startRecording()
+        }
+    }
+
+    /// The Pager beep, out loud: a press counted, or a page went by Double Tap.
+    func chirp() {
+        stopPlaying()
+        guard let url = Bundle.main.url(forResource: "Pager_Beep", withExtension: "wav"),
+              let player = try? AVAudioPlayer(contentsOf: url)
+        else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+        player.volume = 1
+        guard player.play() else {
+            deactivate()
+            return
+        }
+        chirpPlayer = player
+        releaseAfterChirp()
+    }
+
+    /// Gives the audio session back, once the chirp has played.
+    private func release() {
+        if chirpPlayer?.isPlaying == true {
+            releaseAfterChirp()
+        } else {
+            chirpPlayer = nil
+            deactivate()
+        }
+    }
+
+    /// The audio session goes back once the chirp has played, unless a recording took it up.
+    private func releaseAfterChirp() {
+        releasing?.cancel()
+        releasing = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PagerPress.afterChirp * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self.releasing = nil
+            self.chirpPlayer = nil
+            if self.recorder == nil, self.recordTask == nil, self.player == nil { self.deactivate() }
+        }
+    }
+
+    /// Records until `finish` or `cancel`, at most `longest`, reading the meter for speech.
+    private func startRecording() {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [])
             try session.setActive(true)
         } catch {
-            return false
+            return
         }
         try? FileManager.default.removeItem(at: file)
         let settings: [String: Any] = [
@@ -440,38 +507,71 @@ final class PagerVoiceRecorder {
             AVEncoderBitRateKey: 32000,
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
         ]
-        guard let recorder = try? AVAudioRecorder(url: file, settings: settings),
-              recorder.record(forDuration: Self.longest)
-        else {
+        guard let recorder = try? AVAudioRecorder(url: file, settings: settings) else {
             deactivate()
-            return false
+            return
+        }
+        recorder.isMeteringEnabled = true
+        guard recorder.record(forDuration: Self.longest) else {
+            deactivate()
+            return
         }
         self.recorder = recorder
         startedAt = Date()
-        return true
+        meterTask = Task { @MainActor in
+            while !Task.isCancelled, self.recorder === recorder {
+                recorder.updateMeters()
+                let level = recorder.averagePower(forChannel: 0)
+                self.loudest = max(self.loudest ?? level, level)
+                if level >= PagerPress.speechLevel { self.spoken += PagerPress.meterInterval }
+                try? await Task.sleep(nanoseconds: UInt64(PagerPress.meterInterval * 1_000_000_000))
+            }
+        }
     }
 
-    /// Stops recording: the clip and its length in milliseconds, or nil when it is too short to send.
-    func finish() -> (clip: Data, ms: Int)? {
-        guard let recorder, let startedAt else { return nil }
+    /// Stops: with `keep`, the clip and its length in milliseconds, or nil when nothing long enough
+    /// was recorded; without it, the clip is dropped.
+    func finish(keep: Bool) -> (clip: Data, ms: Int)? {
+        stopListening()
+        guard let recorder, let startedAt else {
+            release()
+            return nil
+        }
         let seconds = min(Date().timeIntervalSince(startedAt), Self.longest)
         recorder.stop()
         self.recorder = nil
         self.startedAt = nil
         deactivate()
-        guard seconds >= Self.shortest, let clip = try? Data(contentsOf: file), !clip.isEmpty else { return nil }
+        guard keep, seconds >= Self.shortest, let clip = try? Data(contentsOf: file), !clip.isEmpty else {
+            recorder.deleteRecording()
+            return nil
+        }
         try? FileManager.default.removeItem(at: file)
         return (clip, Int(seconds * 1000))
     }
 
-    /// Stops recording and drops the clip.
+    /// Stops the chirp's wait and any recording, and drops the clip.
     func cancel() {
-        guard let recorder else { return }
+        let waiting = recordTask != nil
+        stopListening()
+        spoken = 0
+        loudest = nil
+        guard let recorder else {
+            if waiting { release() }
+            return
+        }
         recorder.stop()
         recorder.deleteRecording()
         self.recorder = nil
         startedAt = nil
         deactivate()
+    }
+
+    private func stopListening() {
+        recordTask?.cancel()
+        recordTask = nil
+        meterTask?.cancel()
+        meterTask = nil
     }
 
     /// Plays the page's voice message, unless it is playing already, and drops its file, so it

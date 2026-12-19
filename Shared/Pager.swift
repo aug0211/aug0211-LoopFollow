@@ -200,16 +200,58 @@ struct PagerColor: Identifiable, Equatable {
     var id: String { hex }
 }
 
-/// Fork: Pager's two gestures. Holding the button talks, as in Walkie-Talkie: past `talk` it records a
-/// voice message, letting go on the button sends it, and sliding off the button drops it; a tap does
-/// nothing. Sliding the knob under it to the far end pages (`PagerSlider`), as Emergency SOS's slider
-/// does, so a page never goes by a brush of the screen.
-enum PagerHold {
-    /// Held this long, the button records: about the feel of the system's long press.
-    static let talk: TimeInterval = 0.3
-    /// After the finger leaves the button while recording, how long to wait for the let-go on it that
-    /// sends; without one, the finger slid off and the message is dropped.
+/// Fork: Pager's one button, as Walkie-Talkie's. A touch ticks and darkens it. Let go before `counts`
+/// and it was a brush of the screen: nothing goes, and there is no sound. Still down at `counts`, the
+/// press counts: the chirp plays, and once it ends the voice message records. Let go on the button and
+/// it goes, as a voice message when the whole press reached `voice` or speech was heard, else as a
+/// page. Sliding off the button while the press counts drops it.
+enum PagerPress {
+    /// Down this long, a press counts; shorter is a brush of the screen.
+    static let counts: TimeInterval = 0.25
+    /// A press this long, from the touch, goes as a voice message even when no speech was heard.
+    static let voice: TimeInterval = 1
+    /// After the finger leaves the button while a press counts, how long to wait for the let-go on it
+    /// that sends; without one, the finger slid off and nothing goes.
     static let slideOff: TimeInterval = 0.15
+    /// Speech, to the recorder's meter: this loud (dB below full scale, averaged over about 50 ms)
+    /// for `speechTime` in all. A starting point, to set from the levels LF Hub's log shows.
+    static let speechLevel: Float = -32
+    static let speechTime: TimeInterval = 0.15
+    /// How often the recorder's meter is read while a voice message records.
+    static let meterInterval: TimeInterval = 0.05
+    /// Recording starts this long after the chirp starts: the chirp is 0.22 s, so the clip does not
+    /// open with it.
+    static let afterChirp: TimeInterval = 0.25
+}
+
+/// Fork: how long recent Pager presses lasted and how each ended, sent with the next page so LF Hub's
+/// log shows them, to set `PagerPress.counts` from real presses: "120x" a brush that sent nothing,
+/// "430p" a page, "2300v" a voice message, "1800c" one slid off; "@-41" after one the loudest the
+/// microphone heard, in dB, to set `PagerPress.speechLevel`. The last 20.
+@MainActor
+enum PagerPressLog {
+    enum Outcome: String {
+        case brush = "x"
+        case page = "p"
+        case voice = "v"
+        case canceled = "c"
+    }
+
+    private static var recent: [String] = []
+
+    static func note(_ seconds: TimeInterval, _ outcome: Outcome, loudest: Float? = nil) {
+        var entry = "\(max(0, Int((seconds * 1000).rounded())))\(outcome.rawValue)"
+        if let loudest, loudest.isFinite { entry += "@\(Int(loudest.rounded()))" }
+        recent.append(entry)
+        if recent.count > 20 { recent.removeFirst(recent.count - 20) }
+    }
+
+    /// The presses so far, comma separated, emptied for the next page; nil for none.
+    static func take() -> String? {
+        guard !recent.isEmpty else { return nil }
+        defer { recent.removeAll() }
+        return recent.joined(separator: ",")
+    }
 }
 
 enum PagerID {

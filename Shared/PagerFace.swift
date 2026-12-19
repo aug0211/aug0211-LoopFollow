@@ -25,7 +25,7 @@ struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
     var top: String = "PUSH TO TALK"
-    /// Nothing while waiting: the slider beside the button says how to page.
+    /// Nothing while waiting: the top says what to do.
     var curve: String = ""
     /// Gray, for a page that did not go out.
     var failed: Bool = false
@@ -239,78 +239,6 @@ struct PagerTapbacks: View {
     }
 }
 
-/// Fork: Pager's slide to page, on the iPhone, the Mac and the watch, as Emergency SOS's slider: the knob,
-/// in the button's color, dragged to the far end pages; let go sooner, it springs back, so a brush of
-/// the screen never pages. VoiceOver pages with its action.
-struct PagerSlider: View {
-    /// What the track says: "slide to page", or why the last page did not go.
-    let label: String
-    /// The knob's color, the button's.
-    let hex: String
-    let height: CGFloat
-    var enabled = true
-    let onSlide: () -> Void
-
-    @State private var offset: CGFloat = 0
-    @State private var slid = false
-
-    var body: some View {
-        GeometryReader { geometry in
-            let inset = height * 0.09
-            let knob = height - 2 * inset
-            let travel = max(geometry.size.width - knob - 2 * inset, 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.14))
-                Text(label)
-                    .font(.system(size: height * 0.36, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.7 * (1 - offset / travel)))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.leading, knob + 3 * inset)
-                    .padding(.trailing, 2 * inset)
-                    .frame(maxWidth: .infinity)
-                Circle()
-                    .fill(Color(pagerHex: hex))
-                    .overlay(
-                        Image(systemName: "chevron.right.2")
-                            .font(.system(size: knob * 0.38, weight: .bold))
-                            .foregroundStyle(PagerColors.isLight(hex) ? Color.black : Color.white)
-                    )
-                    .frame(width: knob, height: knob)
-                    .offset(x: inset + offset)
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard enabled, !slid else { return }
-                                offset = min(max(value.translation.width, 0), travel)
-                            }
-                            .onEnded { _ in
-                                guard enabled, !slid else { return }
-                                guard offset >= travel * 0.9 else {
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { offset = 0 }
-                                    return
-                                }
-                                slid = true
-                                offset = travel
-                                onSlide()
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: 700_000_000)
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { offset = 0 }
-                                    slid = false
-                                }
-                            }
-                    )
-            }
-        }
-        .frame(height: height)
-        .opacity(enabled ? 1 : 0.45)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { if enabled { onSlide() } }
-    }
-}
-
 /// Fork: a voice message in a chat bubble, as Messages shows one, on the iPhone, the Mac and the watch:
 /// ▶︎ to play it and ■ to stop, a bar that fills as it plays, and its length, counting down while it
 /// plays. The device's own player plays it (PhonePagerChatPlayer, WatchPagerChatPlayer); this draws it.
@@ -446,12 +374,12 @@ struct PagerGroupIcon<Avatar: View>: View {
     static var leftmost: CGFloat { 0.6 }
 
     /// How far right of the icon's center a photo's right edge goes, by the icon's width: no
-    /// further, so none reaches the slider, which starts 0.735 of the icon's width right of it.
+    /// further, so none reaches what sits beside the icon, 0.735 of its width right of its center.
     static var rightEdge: CGFloat { 0.64 }
 
     /// Where the photo `index` of `count` sits: round from up and to the icon's left to up and a
     /// little to its right, in degrees, how far out by the radius, and how big. Above the icon and
-    /// to its left, as the slider sits to its right. Placed for each count so that up to three
+    /// to its left, clear of what sits to its right. Placed for each count so that up to three
     /// never touch one another, whatever each person's own scatter; four or five pile a little.
     static func spot(_ index: Int, of count: Int) -> (angle: CGFloat, reach: CGFloat, scale: CGFloat) {
         let spots: [(CGFloat, CGFloat, CGFloat)]

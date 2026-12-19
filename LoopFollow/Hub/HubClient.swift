@@ -798,8 +798,8 @@ final class HubClient {
     /// Fork: Pager on the iPhone. Pages a person, by their hub id, or everyone ("all"), with a short
     /// message and a voice clip when there are; the people it reached, of those it went to. With
     /// `about`, the page it answers, it is a reply.
-    func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?, about: String? = nil) async throws
-        -> (reached: Int, people: Int)
+    func pagerPage(to target: String, text: String?, voice: (clip: Data, ms: Int)?, about: String? = nil,
+                   presses: String? = nil) async throws -> (reached: Int, people: Int)
     {
         var query = CharacterSet.urlQueryAllowed
         query.remove(charactersIn: "&=+?#")
@@ -809,11 +809,15 @@ final class HubClient {
             if let text, let encoded = text.addingPercentEncoding(withAllowedCharacters: query) {
                 path += "&text=\(encoded)"
             }
+            if let presses, let encoded = presses.addingPercentEncoding(withAllowedCharacters: query) {
+                path += "&presses=\(encoded)"
+            }
             data = try await send("POST", path, rawBody: voice.clip)
         } else {
             var body: [String: Any] = ["to": target]
             if let text { body["text"] = text }
             if let about { body["about"] = PagerID.normalized(about) }
+            if let presses { body["presses"] = presses }
             data = try await send("POST", "/v1/pager/page", body: body)
         }
         let outcome = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

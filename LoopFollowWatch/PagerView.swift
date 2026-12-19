@@ -7,11 +7,12 @@ import WatchKit
 
 /// Fork: the Pager page, left of the main graph, laid out as Walkie-Talkie's. The buttons set on the
 /// iPhone under Settings → Pager sit in a vertical carousel, one at a time: dragging or turning the
-/// Crown rolls the next one in. Holding the button talks, as in Walkie-Talkie: it turns red and
-/// records, letting go on the button sends the voice message, and sliding off the button drops it; a
-/// tap does nothing. Sliding the knob along the bottom to its end pages the button's person, or
-/// everyone, as Emergency SOS's slider does, so a page never goes by a brush of the screen; Double
-/// Tap pages too. Starting to drag sends nothing. The message button, in the bottom corner, opens the
+/// Crown rolls the next one in. The button is Walkie-Talkie's, one button for both (PagerPress): a
+/// touch ticks and darkens it, and let go at once it was a brush, and nothing goes. Held a moment, the
+/// press counts: the chirp plays, the button turns red, and the voice message records. Let go on the
+/// button and it goes, as a voice message once the press reached a second or speech was heard, else as
+/// a page; slide off the button and nothing goes. Double Tap pages too. Starting to drag before the
+/// press counts sends nothing. The message button, in the bottom corner, opens the
 /// conversation with the button's person: their pages still open, to mark ✅ Done, this person's own,
 /// to cancel, the Quick Messages and Say or Type…, and the last day's pages and replies. A badge on a
 /// button counts its person's pages still open.
@@ -20,10 +21,19 @@ struct PagerView: View {
     @ObservedObject private var photos = WatchPeoplePhotos.shared // Fork: on the message button
     /// The target of the button in the middle.
     @State private var selection: String?
-    /// The middle button is pressed, not yet recording.
+    /// The middle button is touched, the press not yet counting.
     @State private var holdStart: Date?
-    /// A voice message is being recorded.
+    /// The press counts, since then: the chirp plays, and the voice message records.
     @State private var recordStart: Date?
+    /// When the touch that now counts began, to tell a page from a voice message.
+    @State private var pressStart: Date?
+    /// The button touched, as the touch begins: the button's own pressed state comes late in the
+    /// carousel, and for a quick tap not at all.
+    @GestureState private var touched: String?
+    /// The touch has been seen this way, so the pressed state is not needed for it.
+    @State private var touchesSeen = false
+    /// What went last: a voice message, or a page.
+    @State private var sentVoice = false
     /// A word on the button for a moment: a voice message dropped, or too short to send.
     @State private var notice: PagerNotice?
     @State private var phase: Phase = .ready
@@ -122,19 +132,24 @@ struct PagerView: View {
                         .overlay(alignment: .bottomLeading) {
                             if holdStart == nil, recordStart == nil {
                                 messageButton
+                                    .background { if let current { doubleTap(current) } }
                                     .padding(.leading, lead)
                                     .padding(.bottom, below + 8)
                             }
                         }
                         .overlay(alignment: .bottomTrailing) {
-                            // Slide to page, beside the message button, out of the way of a voice message.
-                            if recordStart == nil, let current {
-                                PagerSlider(label: slideLabel, hex: current.color, height: 34,
-                                            enabled: phase != .sending && holdStart == nil) { send(current) }
-                                    .background(doubleTap(current))
-                                    .frame(width: max(page.size.width - lead - 34 - 8 - 12, 80))
+                            // Why the last page did not go, beside the message button.
+                            if case let .failed(why) = phase, holdStart == nil, recordStart == nil {
+                                Text(why)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(width: max(page.size.width - lead - 34 - 8 - 12, 80), height: 34,
+                                           alignment: .leading)
                                     .padding(.trailing, 12)
                                     .padding(.bottom, below + 8)
+                                    .allowsHitTesting(false)
                             }
                         }
                 }
@@ -178,6 +193,17 @@ struct PagerView: View {
             endHold()
             if phase != .sending { phase = .ready }
         }
+        .onChange(of: touched) { old, new in
+            guard let current else { return }
+            if new == current.target {
+                touchesSeen = true
+                pressBegan(current)
+            } else if old == current.target, recordStart == nil {
+                // Let go, or moved, before the press counted. Once it counts, the button's own
+                // pressed state tells a let-go on it from a slide off it.
+                pressEnded(current)
+            }
+        }
         .onChange(of: showMessages) { _, shown in
             if shown { backFromChat = true }
         }
@@ -216,16 +242,15 @@ struct PagerView: View {
         .scrollDisabled(recordStart != nil)
     }
 
-    /// One button. The one in the middle records while held; the button's action comes with the let-go
-    /// on it, which sends the voice message. A tap alone does nothing: the slider pages. Tapping
-    /// another brings it to the middle.
+    /// One button. The one in the middle takes the press (PagerPress); the button's action comes with
+    /// the let-go on it, which sends once the press counts. Tapping another brings it to the middle.
     private func chip(_ button: PagerButton, d: CGFloat) -> some View {
         let isCurrent = button.target == current?.target
         return Button {
             if !isCurrent {
                 withAnimation { selection = button.target }
             } else if recordStart != nil {
-                finishRecording(button)
+                release(button)
             }
         } label: {
             face(button, isCurrent: isCurrent, d: d)
@@ -235,8 +260,17 @@ struct PagerView: View {
         }
         .buttonStyle(PressReporting { pressed in
             guard isCurrent else { return }
-            pressed ? pressBegan(button) : pressEnded(button)
+            if pressed {
+                if !touchesSeen { pressBegan(button) }
+            } else {
+                pressEnded(button)
+            }
         })
+        // The touch itself, as it begins; moving 10 points ends it, and the carousel turns.
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 3600, maximumDistance: 10)
+                .updating($touched) { down, state, _ in state = down ? button.target : nil }
+        )
         .frame(width: d + 2 * Self.ringRoom, height: d + 2 * Self.ringRoom)
     }
 
@@ -283,28 +317,24 @@ struct PagerView: View {
 
     /// What the bottom of the button says.
     private func curve(isCurrent: Bool) -> String {
-        // Nothing while waiting: the slider says how to page.
+        // Nothing while waiting: the top says what to do.
         guard isCurrent else { return "" }
         if recordStart != nil { return "LET GO TO SEND" }
         if let notice, notice.until > Date() { return notice.text }
         switch phase {
         case .ready, .failed: return ""
         case .sending: return "SENDING"
-        case .sent: return "PAGED"
+        case .sent: return sentVoice ? "VOICE SENT" : "PAGED"
         }
     }
 
-    /// What the slider says: how to page, or why the last page did not go, sliding again to retry.
-    private var slideLabel: String {
-        if case let .failed(why) = phase { return why }
-        return "slide to page"
-    }
-
-    /// Double Tap, the pinch of thumb and finger, pages the button in the middle, on watches that
-    /// have it: a button of its own, behind the slider, that nothing else presses.
+    /// Double Tap, the pinch of thumb and finger, pages the button in the middle, with the chirp, on
+    /// watches that have it: a button of its own, behind the message button, that nothing else presses.
     private func doubleTap(_ button: PagerButton) -> some View {
         Button {
-            if phase != .sending, recordStart == nil { send(button) }
+            guard phase != .sending, holdStart == nil, recordStart == nil else { return }
+            PagerVoiceRecorder.shared.chirp()
+            send(button)
         } label: {
             Color.clear
         }
@@ -358,8 +388,8 @@ struct PagerView: View {
         }
     }
 
-    /// While a voice message records, in the slider's place: how to drop it. Why a page did not go
-    /// out shows in the slider; a voice message that came in plays from the conversation.
+    /// While the press counts, in the message button's place: how to drop it. Why a page did not go
+    /// out shows beside the message button; a voice message that came in plays from the conversation.
     @ViewBuilder
     private var footer: some View {
         if recordStart != nil {
@@ -452,36 +482,41 @@ struct PagerView: View {
         button.label.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Holding
+    // MARK: - Pressing
 
-    /// The press begins: held past `PagerHold.talk`, it records, with a tap on the wrist to say talk
-    /// now. Let go sooner, it was a tap, which does nothing: the slider pages.
+    /// The touch begins: a tick, and the button darkens. Still down at `PagerPress.counts`, the press
+    /// counts; let go sooner and it was a brush of the screen, and nothing goes.
     private func pressBegan(_ button: PagerButton) {
         guard holdStart == nil, recordStart == nil, phase != .sending else { return }
         notice = nil
         if case .failed = phase { phase = .ready }
         let start = Date()
         holdStart = start
+        WKInterfaceDevice.current().play(.click)
         holdTask?.cancel()
         holdTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PagerHold.talk * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(PagerPress.counts * 1_000_000_000))
             guard !Task.isCancelled, holdStart == start else { return }
-            startRecording(button)
+            pressCounts(button, from: start)
         }
     }
 
-    /// Let go, or the finger left the button, or a drag began. While recording, a let-go on the
-    /// button brings the button's action, which sends; without it in a moment, the finger slid off,
-    /// and the voice message is dropped.
+    /// Let go, or the finger left the button, or a drag began. Before the press counts, it was a brush
+    /// or a swipe, and nothing goes. Once it counts, a let-go on the button brings the button's
+    /// action, which sends; without it in a moment, the finger slid off, and nothing goes.
     private func pressEnded(_ button: PagerButton) {
-        holdTask?.cancel()
-        holdTask = nil
-        holdStart = nil
+        if let start = holdStart {
+            holdTask?.cancel()
+            holdTask = nil
+            holdStart = nil
+            PagerPressLog.note(Date().timeIntervalSince(start), .brush)
+            return
+        }
         guard let started = recordStart else { return }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PagerHold.slideOff * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(PagerPress.slideOff * 1_000_000_000))
             guard recordStart == started else { return }
-            cancelRecording()
+            cancelPress()
         }
     }
 
@@ -495,59 +530,62 @@ struct PagerView: View {
         }
     }
 
-    /// Held long enough: the voice message starts, the button turning red, for at most 30 seconds.
-    private func startRecording(_ button: PagerButton) {
+    /// The press counts: another tick, the chirp, the button turning red, and, once the chirp has
+    /// played, the voice message recording, for at most 30 seconds.
+    private func pressCounts(_ button: PagerButton, from start: Date) {
         holdTask = nil
         holdStart = nil
-        guard PagerVoiceRecorder.shared.microphoneGranted else {
-            WKInterfaceDevice.current().play(.failure)
-            phase = .failed("Allow the microphone for LoopFollow in the watch's Settings")
-            return
-        }
-        guard PagerVoiceRecorder.shared.start() else {
-            WKInterfaceDevice.current().play(.failure)
-            phase = .failed("The microphone is not available")
-            return
-        }
-        let start = Date()
-        recordStart = start
-        WKInterfaceDevice.current().play(.start)
+        pressStart = start
+        let live = Date()
+        recordStart = live
+        WKInterfaceDevice.current().play(.click)
+        PagerVoiceRecorder.shared.begin()
+        let longest = PagerPress.afterChirp + PagerVoiceRecorder.longest
         holdTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PagerVoiceRecorder.longest * 1_000_000_000))
-            guard !Task.isCancelled, recordStart == start else { return }
-            finishRecording(button)
+            try? await Task.sleep(nanoseconds: UInt64(longest * 1_000_000_000))
+            guard !Task.isCancelled, recordStart == live else { return }
+            release(button)
         }
     }
 
-    /// The voice message ends and goes out with the page.
-    private func finishRecording(_ button: PagerButton) {
-        holdTask?.cancel()
-        holdTask = nil
-        recordStart = nil
-        guard let voice = PagerVoiceRecorder.shared.finish() else {
-            WKInterfaceDevice.current().play(.failure)
-            showNotice("TOO SHORT")
-            return
-        }
-        send(button, voice: voice)
-    }
-
-    /// The finger slid off the button: the voice message is dropped unsent.
-    private func cancelRecording() {
+    /// Let go on the button while the press counts: it goes, as a voice message when the whole press
+    /// reached `PagerPress.voice` or speech was heard, else as a page.
+    private func release(_ button: PagerButton) {
         holdTask?.cancel()
         holdTask = nil
         guard recordStart != nil else { return }
+        recordStart = nil
+        let length = pressStart.map { Date().timeIntervalSince($0) } ?? PagerPress.counts
+        pressStart = nil
+        let recorder = PagerVoiceRecorder.shared
+        let wanted = length >= PagerPress.voice || recorder.heardSpeech
+        let loudest = recorder.loudest
+        let voice = recorder.finish(keep: wanted)
+        PagerPressLog.note(length, voice == nil ? .page : .voice, loudest: loudest)
+        send(button, voice: voice)
+    }
+
+    /// The finger slid off the button while the press counted: nothing goes.
+    private func cancelPress() {
+        holdTask?.cancel()
+        holdTask = nil
+        guard recordStart != nil else { return }
+        let length = pressStart.map { Date().timeIntervalSince($0) } ?? PagerPress.counts
+        let loudest = PagerVoiceRecorder.shared.loudest
         PagerVoiceRecorder.shared.cancel()
         recordStart = nil
+        pressStart = nil
+        PagerPressLog.note(length, .canceled, loudest: loudest)
         WKInterfaceDevice.current().play(.directionDown)
         showNotice("CANCELED")
     }
 
-    /// The carousel moved or Pager closed: the hold stops, and a voice message is dropped unsent.
+    /// The carousel moved or Pager closed: the press stops, and nothing goes.
     private func endHold() {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
+        pressStart = nil
         if recordStart != nil {
             PagerVoiceRecorder.shared.cancel()
             recordStart = nil
@@ -558,6 +596,7 @@ struct PagerView: View {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
+        sentVoice = voice != nil
         phase = .sending
         Task { @MainActor in
             switch await pager.page(button, voice: voice, text: text) {

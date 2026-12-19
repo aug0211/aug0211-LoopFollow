@@ -623,6 +623,8 @@ final class WatchHub: ObservableObject {
         guard let joined, let key = WatchHubKeychain.load() else { return .failed("Not on LF Hub") }
         // A message, if any: "take 1 tab".
         let message = text.map(PagerText.clean).flatMap { $0.isEmpty ? nil : $0 }
+        // How long the presses since the last page lasted, for LF Hub's log (PagerPressLog).
+        let presses = PagerPressLog.take()
         do {
             let response: (Data, Int)
             if let voice {
@@ -633,12 +635,16 @@ final class WatchHub: ObservableObject {
                 if let message, let encoded = message.addingPercentEncoding(withAllowedCharacters: query) {
                     path += "&text=\(encoded)"
                 }
+                if let presses, let encoded = presses.addingPercentEncoding(withAllowedCharacters: query) {
+                    path += "&presses=\(encoded)"
+                }
                 response = try await Self.call("POST", path, hubURL: joined.hubURL, key: key,
                                                raw: (voice.clip, "audio/mp4"))
             } else {
                 var body: [String: Any] = ["to": target]
                 if let message { body["text"] = message }
                 if let about { body["about"] = PagerID.normalized(about) }
+                if let presses { body["presses"] = presses }
                 response = try await Self.call("POST", "/v1/pager/page", hubURL: joined.hubURL, key: key, body: body)
             }
             let (data, code) = response

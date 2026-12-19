@@ -5,7 +5,7 @@ import SwiftUI
 import WidgetKit
 
 /// Fork: the Pager complication, a round button on the watch face that opens LoopFollow on Pager, on
-/// the person who paged last, ready to push to talk or slide to page.
+/// the person who paged last, ready to push to talk.
 struct PagerShortcutWidget: Widget {
     let kind = "PagerShortcut"
 
@@ -16,7 +16,7 @@ struct PagerShortcutWidget: Widget {
                 .widgetURL(URL(string: "loopfollow://pager"))
         }
         .configurationDisplayName("Pager")
-        .description("Opens Pager: push to talk, slide to page.")
+        .description("Opens Pager: push to talk.")
         .supportedFamilies([.accessoryCircular])
     }
 }
