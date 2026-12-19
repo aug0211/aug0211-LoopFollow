@@ -933,6 +933,8 @@ private struct PagerConversationSheet: View {
             } label: {
                 Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
                     .font(.body.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -944,6 +946,8 @@ private struct PagerConversationSheet: View {
                     sendReply(PagerText.cantNow, to: message)
                 } label: {
                     Text(PagerText.cantNow)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -955,8 +959,8 @@ private struct PagerConversationSheet: View {
         .onLongPressGesture(minimumDuration: 0.35) { hold(message) }
     }
 
-    /// This person's own page, still open: to whom and what, how it is going, its countdown, ❓ to nudge,
-    /// and Cancel.
+    /// This person's own page, still open: to whom and what, how it is going, its countdown, Nudge (❓),
+    /// and Cancel Page.
     private func waitingCard(_ message: PagerMessage, me: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
@@ -974,24 +978,34 @@ private struct PagerConversationSheet: View {
                 Spacer(minLength: 4)
                 countdown(message, hex: button.color)
             }
-            HStack(spacing: 6) {
-                Button {
-                    nudge(message)
-                } label: {
-                    Label("Nudge", systemImage: "questionmark")
-                        .frame(maxWidth: .infinity)
+            // Stacked, each the card's width, as Done and Can't now are: side by side, a watch's
+            // button wraps its words.
+            Button {
+                nudge(message)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "questionmark")
+                    Text("Nudge")
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                Button(role: .destructive) {
-                    confirming = message
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Cancel Page")
+                .font(.body.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(.orange)
+            .accessibilityLabel("Nudge")
+            Button(role: .destructive) {
+                confirming = message
+            } label: {
+                Text("Cancel Page")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card))
