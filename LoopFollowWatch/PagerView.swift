@@ -771,7 +771,7 @@ private struct PagerPresetPicker: View {
 /// Fork: the message button's screen with a button's person, or Everyone, the family's: what is open
 /// now, as cards, then today's pages and messages, one line each, newest first, with how each ended.
 /// A page to this person still open shows who sent it, its countdown, and ✅ Done (I'm on it for an
-/// ask) and Can't now; this person's own still open, how it is going, its countdown, a nudge, and
+/// ask); this person's own still open, how it is going, its countdown, a nudge, and
 /// Cancel. Touch and hold anything for ✅ and ❓, Reply and the Quick Replies, or Cancel Page. At the
 /// top of today, the field to say or type a message; under today, the presets, each sending at once.
 private struct PagerConversationSheet: View {
@@ -908,8 +908,8 @@ private struct PagerConversationSheet: View {
             .padding(.leading, 6)
     }
 
-    /// A page to this person, still open: who sent it and what, its countdown, ✅ Done (I'm on it for an
-    /// ask) and Can't now.
+    /// A page to this person, still open: who sent it and what, its countdown, and ✅ Done (I'm on it for
+    /// an ask).
     private func toDoCard(_ message: PagerMessage) -> some View {
         let hex = senderColor(message) ?? PagerColors.yellow
         return VStack(alignment: .leading, spacing: 6) {
@@ -941,18 +941,6 @@ private struct PagerConversationSheet: View {
             .buttonBorderShape(.capsule)
             .tint(.green)
             .disabled(marking.contains(message.id))
-            if !message.untilTaken {
-                Button {
-                    sendReply(PagerText.cantNow, to: message)
-                } label: {
-                    Text(PagerText.cantNow)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card))
@@ -978,8 +966,7 @@ private struct PagerConversationSheet: View {
                 Spacer(minLength: 4)
                 countdown(message, hex: button.color)
             }
-            // Stacked, each the card's width, as Done and Can't now are: side by side, a watch's
-            // button wraps its words.
+            // Stacked, each the card's width: side by side, a watch's button wraps its words.
             Button {
                 nudge(message)
             } label: {

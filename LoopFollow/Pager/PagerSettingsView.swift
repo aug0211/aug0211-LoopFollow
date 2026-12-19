@@ -73,7 +73,7 @@ struct PagerSettingsView: View {
 
             Section(
                 header: Text("Presets"),
-                footer: Text("Pick a preset under Pager's button, then push, and the page carries it. Each is good for its time: after it, the page expires everywhere it went, its alert too, so nobody acts on an old one. Until someone takes it suits an ask, as I need help. Quick Replies answer a page right from its alert, after ✅ Done and Can't now.")
+                footer: Text("Pick a preset under Pager's button, then push, and the page carries it. Each is good for its time: after it, the page expires everywhere it went, its alert too, so nobody acts on an old one. Until someone takes it suits an ask, as I need help. Quick Replies answer a page right from its alert, after ✅ Done.")
             ) {
                 ForEach($stored.value.presets) { $preset in
                     Picker(selection: $preset.minutes) {
@@ -492,7 +492,7 @@ private struct PagerTextsEditor: View {
         case .messages:
             Text("Touch and hold to drag into order; the watch lists them the same way. A new one gets 5 minutes, 30 for a meal, or until someone takes it for help; change it under Settings → Pager. Dimmed words don't fit on the alert's first line after “\(name):” and show in the message below it.")
         case .replies:
-            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), shows on a page's alert, after ✅ Done and Can't now, and before Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
+            Text("The first \(PagerText.alertReplies), marked \(Image(systemName: "bell.fill")), shows on a page's alert, after ✅ Done and before Reply… to say or type anything else. Touch and hold to drag into order. Dimmed words don't fit on the alert's first line and show in the message below it.")
         }
     }
 
@@ -1957,8 +1957,8 @@ private struct PhonePagerNotice: Equatable {
 
 /// Fork: the iPhone Pager's message button, and the Mac's: what is open with a button's person, or
 /// Everyone, the family's, now, as cards, then today's pages and messages, one line each, newest first,
-/// with how each ended. A page to this person still open shows who sent it, its countdown, ✅ Done (I'm
-/// on it for an ask) and Can't now; this person's own still open, how it is going, its countdown, a
+/// with how each ended. A page to this person still open shows who sent it, its countdown, and ✅ Done
+/// (I'm on it for an ask); this person's own still open, how it is going, its countdown, a
 /// nudge and Cancel. Touch and hold, or right click on a Mac, for ✅ and ❓, the Quick Replies, Reply…,
 /// Copy and Cancel Page. The presets sit above the message field, each sending at once.
 private struct PhonePagerConversationView: View {
@@ -2086,8 +2086,8 @@ private struct PhonePagerConversationView: View {
             .padding(.leading, 4)
     }
 
-    /// A page to this person, still open: who sent it and what, its countdown, ✅ Done (I'm on it for an
-    /// ask) and Can't now.
+    /// A page to this person, still open: who sent it and what, its countdown, and ✅ Done (I'm on it for
+    /// an ask).
     private func toDoCard(_ message: PagerMessage, me: String?) -> some View {
         let hex = senderColor(message) ?? PagerColors.yellow
         return VStack(alignment: .leading, spacing: 12) {
@@ -2109,29 +2109,17 @@ private struct PhonePagerConversationView: View {
             if let seconds = message.voiceSeconds {
                 voiceRow(message, seconds: seconds)
             }
-            HStack(spacing: 10) {
-                Button {
-                    markDone(message)
-                } label: {
-                    Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .controlSize(.large)
-                .disabled(marking.contains(message.id))
-                if !message.untilTaken {
-                    Button {
-                        sendText(PagerText.cantNow, replyingTo: message)
-                    } label: {
-                        Text(PagerText.cantNow)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                }
+            Button {
+                markDone(message)
+            } label: {
+                Text(marking.contains(message.id) ? "…" : (message.untilTaken ? "I'm on it" : "Done"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .controlSize(.large)
+            .disabled(marking.contains(message.id))
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))

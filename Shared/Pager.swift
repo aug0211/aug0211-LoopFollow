@@ -807,11 +807,9 @@ enum PagerText {
     static let titleLimit = 15
     /// The longest message a page carries; LF Hub refuses longer.
     static let maxLength = 100
-    /// The Quick Replies a page's alert offers, the first in the list, after ✅ Done and Can't now and
-    /// before Reply…, to fill Apple's four buttons.
-    static let alertReplies = 1
-    /// Fork: the answer every page's alert offers after ✅ Done, which pages its sender back with it.
-    static let cantNow = "Can't now"
+    /// The Quick Replies a page's alert offers, the first in the list, after ✅ Done and before
+    /// Reply…, to fill Apple's four buttons.
+    static let alertReplies = 2
 
     /// None: the Quick Messages are the ones set under Settings → Pager.
     static let defaultMessages: [String] = []
@@ -956,14 +954,11 @@ enum PagerReplies {
 
     /// The page's alert category and the reply's, with `replies`.
     static func categories(_ replies: [String]) -> [UNNotificationCategory] {
-        var seen: Set<String> = [PagerText.cantNow]
+        var seen = Set<String>()
         let quick = replies.map(PagerText.clean).filter { !$0.isEmpty && seen.insert($0).inserted }
         let typed = UNTextInputNotificationAction(identifier: typedAction, title: "Reply…", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
-        // Fork: Can't now first, so a page can always be answered without doing it.
-        var answers = [UNNotificationAction(identifier: actionPrefix + PagerText.cantNow, title: PagerText.cantNow,
-                                            options: [])]
-        answers += quick.prefix(PagerText.alertReplies).map {
+        var answers: [UNNotificationAction] = quick.prefix(PagerText.alertReplies).map {
             UNNotificationAction(identifier: actionPrefix + $0, title: $0, options: [])
         }
         answers.append(typed)
