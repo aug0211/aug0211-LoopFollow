@@ -7,7 +7,7 @@ import SwiftUI
 import UIKit
 
 // Fork: Pager. The round Pager button, made after Walkie-Talkie's: the button's color in a soft
-// diagonal gradient, a walkie-talkie in the middle and "SLIDE TO PAGE" curved along the bottom.
+// diagonal gradient, a walkie-talkie in the middle and "HOLD TO TALK" curved along the top.
 // Sizes are fractions of the diameter, measured from Walkie-Talkie on an Apple Watch Ultra. The
 // watch's Pager page and the iPhone's preview of a button both draw it.
 
@@ -25,7 +25,8 @@ struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
     var top: String = "HOLD TO TALK"
-    var curve: String = "SLIDE TO PAGE"
+    /// Nothing while waiting: the slider beside the button says how to page.
+    var curve: String = ""
     /// Gray, for a page that did not go out.
     var failed: Bool = false
     /// Red with white letters while a voice message is recorded; white with red ones on a red button.
@@ -432,7 +433,8 @@ struct PagerGroupIcon<Avatar: View>: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Color.black, lineWidth: max(1, size * 0.045)))
                     .rotationEffect(.degrees(own.tilt))
-                    .offset(x: max(cos(angle) * out, -radius * Self.leftmost), y: sin(angle) * out)
+                    .offset(x: min(max(cos(angle) * out, -radius * Self.leftmost), size * Self.rightEdge - photo / 2),
+                            y: sin(angle) * out)
                     .allowsHitTesting(false)
             }
         }
@@ -443,17 +445,22 @@ struct PagerGroupIcon<Avatar: View>: View {
     /// leaves the screen, the icon sitting near its edge.
     static var leftmost: CGFloat { 0.6 }
 
-    /// Where the photo `index` of `count` sits: round from up and to the icon's left to its right,
-    /// in degrees, how far out by the radius, and how big. Placed by hand for each count, near and
-    /// far, big and small by turns, so no two side by side line up, as a handful dropped round it.
+    /// How far right of the icon's center a photo's right edge goes, by the icon's width: no
+    /// further, so none reaches the slider, which starts 0.735 of the icon's width right of it.
+    static var rightEdge: CGFloat { 0.64 }
+
+    /// Where the photo `index` of `count` sits: round from up and to the icon's left to up and a
+    /// little to its right, in degrees, how far out by the radius, and how big. Above the icon and
+    /// to its left, as the slider sits to its right. Placed for each count so that up to three
+    /// never touch one another, whatever each person's own scatter; four or five pile a little.
     static func spot(_ index: Int, of count: Int) -> (angle: CGFloat, reach: CGFloat, scale: CGFloat) {
         let spots: [(CGFloat, CGFloat, CGFloat)]
         switch count {
-        case ...1: spots = [(-60, 1, 1)]
-        case 2: spots = [(-122, 1.02, 1), (-38, 0.86, 0.86)]
-        case 3: spots = [(-140, 0.76, 0.92), (-86, 1.08, 1.04), (-14, 0.94, 0.84)]
-        case 4: spots = [(-138, 0.78, 0.9), (-97, 1.1, 1.02), (-50, 0.84, 0.86), (-6, 1, 0.94)]
-        default: spots = [(-140, 0.75, 0.88), (-104, 1.08, 1), (-66, 0.82, 0.84), (-34, 1.1, 0.92), (-2, 0.86, 0.8)]
+        case ...1: spots = [(-71, 1, 1)]
+        case 2: spots = [(-127, 1.02, 1), (-63, 0.99, 0.88)]
+        case 3: spots = [(-130, 1.01, 0.92), (-96, 1.71, 1), (-61, 1, 0.86)]
+        case 4: spots = [(-129, 1.12, 0.88), (-116, 1.8, 0.94), (-85, 1.45, 0.9), (-63, 0.93, 0.82)]
+        default: spots = [(-136, 1.04, 0.84), (-120, 1.66, 0.88), (-100, 2.27, 0.9), (-85, 1.45, 0.84), (-50, 1.05, 0.78)]
         }
         let spot = spots[min(max(index, 0), spots.count - 1)]
         return (angle: spot.0, reach: spot.1, scale: spot.2)
@@ -473,9 +480,9 @@ struct PagerGroupIcon<Avatar: View>: View {
         hash ^= hash >> 33
         // -1 to 1, from 16 bits of the hash each.
         func unit(_ shift: UInt64) -> Double { Double((hash >> shift) & 0xFFFF) / 65535 * 2 - 1 }
-        return (angle: CGFloat(unit(0) * 6),
-                reach: CGFloat(1 + unit(16) * 0.05),
-                scale: CGFloat(1 + unit(32) * 0.07),
+        return (angle: CGFloat(unit(0) * 3),
+                reach: CGFloat(1 + unit(16) * 0.03),
+                scale: CGFloat(1 + unit(32) * 0.05),
                 tilt: unit(48) * 10)
     }
 }

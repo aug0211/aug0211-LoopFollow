@@ -283,11 +283,12 @@ struct PagerView: View {
 
     /// What the bottom of the button says.
     private func curve(isCurrent: Bool) -> String {
-        guard isCurrent else { return "SLIDE TO PAGE" }
+        // Nothing while waiting: the slider says how to page.
+        guard isCurrent else { return "" }
         if recordStart != nil { return "LET GO TO SEND" }
         if let notice, notice.until > Date() { return notice.text }
         switch phase {
-        case .ready, .failed: return "SLIDE TO PAGE"
+        case .ready, .failed: return ""
         case .sending: return "SENDING"
         case .sent: return "PAGED"
         }
