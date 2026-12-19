@@ -7,7 +7,7 @@ import SwiftUI
 import UIKit
 
 // Fork: Pager. The round Pager button, made after Walkie-Talkie's: the button's color in a soft
-// diagonal gradient, a walkie-talkie in the middle and "TAP TO PAGE" curved along the bottom.
+// diagonal gradient, a walkie-talkie in the middle and "SLIDE TO PAGE" curved along the bottom.
 // Sizes are fractions of the diameter, measured from Walkie-Talkie on an Apple Watch Ultra. The
 // watch's Pager page and the iPhone's preview of a button both draw it.
 
@@ -25,7 +25,7 @@ struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
     var top: String = "HOLD TO TALK"
-    var curve: String = "TAP TO PAGE"
+    var curve: String = "SLIDE TO PAGE"
     /// Gray, for a page that did not go out.
     var failed: Bool = false
     /// Red with white letters while a voice message is recorded; white with red ones on a red button.
@@ -235,6 +235,78 @@ struct PagerTapbacks: View {
             .offset(x: onRight ? -size * 0.14 : size * 0.14, y: size * 0.36)
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// Fork: Pager's slide to page, on the iPhone, the Mac and the watch, as Emergency SOS's slider: the knob,
+/// in the button's color, dragged to the far end pages; let go sooner, it springs back, so a brush of
+/// the screen never pages. VoiceOver pages with its action.
+struct PagerSlider: View {
+    /// What the track says: "slide to page", or why the last page did not go.
+    let label: String
+    /// The knob's color, the button's.
+    let hex: String
+    let height: CGFloat
+    var enabled = true
+    let onSlide: () -> Void
+
+    @State private var offset: CGFloat = 0
+    @State private var slid = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let inset = height * 0.09
+            let knob = height - 2 * inset
+            let travel = max(geometry.size.width - knob - 2 * inset, 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Text(label)
+                    .font(.system(size: height * 0.36, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7 * (1 - offset / travel)))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.leading, knob + 3 * inset)
+                    .padding(.trailing, 2 * inset)
+                    .frame(maxWidth: .infinity)
+                Circle()
+                    .fill(Color(pagerHex: hex))
+                    .overlay(
+                        Image(systemName: "chevron.right.2")
+                            .font(.system(size: knob * 0.38, weight: .bold))
+                            .foregroundStyle(PagerColors.isLight(hex) ? Color.black : Color.white)
+                    )
+                    .frame(width: knob, height: knob)
+                    .offset(x: inset + offset)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard enabled, !slid else { return }
+                                offset = min(max(value.translation.width, 0), travel)
+                            }
+                            .onEnded { _ in
+                                guard enabled, !slid else { return }
+                                guard offset >= travel * 0.9 else {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { offset = 0 }
+                                    return
+                                }
+                                slid = true
+                                offset = travel
+                                onSlide()
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 700_000_000)
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { offset = 0 }
+                                    slid = false
+                                }
+                            }
+                    )
+            }
+        }
+        .frame(height: height)
+        .opacity(enabled ? 1 : 0.45)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if enabled { onSlide() } }
     }
 }
 

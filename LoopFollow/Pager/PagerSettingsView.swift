@@ -40,34 +40,8 @@ struct PagerSettingsView: View {
             }
 
             Section(
-                header: Text("Paging"),
-                footer: Text("Press a Pager button at least Press to Page to page; a shorter touch does nothing, so a brush of the button never pages. The page waits for the Undo Window, with a ring running down: tap the button again, or Undo, to take it back, or Message to write instead. Hold to Talk records a voice message: letting go on the button sends it, and sliding off the button drops it. On the watch, Double Tap pages too. These apply to this iPhone and its watch.")
-            ) {
-                Picker("Undo Window", selection: $stored.value.undoSeconds) {
-                    Text("Off").tag(0)
-                    Text("1 second").tag(1)
-                    Text("3 seconds").tag(3)
-                    Text("5 seconds").tag(5)
-                }
-                Stepper(value: $stored.value.pagePressSeconds, in: PagerSettings.pagePressRange, step: 0.1) {
-                    HStack {
-                        Text("Press to Page")
-                        Spacer()
-                        Text(String(format: "%.1f s", stored.value.pageAfter)).foregroundStyle(.secondary)
-                    }
-                }
-                Stepper(value: $stored.value.talkHoldSeconds, in: PagerSettings.talkHoldRange, step: 0.25) {
-                    HStack {
-                        Text("Hold to Talk")
-                        Spacer()
-                        Text(String(format: "%.2f s", stored.value.talkAfter)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Section(
                 header: Text("Buttons"),
-                footer: Text("Swipe up or down on the watch's Pager to switch. Pager starts on the first button, and on the person who paged you until you page them back.")
+                footer: Text("Swipe up or down on Pager to switch. Hold a button to talk: letting go on it sends the voice message, and sliding off it drops it. Slide the knob under it to page. Pager starts on the first button, and on the person who paged you until you page them back.")
             ) {
                 ForEach($stored.value.buttons) { $button in
                     NavigationLink {
@@ -773,8 +747,8 @@ enum PagerShortcuts {
     }
 
     /// Fork: "Page Mom in LoopFollow": pages one of this iPhone's Pager people, or Everyone, through LF
-    /// Hub, at once: asking Siri, or running it from Shortcuts or the Action button, is the deliberate
-    /// step a tap's undo window stands in for.
+    /// Hub, at once: asking Siri, or running it from Shortcuts or the Action button, is as deliberate a
+    /// step as Pager's slider.
     struct PagerPageIntent: AppIntent {
         static var title: LocalizedStringResource = "Page Someone"
         static var description = IntentDescription("Pages a person, or everyone, with LoopFollow's Pager.")
@@ -1189,9 +1163,9 @@ final class PhonePagerRecorder {
 }
 
 /// Fork: Pager on the iPhone, in the open space above Remote's buttons: the watch's Pager, the same
-/// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; tap to page,
-/// after the undo window, a second tap taking it back; press and hold to talk, letting go on the button
-/// to send and sliding off to drop it; the message button opens the conversation, with pages to
+/// in a square of that space as on the watch's screen. Swipe up or down to switch buttons; hold the
+/// button to talk, letting go on it to send and sliding off to drop it; slide the knob under it to page;
+/// the message button opens the conversation, with pages to
 /// mark ✅ Done and the Quick Messages; a badge counts a person's pages still open. Nothing shows, and
 /// the space stays open, without LF Hub or Pager buttons.
 struct PhonePagerArea: View {
@@ -1271,19 +1245,11 @@ private struct PhonePagerView: View {
     @State private var holdStart: Date?
     /// A voice message is being recorded.
     @State private var recordStart: Date?
-    /// The press became a voice message, so letting go sends that rather than a page.
-    @State private var pressRecorded = false
     @State private var phase: Phase = .ready
     @State private var holdTask: Task<Void, Never>?
     @State private var showMessages = false
-    /// When the press now ending began, to tell a press that pages from a brush of the button.
-    @State private var pressStart: Date?
-    /// A page waiting out its undo window.
-    @State private var pending: PhonePendingPage?
-    @State private var pendingTask: Task<Void, Never>?
-    /// A word on the button for a moment: a page taken back, or a voice message dropped.
+    /// A word on the button for a moment: a voice message dropped, or too short to send.
     @State private var notice: PhonePagerNotice?
-    @Environment(\.scenePhase) private var scenePhase
     /// The name at the top right as laid out: one line, or two for a long one.
     @State private var nameSize: CGSize = .zero
 
@@ -1298,28 +1264,31 @@ private struct PhonePagerView: View {
     private var current: PagerButton? { buttons.first { $0.target == selection } ?? buttons.first }
     /// Points on the watch's 205 pt screen, in the square.
     private var k: CGFloat { side / 205 }
-    /// The button: as on the watch in a square; in a wider area, up to 76% of the height, leaving
-    /// room each side for the message button and the dots.
+    /// The button: in the room above the slider, as large as it fits; in a wider area larger, leaving
+    /// room each side for the dots.
     private var d: CGFloat { layout.d }
-    /// How far the button sits below the middle, clear of the name above it.
+    /// How far the button sits below the middle of that room, clear of the name above it.
     private var drop: CGFloat { layout.drop }
     private var ringRoom: CGFloat { 8 * k }
+    /// The strip along the bottom, under the button, for the message button and the slider.
+    private var slideZone: CGFloat { 50 * k }
 
-    /// The name at the top right never runs over the button: where it reaches over the button's top,
+    /// The name at the top right never runs over the button or its ring: where it reaches over them,
     /// the button moves down into the room under it, and, without enough room there, grows smaller,
     /// as little as it must. A short name, clear of the button, changes nothing.
     private var layout: (d: CGFloat, drop: CGFloat) {
         let w = width ?? side
-        var size = max(side * 0.554, min(side * 0.76, w - 104 * k)).rounded()
+        let h = side - slideZone
+        var size = max(h * 0.62, min(h - 2 * ringRoom - 6 * k, w - 104 * k)).rounded()
         let nameBottom = 16 * k + nameSize.height + 5 * k
         let nameLeft = w - 17 * k - nameSize.width
         for _ in 0 ..< 24 {
-            let r = size / 2
+            let r = size / 2 + ringRoom
             let dx = max(0, nameLeft - w / 2)
-            // The button's top under the name's left edge, or its very top where the name reaches past it.
-            let needed = dx >= r || nameSize == .zero ? 0 : max(0, nameBottom - (side / 2 - (r * r - dx * dx).squareRoot()))
-            let room = max(0, side / 2 - r - ringRoom - 4 * k)
-            if needed <= room || size <= side * 0.5 { return (size, min(needed, room)) }
+            // The ring's top under the name's left edge, or its very top where the name reaches past it.
+            let needed = dx >= r || nameSize == .zero ? 0 : max(0, nameBottom - (h / 2 - (r * r - dx * dx).squareRoot()))
+            let room = max(0, h / 2 - r - 2 * k)
+            if needed <= room || size <= h * 0.5 { return (size, min(needed, room)) }
             size -= 3 * k
         }
         return (size, 0)
@@ -1351,8 +1320,18 @@ private struct PhonePagerView: View {
             .overlay(alignment: .bottom) {
                 footer.padding(.bottom, 16 * k)
             }
+            .overlay(alignment: .bottomTrailing) {
+                // Slide to page, beside the message button, out of the way of a voice message.
+                if recordStart == nil, let current {
+                    PagerSlider(label: slideLabel, hex: current.color, height: 34 * k,
+                                enabled: phase != .sending && holdStart == nil) { send(current) }
+                        .frame(width: min((width ?? side) - 74 * k, 260 * k))
+                        .padding(.trailing, 16 * k)
+                        .padding(.bottom, 14 * k)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
-                if holdStart == nil, recordStart == nil, pending == nil {
+                if holdStart == nil, recordStart == nil {
                     messageButton
                         .padding(.leading, 16 * k)
                         .padding(.bottom, 14 * k)
@@ -1382,10 +1361,6 @@ private struct PhonePagerView: View {
             .onChange(of: selection) { _, _ in
                 endHold()
                 if phase != .sending { phase = .ready }
-            }
-            // Locking the iPhone or leaving the app would hold a waiting page: it goes now.
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { pageNow() }
             }
             #if targetEnvironment(macCatalyst)
                 // On a Mac, hold Space to talk with Pager in front; letting go sends it.
@@ -1435,7 +1410,7 @@ private struct PhonePagerView: View {
             VStack(spacing: 0) {
                 ForEach(buttons) { button in
                     chip(button)
-                        .offset(y: drop)
+                        .offset(y: drop - slideZone / 2)
                         .frame(maxWidth: .infinity)
                         .frame(height: side)
                         .id(button.target)
@@ -1453,7 +1428,7 @@ private struct PhonePagerView: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $selection, anchor: .center)
-        .scrollDisabled(recordStart != nil || pending != nil)
+        .scrollDisabled(recordStart != nil)
         // A longer or shorter name moves the button smoothly.
         .animation(.easeOut(duration: 0.2), value: nameSize)
     }
@@ -1464,11 +1439,8 @@ private struct PhonePagerView: View {
             if !isCurrent {
                 withAnimation { selection = button.target }
             } else if recordStart != nil {
+                // Let go on the button: the voice message goes. A tap alone does nothing.
                 finishRecording(button)
-            } else if pending?.target == button.target {
-                undoPage()
-            } else if pressLongEnough(), !pressRecorded, phase != .sending {
-                pageSoon(button)
             }
         } label: {
             face(button, isCurrent: isCurrent)
@@ -1517,21 +1489,24 @@ private struct PhonePagerView: View {
     private func top(isCurrent: Bool) -> String {
         guard isCurrent else { return "HOLD TO TALK" }
         if recordStart != nil { return "RECORDING" }
-        if pending != nil { return "PAGING" }
-        return phase == .ready ? "HOLD TO TALK" : ""
+        return phase == .sending || phase == .sent ? "" : "HOLD TO TALK"
     }
 
     private func curve(isCurrent: Bool) -> String {
-        guard isCurrent else { return "TAP TO PAGE" }
+        guard isCurrent else { return "SLIDE TO PAGE" }
         if recordStart != nil { return "LET GO TO SEND" }
-        if pending != nil { return "TAP TO UNDO" }
         if let notice, notice.until > Date() { return notice.text }
         switch phase {
-        case .ready: return "TAP TO PAGE"
+        case .ready, .failed: return "SLIDE TO PAGE"
         case .sending: return "SENDING"
         case .sent: return "PAGED"
-        case .failed: return "TAP TO RETRY"
         }
+    }
+
+    /// What the slider says: how to page, or why the last page did not go, sliding again to retry.
+    private var slideLabel: String {
+        if case let .failed(why) = phase { return why }
+        return "slide to page"
     }
 
     @ViewBuilder
@@ -1558,74 +1533,42 @@ private struct PhonePagerView: View {
         }
     }
 
-    /// Around the middle button: red, quickly, as a press turns to talking; then over the longest a
-    /// message can be while it records; running down while a tapped page waits to be taken back; and
-    /// full while the page goes out.
+    /// Around the middle button while a voice message records: filling over the longest one can be.
     @ViewBuilder
     private var ring: some View {
         if let recordStart {
             progressRing(from: recordStart, over: PhonePagerRecorder.longest)
-        } else if let holdStart {
-            progressRing(from: holdStart, over: settings.talkAfter, color: .red)
-        } else if let pending {
-            progressRing(from: pending.start, over: pending.seconds, runsDown: true)
-        } else if phase == .sending || phase == .sent {
-            Circle().stroke(.white, lineWidth: 4 * k).padding(2 * k)
         }
     }
 
-    private func progressRing(from start: Date, over seconds: TimeInterval, color: Color = .white,
-                              runsDown: Bool = false) -> some View
-    {
+    private func progressRing(from start: Date, over seconds: TimeInterval) -> some View {
         TimelineView(.animation) { context in
             let progress = min(max(context.date.timeIntervalSince(start) / seconds, 0), 1)
             ZStack {
                 Circle().stroke(.white.opacity(0.16), lineWidth: 4 * k)
-                Circle().trim(from: 0, to: runsDown ? 1 - progress : progress)
-                    .stroke(color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+                Circle().trim(from: 0, to: progress)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             .padding(2 * k)
         }
     }
 
-    /// Undo and Message while a tapped page waits; how to drop a voice message while it records; why
-    /// a page did not go out.
+    /// While a voice message records, in the slider's place: how to drop it. Why a page did not go
+    /// out shows in the slider.
     @ViewBuilder
     private var footer: some View {
-        if pending != nil {
-            HStack(spacing: 8 * k) {
-                Button("Undo") { undoPage() }
-                Button("Message") { messageInstead() }
-            }
-            .font(.system(size: 13 * k, weight: .semibold))
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .tint(.white)
-        } else if recordStart != nil {
+        if recordStart != nil {
             Text("Slide off to cancel")
                 .font(.system(size: 13 * k))
                 .foregroundStyle(.secondary)
-                .allowsHitTesting(false)
-        } else if case let .failed(why) = phase {
-            Text(why)
-                .font(.system(size: 13 * k))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                // Over the button's lower edge when the button is big.
-                .padding(.horizontal, 8 * k)
-                .padding(.vertical, 3 * k)
-                .background(Capsule().fill(Color.black.opacity(0.8)))
-                .padding(.horizontal, 44 * k)
                 .allowsHitTesting(false)
         }
     }
 
     private var messageButton: some View {
         Button {
-            messageInstead()
+            showMessages = true
         } label: {
             // The same chat button, in the same place, on every page, so it stays put as the pages
             // turn. On Everyone, the family's photos sit round it, as Messages shows a group.
@@ -1660,20 +1603,17 @@ private struct PhonePagerView: View {
 
     // MARK: Holding
 
-    /// The press begins: held past `PagerSettings.talkAfter`, it records, with a firm tap to say talk
-    /// now; let go sooner, the button's action pages, if it lasted past `pageAfter`.
+    /// The press begins: held past `PagerHold.talk`, it records, with a firm tap to say talk now. Let
+    /// go sooner, it was a tap, which does nothing: the slider pages.
     private func pressBegan(_ button: PagerButton) {
-        guard holdStart == nil, recordStart == nil, pending == nil, phase != .sending else { return }
-        pressRecorded = false
+        guard holdStart == nil, recordStart == nil, phase != .sending else { return }
         notice = nil
         if case .failed = phase { phase = .ready }
         let start = Date()
         holdStart = start
-        pressStart = start
         holdTask?.cancel()
-        let talkAfter = settings.talkAfter
         holdTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(talkAfter * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(PagerHold.talk * 1_000_000_000))
             guard !Task.isCancelled, holdStart == start else { return }
             startRecording(button)
         }
@@ -1686,76 +1626,12 @@ private struct PhonePagerView: View {
         holdTask?.cancel()
         holdTask = nil
         holdStart = nil
-        // A press that recorded never pages: its let-go comes first, then it is forgotten.
-        if pressRecorded {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                if holdStart == nil, recordStart == nil { pressRecorded = false }
-            }
-        }
         guard let started = recordStart else { return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(PagerHold.slideOff * 1_000_000_000))
             guard recordStart == started else { return }
             cancelRecording()
         }
-    }
-
-    /// The press now ending lasted long enough to page, past `PagerSettings.pageAfter`; a shorter one
-    /// is let go of unnoticed, so a brush of the button never pages. Double Tap and VoiceOver press no
-    /// button to time, so they page.
-    private func pressLongEnough() -> Bool {
-        defer { pressStart = nil }
-        guard let pressStart else { return true }
-        return Date().timeIntervalSince(pressStart) >= settings.pageAfter
-    }
-
-    /// A press that pages: the page goes once the undo window runs out, or at once with none.
-    /// Meanwhile a second tap, or Undo, takes it back, and Message writes to the person instead.
-    private func pageSoon(_ button: PagerButton) {
-        let seconds = TimeInterval(settings.undo)
-        guard seconds > 0 else {
-            send(button)
-            return
-        }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let waiting = PhonePendingPage(target: button.target, start: Date(), seconds: seconds)
-        pending = waiting
-        pendingTask?.cancel()
-        pendingTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, pending == waiting else { return }
-            pageNow()
-        }
-    }
-
-    /// The waiting page goes now: its window ran out, or the app went to the background.
-    private func pageNow() {
-        guard let waiting = pending else { return }
-        pendingTask?.cancel()
-        pendingTask = nil
-        pending = nil
-        guard let button = buttons.first(where: { $0.target == waiting.target }) else { return }
-        send(button)
-    }
-
-    /// Takes back the page still waiting; it never went.
-    private func undoPage() {
-        guard pending != nil else { return }
-        pendingTask?.cancel()
-        pendingTask = nil
-        pending = nil
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        showNotice("TAKEN BACK")
-    }
-
-    /// The message button, or Message under a waiting page: the page waiting, if any, is taken back
-    /// quietly, and the conversation opens to write to them.
-    private func messageInstead() {
-        pendingTask?.cancel()
-        pendingTask = nil
-        pending = nil
-        showMessages = true
     }
 
     /// A word on the button's lower edge for a moment.
@@ -1771,8 +1647,6 @@ private struct PhonePagerView: View {
     private func startRecording(_ button: PagerButton) {
         holdTask = nil
         holdStart = nil
-        pressStart = nil
-        pressRecorded = true
         guard PhonePagerRecorder.shared.microphoneGranted else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             phase = .failed("Allow the microphone for LoopFollow in iPhone Settings")
@@ -1816,8 +1690,7 @@ private struct PhonePagerView: View {
         showNotice("CANCELED")
     }
 
-    /// The carousel moved or Pager closed: the hold stops, and a voice message is dropped unsent. A
-    /// page waiting out its undo window still goes.
+    /// The carousel moved or Pager closed: the hold stops, and a voice message is dropped unsent.
     private func endHold() {
         holdTask?.cancel()
         holdTask = nil
@@ -1846,13 +1719,6 @@ private struct PhonePagerView: View {
             }
         }
     }
-}
-
-/// Fork: a page from a tap on the iPhone's Pager, waiting out its undo window.
-private struct PhonePendingPage: Equatable {
-    let target: String
-    let start: Date
-    let seconds: TimeInterval
 }
 
 /// Fork: a word on the iPhone's Pager button for a moment.
