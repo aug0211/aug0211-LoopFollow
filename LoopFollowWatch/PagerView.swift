@@ -615,6 +615,7 @@ private struct PressReporting: ButtonStyle {
 private struct PagerConversationSheet: View {
     @ObservedObject private var pager = WatchPager.shared
     @ObservedObject private var photos = WatchPeoplePhotos.shared
+    @ObservedObject private var player = WatchPagerChatPlayer.shared
     @Environment(\.scenePhase) private var scenePhase
     let button: PagerButton
     /// The button's name.
@@ -818,9 +819,7 @@ private struct PagerConversationSheet: View {
         let hex = mine ? nil : senderColor(message)
         let fill = mine ? Color.blue : hex.map { Color(pagerHex: $0) } ?? Self.gray
         let ink = mine ? Color.white : hex.map { PagerColors.isLight($0) ? Color.black : Color.white } ?? Color.white
-        return Text(bubbleText(message))
-            .font(.body)
-            .foregroundStyle(ink)
+        return bubbleContent(message, ink: ink)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .background(PagerBubbleShape(mine: mine, tail: tail).fill(fill))
@@ -836,6 +835,28 @@ private struct PagerConversationSheet: View {
                 }
             }
             .opacity(message.isCanceled ? 0.45 : 1)
+    }
+
+    /// What the bubble shows: a voice message, to play, over its message if it has one; or the
+    /// message; or that it paged.
+    @ViewBuilder
+    private func bubbleContent(_ message: PagerMessage, ink: Color) -> some View {
+        if let seconds = message.voiceSeconds {
+            VStack(alignment: .leading, spacing: 5) {
+                PagerVoiceRow(phase: player.phase(message.id), seconds: seconds, ink: ink, size: 24, width: 50) {
+                    player.toggle(message)
+                }
+                if let text = message.text, !text.isEmpty {
+                    Text(text)
+                        .font(.body)
+                        .foregroundStyle(ink)
+                }
+            }
+        } else {
+            Text(bubbleText(message))
+                .font(.body)
+                .foregroundStyle(ink)
+        }
     }
 
     /// What the bubble says: the message, a voice message with its length, or that it paged.

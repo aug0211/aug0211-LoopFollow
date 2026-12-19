@@ -238,6 +238,96 @@ struct PagerTapbacks: View {
     }
 }
 
+/// Fork: a voice message in a chat bubble, as Messages shows one, on the iPhone, the Mac and the watch:
+/// ▶︎ to play it and ■ to stop, a bar that fills as it plays, and its length, counting down while it
+/// plays. The device's own player plays it (PhonePagerChatPlayer, WatchPagerChatPlayer); this draws it.
+struct PagerVoiceRow: View {
+    enum Phase: Equatable {
+        case idle
+        /// Its clip is on its way from LF Hub.
+        case loading
+        /// Playing since `start`, for `length` seconds.
+        case playing(start: Date, length: TimeInterval)
+        /// It could not play: LF Hub could not be reached, or no longer has it. A tap tries again.
+        case failed
+    }
+
+    let phase: Phase
+    /// Its length, in whole seconds, as LF Hub lists it.
+    let seconds: Int
+    /// The bubble's text color.
+    let ink: Color
+    /// The play button's diameter.
+    let size: CGFloat
+    /// The bar's width.
+    let width: CGFloat
+    let toggle: () -> Void
+
+    private var playing: (start: Date, length: TimeInterval)? {
+        if case let .playing(start, length) = phase { return (start, length) }
+        return nil
+    }
+
+    var body: some View {
+        let label: String = playing == nil ? "Play voice message, \(seconds) seconds" : "Stop voice message"
+        HStack(spacing: size * 0.32) {
+            Button(action: toggle) {
+                ZStack {
+                    Circle().fill(ink.opacity(0.22))
+                    icon
+                }
+                .frame(width: size, height: size)
+                .foregroundStyle(ink)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: playing == nil)) { context in
+                let elapsed = playing.map { min(max(context.date.timeIntervalSince($0.start), 0), $0.length) } ?? 0
+                let length = playing?.length ?? Double(seconds)
+                HStack(spacing: size * 0.3) {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(ink.opacity(0.3))
+                        Capsule().fill(ink)
+                            .frame(width: length > 0 ? width * elapsed / length : 0)
+                    }
+                    .frame(width: width, height: max(3, size * 0.12))
+                    Text(Self.clock(playing == nil ? Double(seconds) : length - elapsed))
+                        .font(.system(size: size * 0.42, weight: .medium).monospacedDigit())
+                        .foregroundStyle(ink)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        switch phase {
+        case .loading:
+            ProgressView()
+                .tint(ink)
+                .scaleEffect(0.7)
+        case .playing:
+            Image(systemName: "stop.fill")
+                .font(.system(size: size * 0.36, weight: .bold))
+        case .failed:
+            Image(systemName: "exclamationmark")
+                .font(.system(size: size * 0.42, weight: .bold))
+        case .idle:
+            Image(systemName: "play.fill")
+                .font(.system(size: size * 0.4, weight: .bold))
+                .offset(x: size * 0.04)
+        }
+    }
+
+    /// "0:07": seconds as a clock reads them, whole seconds rounded up.
+    static func clock(_ seconds: TimeInterval) -> String {
+        let whole = max(0, Int(seconds.rounded(.up)))
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
 /// Fork: Everyone's message button on Pager: the chat icon, with the family around it in small
 /// circles, as Messages shows a group. `avatar` draws one person, by their hub id, at a side.
 struct PagerGroupIcon<Avatar: View>: View {

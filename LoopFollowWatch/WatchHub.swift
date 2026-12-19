@@ -768,6 +768,17 @@ final class WatchHub: ObservableObject {
         return answer.0
     }
 
+    /// Fork: a Pager message's voice clip, for the chat to play; nil when LF Hub no longer has it or
+    /// can't be reached.
+    func pagerVoice(_ id: String) async -> Data? {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("GET", "/v1/pager/messages/\(id.lowercased())/voice",
+                                                hubURL: joined.hubURL, key: key),
+              answer.1 == 200, !answer.0.isEmpty
+        else { return nil }
+        return answer.0
+    }
+
     /// Fork: the conversation once Pager changes past `since`, LF Hub holding the request up to `wait`
     /// seconds, with the change it is as of; `.same` when nothing changed; nil when LF Hub can't be
     /// reached. Without `since`, at once.

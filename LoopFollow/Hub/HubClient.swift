@@ -1902,6 +1902,11 @@ extension HubClient {
         try Self.decoder.decode(Users.self, from: await send("GET", "/v1/users"))
     }
 
+    /// Fork: a Pager message's voice clip, for the chat to play; nil once LF Hub no longer has it.
+    func pagerVoice(_ id: String) async throws -> Data? {
+        try await optionalData("/v1/pager/messages/\(id.lowercased())/voice")
+    }
+
     /// The user's photo on LF Hub, a JPEG.
     func userPhoto(_ id: UUID) async throws -> Data {
         try await send("GET", "/v1/users/\(id.uuidString.lowercased())/photo")

@@ -66,6 +66,8 @@ struct MoreMenuView: View {
                 route.destination
             }
         }
+        // Fork: an opened Pager alert opens Remote, where its chat is, when Remote is here in the Menu
+        .onReceive(PhonePagerRoute.shared.$remoteInMenu) { if $0 { PhonePagerRoute.shared.remoteInMenu = false; pendingRoute = .remote } }
     }
 
     // MARK: - Menu content
