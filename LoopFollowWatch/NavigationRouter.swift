@@ -28,6 +28,7 @@ class NavigationRouter: ObservableObject {
         case "meal": navigateTo(.meal)
         case "override": navigateTo(.override)
         case "temptarget": navigateTo(.tempTarget)
+        case "pager": activeTab = WatchPager.tab // Fork: the Pager complication
         default:
             // "open" or unknown — stay on main graph (tab 0)
             activeTab = 0

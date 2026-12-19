@@ -1,6 +1,7 @@
 // LoopFollow
 // WatchPager.swift
 
+import AppIntents
 import AVFoundation
 import SwiftUI
 import UserNotifications
@@ -51,9 +52,12 @@ final class WatchPager: ObservableObject {
     func receive(settings new: PagerSettings?) {
         guard let new, new != settings else { return }
         let repliesChanged = new.replies != settings.replies
+        let buttonsChanged = new.buttons != settings.buttons
         settings = new
         PagerAppGroup.settings = new
         if repliesChanged { PagerReplies.register(WatchPagerAlerts.categories) }
+        // Siri and the Action button learn the people as they change.
+        if buttonsChanged { WatchPagerShortcuts.updateAppShortcutParameters() }
     }
 
     /// Reads this person's pages and replies of the last day from LF Hub again; a read asked for while
@@ -517,6 +521,77 @@ final class PagerVoiceRecorder {
 
     private func deactivate() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Fork: a person Pager pages, for Siri, Shortcuts and the Ultra's Action button: one of the watch's
+/// Pager buttons, a person or Everyone.
+struct WatchPagerPersonEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Pager Person"
+    static var defaultQuery = WatchPagerPersonQuery()
+
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+}
+
+struct WatchPagerPersonQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [WatchPagerPersonEntity] {
+        await Self.people().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [WatchPagerPersonEntity] {
+        await Self.people()
+    }
+
+    @MainActor
+    private static func people() -> [WatchPagerPersonEntity] {
+        WatchPager.shared.settings.buttons.map { button in
+            WatchPagerPersonEntity(id: button.target, name: button.label.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+}
+
+/// Fork: "Page Mom in LoopFollow" on the watch: pages one of its Pager people, or Everyone, at once,
+/// from Siri, a shortcut, or the Action button set to run one, with a hand full.
+struct WatchPagerPageIntent: AppIntent {
+    static var title: LocalizedStringResource = "Page Someone"
+    static var description = IntentDescription("Pages a person, or everyone, with LoopFollow's Pager.")
+
+    @Parameter(title: "Person", requestValueDialog: "Who should LoopFollow page?")
+    var person: WatchPagerPersonEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Page \(\.$person)")
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let target = person.id
+        guard let button = await MainActor.run(body: { WatchPager.shared.settings.buttons.first { $0.target == target } })
+        else {
+            return .result(dialog: "\(person.name) isn't on this watch's Pager.")
+        }
+        switch await WatchPager.shared.page(button) {
+        case .sent:
+            return .result(dialog: "Paged \(person.name).")
+        case let .failed(why):
+            return .result(dialog: "Couldn't page \(person.name). \(why)")
+        }
+    }
+}
+
+/// Fork: the watch app's App Shortcuts: Pager, for Siri and the Action button.
+struct WatchPagerShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: WatchPagerPageIntent(),
+            phrases: ["Page \(\.$person) in \(.applicationName)", "Page someone in \(.applicationName)"],
+            shortTitle: "Page Someone",
+            systemImageName: "antenna.radiowaves.left.and.right"
+        )
     }
 }
 

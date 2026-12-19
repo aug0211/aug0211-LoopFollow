@@ -27,30 +27,31 @@ struct PagerButton: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Pager on one phone and its watch: how long a button is held for a voice message, the buttons,
+/// Pager on one phone and its watch: how long a tapped page waits to be taken back, the buttons,
 /// the first being where Pager starts, and the Quick Messages and Quick Replies, in the order they
 /// show.
 struct PagerSettings: Codable, Equatable {
-    /// How long a button is held before a voice message records; a page takes 1 second
-    /// (`PagerHold.page`), so this is longer.
-    var holdSeconds: Int = 3
+    /// How long a page from a tap waits before it goes, so a tap by mistake can be taken back; 0
+    /// sends it at once (`PagerHold`).
+    var undoSeconds: Int = 3
     var buttons: [PagerButton] = [PagerButton(target: PagerButton.everyone, label: "Everyone", color: PagerColors.purple)]
     /// Sent with a page from Pager's message button.
     var messages: [String] = PagerText.defaultMessages
     /// Answer a page from its alert, the first `PagerText.alertReplies` of them.
     var replies: [String] = PagerText.defaultReplies
 
-    static let holdRange = 2 ... 10
+    /// The undo windows Settings → Pager offers: off, 3 seconds, 5 seconds.
+    static let undoChoices = [0, 3, 5]
 
     private enum CodingKeys: String, CodingKey {
-        case holdSeconds, buttons, messages, replies
+        case undoSeconds, buttons, messages, replies
     }
 
     /// Settings saved before a key existed take its default.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = PagerSettings()
-        holdSeconds = try container.decodeIfPresent(Int.self, forKey: .holdSeconds) ?? defaults.holdSeconds
+        undoSeconds = try container.decodeIfPresent(Int.self, forKey: .undoSeconds) ?? defaults.undoSeconds
         buttons = try container.decodeIfPresent([PagerButton].self, forKey: .buttons) ?? defaults.buttons
         // "All" is "Everyone" now, the family's group chat.
         for index in buttons.indices where buttons[index].pagesEveryone && buttons[index].label == "All" {
@@ -60,7 +61,8 @@ struct PagerSettings: Codable, Equatable {
         replies = try container.decodeIfPresent([String].self, forKey: .replies) ?? defaults.replies
     }
 
-    var hold: Int { min(max(holdSeconds, Self.holdRange.lowerBound), Self.holdRange.upperBound) }
+    /// The undo window, in seconds; one not offered is taken as 3.
+    var undo: Int { Self.undoChoices.contains(undoSeconds) ? undoSeconds : 3 }
 
     /// The label of the person's button, for "Dad paged you": their user's name on LF Hub, which the
     /// button follows (`followNames`); nil without a button for them.
@@ -209,42 +211,16 @@ struct PagerColor: Identifiable, Equatable {
     var id: String { hex }
 }
 
-/// Holding a Pager button, on the watch and on the iPhone: held 1 second, letting go pages; held on
-/// to the voice hold (`PagerSettings.hold`), a voice message records. A tap does nothing, so a page
-/// never goes by accident. Taps on the wrist lead up to each mark, closer together and, where the
-/// device can, stronger as it nears, like a spring winding up, so the hand knows how far along the
-/// hold is; each mark has its own.
+/// Fork: Pager's press, as Walkie-Talkie's and WhatsApp's: a tap pages, after the undo window
+/// (`PagerSettings.undoSeconds`), and a second tap while it waits takes it back. Held past `talk`, the
+/// button records a voice message instead: letting go on the button sends it, and sliding off the
+/// button drops it. Nothing to count, and a voice message starts almost at once.
 enum PagerHold {
-    /// Holding this long pages, once let go.
-    static let page: TimeInterval = 1
-
-    enum Beat: Equatable {
-        /// A tap on the way to a mark, of this strength, from 0 to 1.
-        case tick(Double)
-        /// Held long enough to page.
-        case page
-        /// Held long enough for a voice message.
-        case voice
-    }
-
-    /// Where the taps fall on the way to a mark, as parts of the way there, and how strong each is.
-    private static let windUp: [(at: Double, strength: Double)] = [(0.3, 0.35), (0.55, 0.5), (0.75, 0.7), (0.9, 0.9)]
-
-    /// The hold's beats, by seconds into it: a first tap at once, the wind-up to the page and the
-    /// page's mark at 1 second, then the wind-up to the voice message and its mark at `voiceAfter`.
-    static func beats(voiceAfter: TimeInterval) -> [(at: TimeInterval, beat: Beat)] {
-        var beats: [(at: TimeInterval, beat: Beat)] = [(at: 0, beat: .tick(0.25))]
-        for step in windUp {
-            beats.append((at: page * step.at, beat: .tick(step.strength)))
-        }
-        beats.append((at: page, beat: .page))
-        let span = max(voiceAfter - page, 0.5)
-        for step in windUp {
-            beats.append((at: page + span * step.at, beat: .tick(step.strength)))
-        }
-        beats.append((at: page + span, beat: .voice))
-        return beats
-    }
+    /// Held this long, a press records rather than pages: about the feel of the system's long press.
+    static let talk: TimeInterval = 0.3
+    /// After the finger leaves the button while recording, how long to wait for the let-go on it that
+    /// sends; without one, the finger slid off and the message is dropped.
+    static let slideOff: TimeInterval = 0.15
 }
 
 enum PagerID {

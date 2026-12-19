@@ -7,7 +7,7 @@ import SwiftUI
 import UIKit
 
 // Fork: Pager. The round Pager button, made after Walkie-Talkie's: the button's color in a soft
-// diagonal gradient, a walkie-talkie in the middle and "HOLD TO PAGE" curved along the bottom.
+// diagonal gradient, a walkie-talkie in the middle and "TAP TO PAGE" curved along the bottom.
 // Sizes are fractions of the diameter, measured from Walkie-Talkie on an Apple Watch Ultra. The
 // watch's Pager page and the iPhone's preview of a button both draw it.
 
@@ -24,7 +24,7 @@ extension Color {
 struct PagerFace<Middle: View>: View {
     let hex: String
     let diameter: CGFloat
-    var top: String = "HOLD FOR VOICE"
+    var top: String = "HOLD TO TALK"
     var curve: String = "TAP TO PAGE"
     /// Gray, for a page that did not go out.
     var failed: Bool = false

@@ -54,6 +54,7 @@ struct LoopFollowWidgetBundle: WidgetBundle {
         MealShortcutWidget()
         OverrideShortcutWidget()
         TempTargetShortcutWidget()
+        PagerShortcutWidget() // Fork: opens Pager
         #if os(iOS)
             BGLiveActivityWidget()
         #endif

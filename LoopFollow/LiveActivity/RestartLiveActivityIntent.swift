@@ -49,6 +49,12 @@
                 shortTitle: "Turn Off Speak BG",
                 systemImageName: "speaker.slash"
             )
+            AppShortcut( // Fork: Pager, by Siri, Shortcuts or the Action button
+                intent: PagerPageIntent(),
+                phrases: ["Page \(\.$person) in \(.applicationName)", "Page someone in \(.applicationName)"],
+                shortTitle: "Page Someone",
+                systemImageName: "antenna.radiowaves.left.and.right"
+            )
         }
     }
 #endif
