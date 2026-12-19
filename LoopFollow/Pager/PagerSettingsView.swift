@@ -1368,25 +1368,13 @@ private struct PhonePagerView: View {
         Button {
             showMessages = true
         } label: {
-            if let current, !current.pagesEveryone {
-                // The person's photo, as Messages shows whom a chat is with, and a bubble on it.
-                SenderAvatarView(name: name(current), size: 34 * k, fallbackColor: PagerSettingsView.color(current.color))
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "text.bubble.fill")
-                            .font(.system(size: 9 * k, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(3 * k)
-                            .background(Circle().fill(Color.black))
-                            .offset(x: 4 * k, y: 4 * k)
-                    }
-            } else {
-                // Everyone: the family's photos around the chat icon, as Messages shows a group.
-                let people = buttons.filter { !$0.pagesEveryone }
-                PagerGroupIcon(ids: people.map(\.target), size: 34 * k) { id, side in
-                    let person = people.first { $0.target == id }
-                    SenderAvatarView(name: person.map(name) ?? "", size: side,
-                                     fallbackColor: PagerSettingsView.color(person?.color ?? PagerColors.purple))
-                }
+            // The same chat button, in the same place, on every page, so it stays put as the pages
+            // turn. On Everyone, the family's photos sit round it, as Messages shows a group.
+            let people = current?.pagesEveryone == true ? buttons.filter { !$0.pagesEveryone } : []
+            PagerGroupIcon(ids: people.map(\.target), size: 34 * k) { id, side in
+                let person = people.first { $0.target == id }
+                SenderAvatarView(name: person.map(name) ?? "", size: side,
+                                 fallbackColor: PagerSettingsView.color(person?.color ?? PagerColors.purple))
             }
         }
         .buttonStyle(.plain)

@@ -387,25 +387,11 @@ struct PagerView: View {
         Button {
             showMessages = true
         } label: {
-            if let current, !current.pagesEveryone {
-                // The person's photo, as Messages shows whom a chat is with, and a bubble on it.
-                personPhoto(current, id: current.target, side: 34)
-                    .frame(width: 34, height: 34)
-                    .clipShape(Circle())
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "text.bubble.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(3)
-                            .background(Circle().fill(Color.black))
-                            .offset(x: 4, y: 4)
-                    }
-            } else {
-                // Everyone: the family's photos around the chat icon, as Messages shows a group.
-                let people = buttons.filter { !$0.pagesEveryone }
-                PagerGroupIcon(ids: people.map(\.target), size: 34) { id, side in
-                    personPhoto(people.first { $0.target == id }, id: id, side: side)
-                }
+            // The same chat button, in the same place, on every page, so it stays put as the pages
+            // turn. On Everyone, the family's photos sit round it, as Messages shows a group.
+            let people = current?.pagesEveryone == true ? buttons.filter { !$0.pagesEveryone } : []
+            PagerGroupIcon(ids: people.map(\.target), size: 34) { id, side in
+                personPhoto(people.first { $0.target == id }, id: id, side: side)
             }
         }
         .buttonStyle(.plain)
