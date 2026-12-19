@@ -43,6 +43,7 @@ struct GeneralSettingsView: View {
         Form {
             Section {
                 Toggle("Display App Badge", isOn: $appBadge.value)
+                PagerBadgePicker(hubMode: hubMode) // Fork: BG or unread pages, in LF Hub mode
                 Toggle("Persistent Notification", isOn: $persistentNotification.value)
             } header: {
                 Text("App Settings")

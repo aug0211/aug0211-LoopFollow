@@ -716,6 +716,45 @@ final class PhonePager {
     }
 }
 
+/// Fork: what the app's badge shows in LF Hub mode, on this iPhone or Mac: BG, or this person's
+/// unread pages and messages across their chats. LF Hub sets the badge either way; the choice goes
+/// to it with the client settings (`lfBadge`), and it sends the count as Pager changes.
+enum PagerBadge {
+    enum Shows: String, Codable, CaseIterable {
+        case bg
+        case pager
+    }
+
+    private static let storeKey = "appBadgeShows"
+    private static let clientSettingKey = "lfBadge"
+
+    static let shows = StorageValue<Shows>(key: storeKey, defaultValue: .bg)
+
+    /// For HubClient.currentClientSettings(), which may run off the main thread: read from the
+    /// defaults as StorageValue keeps it.
+    static func addClientSetting(to settings: inout [String: Any]) {
+        let stored = UserDefaults.standard.data(forKey: storeKey).flatMap { try? JSONDecoder().decode(Shows.self, from: $0) }
+        settings[clientSettingKey] = (stored ?? .bg).rawValue
+    }
+}
+
+/// Fork: under Display App Badge, in LF Hub mode with Pager: whether the badge shows BG or the unread
+/// pages across this person's chats.
+struct PagerBadgePicker: View {
+    let hubMode: Bool
+    @ObservedObject private var appBadge = Storage.shared.appBadge
+    @ObservedObject private var shows = PagerBadge.shows
+
+    var body: some View {
+        if hubMode, appBadge.value, HubClient.shared.pagerAvailable {
+            Picker("Badge Shows", selection: $shows.value) {
+                Text("BG").tag(PagerBadge.Shows.bg)
+                Text("Unread Pages").tag(PagerBadge.Shows.pager)
+            }
+        }
+    }
+}
+
 /// Fork: a Pager alert opened on the iPhone or the Mac opens LoopFollow on its chat, as a message's
 /// notification opens its conversation in Messages: Remote, where Pager is, from its tab or from the
 /// Menu, and the conversation the alert belongs in (PagerConversation.chat(for:)).
