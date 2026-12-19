@@ -1364,11 +1364,6 @@ private struct PhonePagerView: View {
     @State private var recordStart: Date?
     /// When the touch that now counts began, to tell a page from a voice message.
     @State private var pressStart: Date?
-    /// The button touched, as the touch begins: the button's own pressed state comes late in the
-    /// carousel, and for a quick tap not at all.
-    @GestureState private var touched: String?
-    /// The touch has been seen this way, so the pressed state is not needed for it.
-    @State private var touchesSeen = false
     /// What went last: a voice message, or a page.
     @State private var sentVoice = false
     /// What the next page carries: a preset; nil for a page alone. It goes back to nil once a page
@@ -1505,17 +1500,6 @@ private struct PhonePagerView: View {
                 endHold()
                 if phase != .sending { phase = .ready }
             }
-            .onChange(of: touched) { old, new in
-                guard let current else { return }
-                if new == current.target {
-                    touchesSeen = true
-                    pressBegan(current)
-                } else if old == current.target, recordStart == nil {
-                    // Let go, or moved, before the press counted. Once it counts, the button's own
-                    // pressed state tells a let-go on it from a slide off it.
-                    pressEnded(current)
-                }
-            }
             #if targetEnvironment(macCatalyst)
                 // On a Mac, Space with Pager in front is the button: a tap of it sends nothing, held a
                 // moment it chirps and records, and letting go sends.
@@ -1607,19 +1591,16 @@ private struct PhonePagerView: View {
                 .padding(ringRoom)
                 .overlay { if isCurrent { ring } }
         }
+        // The button's own pressed state is the press. No gesture goes on the button: one would keep
+        // a swipe that starts on it from turning the carousel.
         .buttonStyle(PhonePressReporting { pressed in
             guard isCurrent else { return }
             if pressed {
-                if !touchesSeen { pressBegan(button) }
+                pressBegan(button)
             } else {
                 pressEnded(button)
             }
         })
-        // The touch itself, as it begins; moving 10 points ends it, and the carousel turns.
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 3600, maximumDistance: 10)
-                .updating($touched) { down, state, _ in state = down ? button.target : nil }
-        )
         .frame(width: d + 2 * ringRoom, height: d + 2 * ringRoom)
     }
 
