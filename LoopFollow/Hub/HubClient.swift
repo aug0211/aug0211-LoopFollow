@@ -853,8 +853,8 @@ final class HubClient {
     }
 
     /// Fork: Pager. This phone's person read these pages and replies, so their senders see them read.
-    func pagerRead(_ ids: [String]) async throws {
-        _ = try await send("POST", "/v1/pager/read", body: ["ids": ids.map { PagerID.normalized($0) }])
+    func pagerRead(_ ids: [String], via: String) async throws {
+        _ = try await send("POST", "/v1/pager/read", body: ["ids": ids.map { PagerID.normalized($0) }, "via": via] as [String: Any])
     }
 
     /// Fork: Pager. This phone's person's tapback on a message, in place of theirs there; nil takes it off.

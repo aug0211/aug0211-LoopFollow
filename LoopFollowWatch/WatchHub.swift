@@ -748,10 +748,10 @@ final class WatchHub: ObservableObject {
         return answer.1 == 204
     }
 
-    func read(ids: [String]) async -> Bool {
+    func read(ids: [String], via: String) async -> Bool {
         guard let joined, let key = WatchHubKeychain.load(),
               let answer = try? await Self.call("POST", "/v1/pager/read", hubURL: joined.hubURL, key: key,
-                                                body: ["ids": ids.map { PagerID.normalized($0) }])
+                                                body: ["ids": ids.map { PagerID.normalized($0) }, "via": via])
         else { return false }
         return answer.1 == 204
     }

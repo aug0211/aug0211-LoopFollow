@@ -714,7 +714,7 @@ final class PhonePager {
     /// (PhonePagerRoute), and its voice message plays there, out loud, once, within five minutes of
     /// the page, as on the watch. Later, or once played, it waits in the chat, which plays it all day.
     func opened(_ page: PagePayload) async {
-        PhonePagerInbox.shared.markRead([page.id])
+        PhonePagerInbox.shared.markRead([page.id], via: "opened")
         PhonePagerRoute.shared.open(page)
         guard let voice = page.voice, !PagerAppGroup.wasPlayed(page.id), PagerVoiceFiles.playable(page) else { return }
         PagerVoiceFiles.removeOld()
@@ -961,13 +961,15 @@ final class PhonePagerInbox: ObservableObject {
 
     /// Tells LF Hub this person read these pages and replies, each once; those it could not take
     /// go again next time.
-    func markRead(_ ids: [String]) {
+    /// Fork: `via` says how, for LF Hub's log: "chat", in the conversation on screen, or "opened", its
+    /// alert opened.
+    func markRead(_ ids: [String], via: String) {
         let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
         guard !new.isEmpty, HubClient.shared.pagerAvailable else { return }
         readSent.formUnion(new)
         Task {
             do {
-                try await HubClient.shared.pagerRead(new)
+                try await HubClient.shared.pagerRead(new, via: via)
             } catch {
                 readSent.subtract(new)
             }
@@ -2646,7 +2648,7 @@ private struct PhonePagerConversationView: View {
               PagerOpenChat.target == button.target
         else { return }
         let unread = conversation.chat(for: button).filter { $0.unseen(by: conversation.me) }.map(\.id)
-        if !unread.isEmpty { inbox.markRead(unread) }
+        if !unread.isEmpty { inbox.markRead(unread, via: "chat") }
     }
 }
 

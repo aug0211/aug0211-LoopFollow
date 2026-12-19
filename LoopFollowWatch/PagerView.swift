@@ -1448,7 +1448,7 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
         super.didAppear()
         guard let id = seenID else { return }
         seenID = nil
-        Task { @MainActor in WatchPager.shared.markRead([id]) }
+        Task { @MainActor in WatchPager.shared.markRead([id], via: "alert") }
     }
 }
 

@@ -111,12 +111,13 @@ final class WatchPager: ObservableObject {
 
     /// Tells LF Hub this person read these pages and replies, each once; those it could not take go
     /// again next time.
-    func markRead(_ ids: [String]) {
+    /// Fork: `via` says how, for LF Hub's log: "chat", "opened", or "alert", the alert shown in full.
+    func markRead(_ ids: [String], via: String) {
         let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
         guard !new.isEmpty else { return }
         readSent.formUnion(new)
         Task {
-            let taken = await WatchHub.shared.read(ids: new)
+            let taken = await WatchHub.shared.read(ids: new, via: via)
             if !taken { readSent.subtract(new) }
         }
     }
@@ -128,7 +129,7 @@ final class WatchPager: ObservableObject {
         // Fork: only on a raised wrist, with Pager in front: a chat left open is not being read.
         guard let conversation, WKApplication.shared().applicationState == .active else { return }
         let shown = conversation.open(for: button) + conversation.thread(for: button)
-        markRead(shown.filter { $0.unseen(by: conversation.me) }.map(\.id))
+        markRead(shown.filter { $0.unseen(by: conversation.me) }.map(\.id), via: "chat")
     }
 
     /// A Pager push came in while the app is open: a page, a reply or a Done shows on Pager with its
@@ -288,7 +289,7 @@ final class WatchPager: ObservableObject {
     /// A page's alert, or a message's, was opened: Pager shows, in the chat it belongs in, and plays
     /// its voice message.
     func opened(_ page: PagePayload) {
-        markRead([page.id])
+        markRead([page.id], via: "opened")
         openChat = page
         received(page)
         openPending = true
