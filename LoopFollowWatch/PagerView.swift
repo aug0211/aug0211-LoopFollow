@@ -72,6 +72,18 @@ struct PagerView: View {
     /// Room around the button for the ring that fills while it is held.
     private static let ringRoom: CGFloat = 8
 
+    /// Fork: the message button's and the chip's height: a quarter taller than 34 pt where the screen
+    /// has the room under the button, as an Ultra's, less where it has less, and never under 34 pt nor
+    /// nearer the button than 8 pt. They grow upward; their foot stays where it was.
+    private static let controlHeight: CGFloat = {
+        let screen = WKInterfaceDevice.current().screenBounds
+        let room = screen.height / 2 - PagerView.diameter / 2 - 14 - 8
+        return min(34 * 1.25, max(34, room)).rounded()
+    }()
+
+    /// Fork: the chip's words grow half as much as the chip.
+    private static var chipScale: CGFloat { 1 + (controlHeight / 34 - 1) / 2 }
+
     /// Pager, with its conversation pushed in from the side, as a conversation is in Messages; < or a
     /// swipe from the left edge takes it back.
     var body: some View {
@@ -155,7 +167,8 @@ struct PagerView: View {
                             // rounded corner.
                             if holdStart == nil, recordStart == nil, let current {
                                 messageChip(current)
-                                    .frame(width: max(page.size.width - lead - 34 - 8 - 14, 80), height: 34)
+                                    .frame(width: max(page.size.width - lead - Self.controlHeight - 8 - 14, 80),
+                                           height: Self.controlHeight)
                                     .padding(.trailing, 14)
                                     .padding(.bottom, below + 14)
                             }
@@ -334,45 +347,46 @@ struct PagerView: View {
             HStack(spacing: 6) {
                 if case let .failed(why) = phase {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * Self.chipScale))
                         .foregroundStyle(.red)
                     Text(why)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12 * Self.chipScale, weight: .semibold))
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                 } else if let armed {
                     Circle()
                         .fill(Color(pagerHex: button.color))
-                        .frame(width: 9, height: 9)
+                        .frame(width: 9 * Self.chipScale, height: 9 * Self.chipScale)
                     Text(armed.text)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15 * Self.chipScale, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 } else if let mine {
                     if let expiresAt = mine.expiresAt {
-                        PagerCountdownRing(start: mine.at, end: expiresAt, size: 26, color: Color(pagerHex: button.color))
+                        PagerCountdownRing(start: mine.at, end: expiresAt, size: Self.controlHeight - 8,
+                                           color: Color(pagerHex: button.color))
                     } else {
                         Image(systemName: "hourglass")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13 * Self.chipScale, weight: .semibold))
                             .foregroundStyle(.orange)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(mine.summary)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13 * Self.chipScale, weight: .semibold))
                             .lineLimit(1)
                         Text(mine.delivery(me: me, settings: pager.settings) ?? "Sent")
-                            .font(.system(size: 11))
+                            .font(.system(size: 11 * Self.chipScale))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 } else {
                     Text("Page only")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15 * Self.chipScale, weight: .semibold))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10 * Self.chipScale, weight: .bold))
                     .foregroundStyle(.secondary)
             }
             .padding(.leading, 10)
@@ -466,7 +480,7 @@ struct PagerView: View {
             // The same chat button, in the same place, on every page, so it stays put as the pages
             // turn. On Everyone, the family's photos sit round it, as Messages shows a group.
             let people = current?.pagesEveryone == true ? buttons.filter { !$0.pagesEveryone } : []
-            PagerGroupIcon(ids: people.map(\.target), size: 34) { id, side in
+            PagerGroupIcon(ids: people.map(\.target), size: Self.controlHeight) { id, side in
                 personPhoto(people.first { $0.target == id }, id: id, side: side)
             }
         }
