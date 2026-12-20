@@ -29,7 +29,6 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.sendWidgetPushIfNeeded()
         Task { @MainActor in WatchHub.shared.sync() }
         Task { @MainActor in WatchPager.shared.refresh() } // Fork: Pager, for pages that came in while closed
-        WatchHubAppGroup.writeLockProbe() // Fork: Pager, so a locked watch can tell
     }
 
     /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.
@@ -164,6 +163,14 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         // Pager, on the button that pages the sender back.
         if let page = PagePayload(userInfo: response.notification.request.content.userInfo) {
             PagerFollowUps.stop(pageID: page.id)
+            // Fork: a page's alert dismissed unopened: not read, but its update or cancel adds no alert here.
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier, page.isPage {
+                Task { @MainActor in
+                    _ = await WatchHub.shared.cleared(ids: [page.id])
+                    completionHandler()
+                }
+                return
+            }
         }
         if let answer = PagerReplies.answer(response) { // Fork: 👍 Yes or 👎 No answers a question, the app unopened
             Task { @MainActor in

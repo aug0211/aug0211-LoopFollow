@@ -756,6 +756,16 @@ final class WatchHub: ObservableObject {
         return answer.1 == 204
     }
 
+    /// Fork: these pages' alerts were cleared on the watch unopened, so their updates and cancels leave
+    /// it be. False when LF Hub could not be told.
+    func cleared(ids: [String]) async -> Bool {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("POST", "/v1/pager/cleared", hubURL: joined.hubURL, key: key,
+                                                body: ["ids": ids.map { PagerID.normalized($0) }])
+        else { return false }
+        return answer.1 == 204
+    }
+
     /// Fork: a user of LF Hub, for their photo on Pager.
     struct HubUser: Decodable {
         let id: String

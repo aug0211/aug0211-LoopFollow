@@ -1455,8 +1455,6 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
     private var window: (start: Date, end: Date)?
     /// Fork: the color of the sender's Pager button.
     private var hex = PagerColors.yellow
-    /// Fork: the page or reply this alert shows, read once the alert is on screen.
-    private var seenID: String?
 
     override var body: PagerNotificationView {
         PagerNotificationView(title: title, message: message, window: window, hex: hex)
@@ -1471,17 +1469,9 @@ final class PagerNotificationController: WKUserNotificationHostingController<Pag
             PagerFollowUps.stop(pageID: page.id)
             if page.kind == nil, let end = page.expiresAt { window = (page.at, end) }
             hex = PagerAppGroup.settings.buttons.first { $0.target == page.from }?.color ?? PagerColors.yellow
-            // Seen once it shows (didAppear): its sender sees it read.
-            if page.kind == nil || page.kind == .reply { seenID = page.id }
+            // Fork: an alert on screen is not a read: watchOS shows the long look on its own, as for a
+            // critical alert, with no one looking. The page is read once it is opened or answered.
         }
-    }
-
-    /// Fork: the alert is on screen: what it shows is read.
-    override func didAppear() {
-        super.didAppear()
-        guard let id = seenID else { return }
-        seenID = nil
-        Task { @MainActor in WatchPager.shared.markRead([id], via: "alert") }
     }
 }
 

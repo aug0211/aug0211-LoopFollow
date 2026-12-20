@@ -3,6 +3,7 @@
 
 import AppIntents
 import AVFoundation
+import Combine
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -933,6 +934,94 @@ final class PhonePagerChatPlayer: ObservableObject {
 /// Fork: this phone's person's pages and replies of the last day, as LF Hub lists them, for Pager on
 /// the iPhone: its badges, its conversations, and marking pages done.
 @MainActor
+/// Fork: Pager on a Mac, which may stay on with a chat open where no one is. What comes into the chat
+/// on screen there is read only once its person acts in LoopFollow after it came: moves the pointer over
+/// it, clicks, scrolls or types. An iPhone locks itself, so a chat on screen there is enough.
+final class PagerPresence: NSObject, UIGestureRecognizerDelegate {
+    static let shared = PagerPresence()
+
+    private let lock = NSLock()
+    private var lastInput = Date.distantPast
+    private var lastSignal = Date.distantPast
+    /// When each message first reached this Mac, by id.
+    private var arrivals: [String: Date] = [:]
+    /// The windows watched for input, on the main thread.
+    private var watched = Set<ObjectIdentifier>()
+
+    /// Sent as the person acts in LoopFollow, at most twice a second.
+    let acted = PassthroughSubject<Void, Never>()
+
+    /// Notes when the messages of `conversation` new here came.
+    func arrived(_ conversation: PagerConversation) {
+        guard HubClient.isMac else { return }
+        let now = Date()
+        lock.withLock {
+            for message in conversation.messages where arrivals[message.id] == nil {
+                arrivals[message.id] = now
+            }
+        }
+    }
+
+    /// The person acted on this Mac after message `id` came here.
+    func actedSince(_ id: String) -> Bool {
+        lock.withLock {
+            guard let came = arrivals[id] else { return false }
+            return lastInput > came
+        }
+    }
+
+    /// The person moved the pointer, clicked, scrolled or typed in LoopFollow.
+    func note() {
+        let now = Date()
+        let signal = lock.withLock { () -> Bool in
+            lastInput = now
+            guard now.timeIntervalSince(lastSignal) >= 0.5 else { return false }
+            lastSignal = now
+            return true
+        }
+        if signal { acted.send() }
+    }
+
+    /// Watches LoopFollow's windows on a Mac for its person's input, never in the way of it.
+    func watchWindows() {
+        guard HubClient.isMac else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows where watched.insert(ObjectIdentifier(window)).inserted {
+                let hover = UIHoverGestureRecognizer(target: self, action: #selector(input))
+                let press = UILongPressGestureRecognizer(target: self, action: #selector(input))
+                press.minimumPressDuration = 0
+                let scroll = UIPanGestureRecognizer(target: self, action: #selector(input))
+                scroll.allowedScrollTypesMask = .all
+                for recognizer in [hover, press, scroll] as [UIGestureRecognizer] {
+                    recognizer.cancelsTouchesInView = false
+                    recognizer.delaysTouchesBegan = false
+                    recognizer.delaysTouchesEnded = false
+                    recognizer.delegate = self
+                    window.addGestureRecognizer(recognizer)
+                }
+            }
+        }
+    }
+
+    @objc private func input() { note() }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    /// A click, a scroll or the pointer moving counts as input. Only the pointer's watcher goes on
+    /// from here, so the others never take a click or a scroll from LoopFollow's own controls.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive _: UIEvent) -> Bool {
+        note()
+        return recognizer is UIHoverGestureRecognizer
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+        note()
+        return recognizer is UIHoverGestureRecognizer
+    }
+}
+
 final class PhonePagerInbox: ObservableObject {
     static let shared = PhonePagerInbox()
 
@@ -967,6 +1056,7 @@ final class PhonePagerInbox: ObservableObject {
         let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
         guard !new.isEmpty, HubClient.shared.pagerAvailable else { return }
         readSent.formUnion(new)
+        PagerReplies.removeAlerts(for: new) // Fork: read here, so their alerts go, as in Messages
         Task {
             do {
                 try await HubClient.shared.pagerRead(new, via: via)
@@ -988,7 +1078,10 @@ final class PhonePagerInbox: ObservableObject {
         Task {
             repeat {
                 loadAgain = false
-                if let fresh = try? await HubClient.shared.pagerMessages() { conversation = fresh }
+                if let fresh = try? await HubClient.shared.pagerMessages() {
+                    PagerPresence.shared.arrived(fresh) // Fork: on a Mac, when each message came
+                    conversation = fresh
+                }
             } while loadAgain
             loading = false
         }
@@ -2094,6 +2187,7 @@ private struct PhonePagerConversationView: View {
         .toolbarRole(.editor)
         .onChange(of: draft) { _, new in
             if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
+            PagerPresence.shared.note() // Fork: typing here is acting here
         }
         // LF Hub's bundle tells the open app at once when a page comes, is read, done or canceled,
         // and the conversation is read again then; here only when it never was.
@@ -2101,11 +2195,14 @@ private struct PhonePagerConversationView: View {
         // While it shows, what comes into it comes in quietly, as in Messages.
         .onAppear {
             PagerOpenChat.target = button.target
+            PagerPresence.shared.watchWindows() // Fork: on a Mac, what its person does there
             markShownRead(inbox.conversation)
         }
         .onDisappear { if PagerOpenChat.target == button.target { PagerOpenChat.target = nil } }
         // What shows here, sent to this person, they have now read: only while it is on screen.
         .onReceive(inbox.$conversation) { conversation in markShownRead(conversation) }
+        // Fork: on a Mac, once they act there after it came.
+        .onReceive(PagerPresence.shared.acted) { markShownRead(inbox.conversation) }
         .onChange(of: scenePhase) { _, phase in if phase == .active { markShownRead(inbox.conversation) } }
         // A page whose window ends leaves Now for Today, then and there.
         .task(id: inbox.conversation?.nextEnd) {
@@ -2687,7 +2784,9 @@ private struct PhonePagerConversationView: View {
         guard let conversation, UIApplication.shared.applicationState == .active,
               PagerOpenChat.target == button.target
         else { return }
+        // Fork: on a Mac, only what came before its person last acted there (PagerPresence).
         let unread = conversation.chat(for: button).filter { $0.unseen(by: conversation.me) }.map(\.id)
+            .filter { !HubClient.isMac || PagerPresence.shared.actedSince($0) }
         if !unread.isEmpty { inbox.markRead(unread, via: "chat") }
     }
 }

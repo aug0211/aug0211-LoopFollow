@@ -1118,6 +1118,24 @@ enum PagerReplies {
 
     private static let registering = DispatchQueue(label: "PagerReplies.register")
 
+    /// Fork: takes the alerts of these pages and replies out of Notification Center once they are read
+    /// here, as Messages does: their own, and their updates. LF Hub hears they are gone here, so a
+    /// page's later update or cancel adds no alert where there is none.
+    static func removeAlerts(for ids: [String]) {
+        let read = Set(ids.map { PagerID.normalized($0) })
+        guard !read.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let alerts = delivered.filter {
+                guard let page = PagePayload(userInfo: $0.request.content.userInfo),
+                      read.contains(PagerID.normalized(page.id))
+                else { return false }
+                return page.isPage || page.kind == .reply || page.kind == .update
+            }.map(\.request.identifier)
+            if !alerts.isEmpty { center.removeDeliveredNotifications(withIdentifiers: alerts) }
+        }
+    }
+
     /// Takes the alert of page `pageID` out of Notification Center, the page's own or its update, once
     /// it is done here.
     static func removeAlert(pageID: String) {
@@ -1361,11 +1379,9 @@ enum PagerDelivery {
 
     /// Tells the hub at `hubURL` that the page `userInfo` carries reached this device; quietly
     /// nothing when it carries no receipt or the hub can't be reached.
-    /// Fork: `locked`, from a watch that got it locked, off the wrist: no one saw it, and the hub
-    /// sends it to the phone at once.
-    static func post(userInfo: [AnyHashable: Any], hubURL: String?, locked: Bool = false) async {
+    static func post(userInfo: [AnyHashable: Any], hubURL: String?) async {
         guard let token = token(in: userInfo), let hubURL, !hubURL.isEmpty,
-              let url = URL(string: "\(hubURL)/v1/pager/receipt/\(token)\(locked ? "?locked=true" : "")")
+              let url = URL(string: "\(hubURL)/v1/pager/receipt/\(token)")
         else { return }
         var request = URLRequest(url: url, timeoutInterval: 8)
         request.httpMethod = "POST"

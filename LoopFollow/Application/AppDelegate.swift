@@ -222,6 +222,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             Task { @MainActor in await PhonePager.shared.opened(page) }
         }
 
+        // Fork: a page's alert cleared unopened: not read, but its update or cancel adds no alert here.
+        if response.actionIdentifier == UNNotificationDismissActionIdentifier,
+           let page = PagePayload(userInfo: response.notification.request.content.userInfo), page.isPage
+        {
+            Task {
+                try? await HubClient.shared.pagerCleared([page.id])
+                completionHandler()
+            }
+            return
+        }
+
         if PagerReplies.clears(response) { // Fork: Clear, or Clear All Finished, on a Pager alert
             Task { @MainActor in
                 await PagerReplies.clear(response)
@@ -344,6 +355,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         // in place of the page; a ✅ Done shows without its sound, with a tap.
         if let page = PagePayload(userInfo: content.userInfo) {
             if PagerOpenChat.shows(page) {
+                // Fork: on a Mac, which may be on with no one at it, it waits in Notification Center
+                // too, until its person acts there and reads it.
+                if HubClient.isMac {
+                    completionHandler([.list])
+                    return
+                }
                 DispatchQueue.main.async { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                 completionHandler([])
                 return
@@ -357,6 +374,10 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                 completionHandler([.banner, .list])
                 return
             }
+            // Fork: a page, reply or tapback stays in Notification Center, as with the app closed, so
+            // its update or cancel takes its place there rather than coming as an alert of its own.
+            completionHandler([.banner, .list, .sound, .badge])
+            return
         }
 
         // The hub stopped an alarm: whether it still counts as sounding is the hub's to say.

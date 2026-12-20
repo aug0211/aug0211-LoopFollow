@@ -116,6 +116,7 @@ final class WatchPager: ObservableObject {
         let new = Array(Set(ids.map { PagerID.normalized($0) }).subtracting(readSent))
         guard !new.isEmpty else { return }
         readSent.formUnion(new)
+        PagerReplies.removeAlerts(for: new) // Fork: read here, so their alerts go, as in Messages
         Task {
             let taken = await WatchHub.shared.read(ids: new, via: via)
             if !taken { readSent.subtract(new) }
