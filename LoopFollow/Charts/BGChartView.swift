@@ -974,6 +974,8 @@ private struct MainBGChart: View {
         var detail: Treatment?
         /// Fork: a reading was tapped: a tap on the pill opens the reading's page.
         var opensReading = false
+        /// Fork: a band's pill fills with the band's color; any other linked pill is blue.
+        var linkColor: Color?
     }
 
     /// Feeds every treatment mark to `body`. Single source for both the scrub
@@ -1010,31 +1012,21 @@ private struct MainBGChart: View {
         return texts
     }
 
-    /// Treatments list entry of a band at `date`, the override's before the
-    /// temp target's (the order bandPillTexts lists them in).
-    private func bandDetail(at date: Date) -> Treatment? {
-        let override = model.overrides
-            .filter { date >= $0.start && date <= $0.end }
-            .max { $0.start < $1.start }
-        let tempTarget = model.tempTargets
-            .filter { date >= $0.start && date <= $0.end }
-            .max { $0.start < $1.start }
-        return override?.detail ?? tempTarget?.detail
-    }
-
     /// Band (override / temp target) under the given date+value, if any.
     private func bandAnchor(at date: Date, value: Double) -> SelectionAnchor? {
         for band in model.overrides where date >= band.start && date <= band.end {
             let bottom = overrideBandBottom(band, minSpan: overrideBandMinSpan)
             if value >= bottom, value <= band.yTop {
                 let midY = (band.yTop + bottom) / 2
-                return SelectionAnchor(date: date, value: midY, texts: [band.pillText], detail: band.detail)
+                return SelectionAnchor(date: date, value: midY, texts: [band.pillText], detail: band.detail,
+                                       linkColor: model.overrideColor) // Fork
             }
         }
         for band in model.tempTargets where date >= band.start && date <= band.end {
             if value >= band.yBottom, value <= band.yTop {
                 let midY = (band.yTop + band.yBottom) / 2
-                return SelectionAnchor(date: date, value: midY, texts: [band.pillText], detail: band.detail)
+                return SelectionAnchor(date: date, value: midY, texts: [band.pillText], detail: band.detail,
+                                       linkColor: model.tempTargetColor) // Fork
             }
         }
         return nil
@@ -1068,7 +1060,9 @@ private struct MainBGChart: View {
 
         // Scrubbing shows no pill: the BG display and info table show the
         // values at the scrubbed time. A tap lists what happened there.
-        let texts = purpose == .tap ? treatments.map(\.pillText) + readings.map(bgPillText) + bandTexts : []
+        // Fork: an override or temp target shows only when its band is tapped.
+        let texts = purpose == .tap ? treatments.map(\.pillText) + readings.map(bgPillText) : []
+        if purpose == .tap, texts.isEmpty { return nil } // Fork
 
         func distanceToMark(_ date: Date) -> TimeInterval { abs(date.timeIntervalSince(mark)) }
 
@@ -1109,25 +1103,19 @@ private struct MainBGChart: View {
             }
         }
 
+        // Fork: a tap anywhere on an override's or temp target's band opens it; a tap on anything
+        // else shows that alone, without the band it falls in.
+        let date = interaction.scrollPosition.addingTimeInterval(
+            interaction.visibleSeconds * TimeInterval(location.x / viewportWidth)
+        )
+        if let band = bandAnchor(at: date, value: value(atY: location.y)) { return band }
         forEachTreatmentAnchor { consider($0.drawnDate, $0.sgv, $0.pillText, detail: $0.detail) }
         if best == nil {
             for p in model.bg {
                 consider(p.date, p.value, bgPillText(for: p), isReading: true)
             }
         }
-        if best == nil {
-            let date = interaction.scrollPosition.addingTimeInterval(
-                interaction.visibleSeconds * TimeInterval(location.x / viewportWidth)
-            )
-            return bandAnchor(at: date, value: value(atY: location.y))
-        }
-        if let best {
-            let texts = best.texts + bandPillTexts(at: best.date)
-            let detail = best.detail ?? bandDetail(at: best.date)
-            return SelectionAnchor(date: best.date, value: best.value, texts: texts, readingDate: best.readingDate, detail: detail,
-                                   opensReading: best.opensReading) // Fork
-        }
-        return nil
+        return best
     }
 
     /// A tap on a linked pill opens its treatment. Otherwise taps on the main
@@ -1135,7 +1123,7 @@ private struct MainBGChart: View {
     /// alone, like a scrub.
     private func handleTap(at location: CGPoint, viewportWidth: CGFloat, mainHeight: CGFloat) {
         guard plotFrame.height > 0 else { return }
-        // Fork: a tapped reading's pill opens the reading, with the override or temp target it named.
+        // Fork: a tapped reading's pill opens the reading.
         if let anchor = tapped, anchor.opensReading, let readingDate = anchor.readingDate,
            let frame = pillFrame(for: anchor, viewportWidth: viewportWidth),
            frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location)
@@ -1144,7 +1132,7 @@ private struct MainBGChart: View {
             momentumTask = nil
             resetGestureState()
             tapped = nil
-            BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.value, during: anchor.detail))
+            BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.value))
             return
         }
         if let detail = tapped?.detail,
@@ -1251,18 +1239,6 @@ private struct MainBGChart: View {
         return CGRect(x: center.x - pillW / 2, y: center.y - pillH / 2, width: pillW, height: pillH)
     }
 
-    /// Fill for a linked pill: the override color while an override was active at
-    /// `date` (it wins when both are active), else the temp target color, else blue.
-    private func pillLinkColor(at date: Date) -> Color {
-        if model.overrides.contains(where: { date >= $0.start && date <= $0.end }) {
-            return model.overrideColor
-        }
-        if model.tempTargets.contains(where: { date >= $0.start && date <= $0.end }) {
-            return model.tempTargetColor
-        }
-        return .blue
-    }
-
     /// The pill sits in a fixed spot: centered across the plot, just below
     /// the override banner lane, clamped inside the plot.
     private func pillPosition(pillW: CGFloat, pillH: CGFloat, viewportWidth: CGFloat) -> CGPoint {
@@ -1335,7 +1311,7 @@ private struct MainBGChart: View {
                         maxWidth: min(300, viewportWidth - 16),
                         showsLink: anchor.detail != nil || anchor.opensReading, // Fork: a reading opens too
                         size: frame.size,
-                        linkColor: pillLinkColor(at: anchor.date),
+                        linkColor: anchor.linkColor ?? .blue, // Fork: the band's color for a band only
                         sender: anchor.texts.count == 1 ? anchor.detail?.remoteSource?.sender : nil
                     )
                     .position(x: frame.midX, y: frame.midY)

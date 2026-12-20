@@ -13,8 +13,6 @@ import SwiftUI
 struct BGReadingSelection: Identifiable, Equatable {
     let date: Date
     let mgdl: Double
-    /// The override or temp target on at the time, which the pill also named.
-    var during: Treatment?
 
     var id: TimeInterval { date.timeIntervalSince1970 }
 
@@ -62,8 +60,8 @@ struct BGReadingDetailSheet: ViewModifier {
 
 // MARK: - The page
 
-/// A CGM reading: its value, time, trend and change, the override or temp target on then, and,
-/// for a Nightscout token allowed to delete entries, Delete reading.
+/// A CGM reading: its value, time, trend and change, and, for a Nightscout token allowed to
+/// delete entries, Delete reading.
 struct BGReadingDetailView: View {
     let reading: BGReadingSelection
 
@@ -105,16 +103,6 @@ struct BGReadingDetailView: View {
                 if let previous, let stored, stored.date - previous.date <= 15 * 60 {
                     LabeledValueRow(label: "Change", value: Self.change(stored.sgv - previous.sgv,
                                                                        minutes: Int(((stored.date - previous.date) / 60).rounded())))
-                }
-            }
-
-            if let during = reading.during {
-                Section(header: Text("During")) {
-                    NavigationLink {
-                        TreatmentDetailView(treatment: during)
-                    } label: {
-                        Label(during.title, systemImage: during.icon)
-                    }
                 }
             }
 
