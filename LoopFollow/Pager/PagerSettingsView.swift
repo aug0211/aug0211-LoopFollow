@@ -1356,6 +1356,10 @@ struct PhonePagerArea: View {
                 }
             }
             .padding(.horizontal)
+            // Fork: on the iPhone, Pager reaches a little into the space above it, under the title, and
+            // below it, toward the buttons, so its button can be larger; the Mac keeps its square.
+            .padding(.top, HubClient.isMac ? 0 : -8)
+            .padding(.bottom, HubClient.isMac ? 0 : -10)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 keyboardUp = true
             }
@@ -1427,7 +1431,7 @@ private struct PhonePagerView: View {
     /// Mac keeps its rounded square, as the watch's screen.
     private var tight: Bool { !HubClient.isMac }
     /// Fork: from the top to the name, and from the bottom to the message button and the chips.
-    private var nameTop: CGFloat { (tight ? 5 : 16) * k }
+    private var nameTop: CGFloat { (tight ? 1 : 16) * k }
     private var bottomEdge: CGFloat { (tight ? 3 : 14) * k }
 
     /// The name at the top right never runs over the button or its ring: where it reaches over them,
