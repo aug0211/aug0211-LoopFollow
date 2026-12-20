@@ -18,7 +18,7 @@ enum GlucoseDisplay {
     /// "LOW" or "HIGH" for a reading out of the range shown, in mg/dL; nil for one shown as its number,
     /// and for none (0 or less).
     static func outOfRange(_ mgdl: Double) -> String? {
-        guard mgdl > 0 else { return nil }
+        guard mgdl.isFinite, mgdl > 0 else { return nil }
         let rounded = Int(mgdl.rounded())
         if rounded <= lowAtOrBelow { return "LOW" }
         if rounded >= highAtOrAbove { return "HIGH" }

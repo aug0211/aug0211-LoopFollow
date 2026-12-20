@@ -1079,7 +1079,7 @@ final class PhonePagerInbox: ObservableObject {
             repeat {
                 loadAgain = false
                 if let fresh = try? await HubClient.shared.pagerMessages() {
-                    PagerPresence.shared.arrived(fresh) // Fork: on a Mac, when each message came
+                    await PagerPresence.shared.arrived(fresh) // Fork: on a Mac, when each message came
                     conversation = fresh
                 }
             } while loadAgain
