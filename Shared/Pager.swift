@@ -280,6 +280,9 @@ struct PagerColor: Identifiable, Equatable {
 /// it goes, as a voice message when the whole press reached `voice` or speech was heard, else as a
 /// page. Sliding off the button while the press counts drops it.
 enum PagerPress {
+    /// Fork: the chirp on the device that pages, a quarter of full volume: it only says the press
+    /// counted. The person paged hears their alert at full volume.
+    static let chirpVolume: Float = 0.25
     /// Down this long, a press counts; shorter is a brush of the screen.
     static let counts: TimeInterval = 0.25
     /// A press this long, from the touch, goes as a voice message even when no speech was heard.
@@ -1315,6 +1318,12 @@ struct PagerMessage: Decodable, Equatable, Identifiable {
     func unseen(by me: String?) -> Bool {
         guard let me, from != me else { return false }
         return receipts.first { $0.person == me }?.readAt == nil
+    }
+
+    /// Fork: when `me` last nudged it (❓); nil for not.
+    func nudgedAt(by me: String?) -> Date? {
+        guard let me else { return nil }
+        return reactions.first { $0.person == me && $0.emoji == "❓" }?.at
     }
 
     /// Fork: the answer, 👍 or 👎, of whoever marked it done with one: yes or no.

@@ -1159,7 +1159,7 @@ final class PhonePagerRecorder {
         guard let url = Bundle.main.url(forResource: "Pager_Beep", withExtension: "wav"),
               let player = try? AVAudioPlayer(contentsOf: url)
         else { return }
-        player.volume = 1
+        player.volume = PagerPress.chirpVolume // Fork: quieter on the device that pages
         if player.play() { chirpPlayer = player }
     }
 
@@ -2012,6 +2012,9 @@ private struct PhonePagerConversationView: View {
     @State private var outgoing: [Outgoing] = []
     /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
+    /// Fork: pages being nudged, and those whose last nudge did not go.
+    @State private var nudging: Set<String> = []
+    @State private var nudgeFailed: Set<String> = []
     /// Why a page could not be marked done or canceled.
     @State private var problem: String?
     /// The page Cancel Page asks about.
@@ -2091,15 +2094,6 @@ private struct PhonePagerConversationView: View {
         .toolbarRole(.editor)
         .onChange(of: draft) { _, new in
             if new.count > PagerText.maxLength { draft = String(new.prefix(PagerText.maxLength)) }
-        }
-        .confirmationDialog("Cancel this page?", isPresented: Binding(
-            get: { confirming != nil },
-            set: { if !$0 { confirming = nil } }
-        ), titleVisibility: .visible, presenting: confirming) { message in
-            Button("Cancel Page", role: .destructive) { cancel(message) }
-            Button("Keep", role: .cancel) {}
-        } message: { _ in
-            Text("Their alert changes to Canceled, quietly.")
         }
         // LF Hub's bundle tells the open app at once when a page comes, is read, done or canceled,
         // and the conversation is read again then; here only when it never was.
@@ -2203,6 +2197,16 @@ private struct PhonePagerConversationView: View {
                     Text(message.delivery(me: me, settings: settings) ?? "Sent")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.blue)
+                    // Fork: whether a nudge went, and when.
+                    if nudgeFailed.contains(message.id) {
+                        Label("Nudge not sent. Try again.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.red)
+                    } else if let nudged = message.nudgedAt(by: me) {
+                        Label("Nudged \(PagerTime.short(nudged))", systemImage: "questionmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer(minLength: 8)
                 countdown(message, hex: button.color)
@@ -2211,11 +2215,14 @@ private struct PhonePagerConversationView: View {
                 Button {
                     nudge(message)
                 } label: {
-                    Label("Nudge", systemImage: "questionmark.circle")
+                    Label(nudging.contains(message.id) ? "Nudging…"
+                        : message.nudgedAt(by: me) == nil ? "Nudge" : "Nudge Again",
+                        systemImage: "questionmark.circle")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+                .disabled(nudging.contains(message.id))
                 Button(role: .destructive) {
                     confirming = message
                 } label: {
@@ -2224,6 +2231,16 @@ private struct PhonePagerConversationView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+                // Fork: the question comes from the Cancel button itself, by the hand that tapped it.
+                .confirmationDialog("Cancel this page?", isPresented: Binding(
+                    get: { confirming?.id == message.id },
+                    set: { if !$0 { confirming = nil } }
+                ), titleVisibility: .visible) {
+                    Button("Cancel Page", role: .destructive) { cancel(message) }
+                    Button("Keep", role: .cancel) {}
+                } message: {
+                    Text("Their alert changes to Canceled, quietly.")
+                }
             }
         }
         .padding(14)
@@ -2252,14 +2269,20 @@ private struct PhonePagerConversationView: View {
     /// ❓ on one's own open page: those it went to get it again, as loud as a page. Each tap nudges, so
     /// one already there comes off first.
     private func nudge(_ message: PagerMessage) {
+        guard !nudging.contains(message.id) else { return }
         problem = nil
+        nudging.insert(message.id)
+        nudgeFailed.remove(message.id)
         Task { @MainActor in
             if message.tapback(by: inbox.conversation?.me) == "❓" { _ = await inbox.react(message.id, emoji: nil) }
-            if await inbox.react(message.id, emoji: "❓") {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let sent = await inbox.react(message.id, emoji: "❓")
+            nudging.remove(message.id)
+            if sent {
+                // Fork: it went: the card says "Nudged" with the time.
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                problem = "Nudge not sent"
+                nudgeFailed.insert(message.id)
             }
         }
     }

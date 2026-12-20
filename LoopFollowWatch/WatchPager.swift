@@ -492,7 +492,7 @@ final class PagerVoiceRecorder {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
-        player.volume = 1
+        player.volume = PagerPress.chirpVolume // Fork: quieter on the device that pages
         guard player.play() else {
             deactivate()
             return

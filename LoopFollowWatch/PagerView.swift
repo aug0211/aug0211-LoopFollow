@@ -799,6 +799,9 @@ private struct PagerConversationSheet: View {
 
     /// Pages being marked done or canceled.
     @State private var marking: Set<String> = []
+    /// Fork: pages being nudged, and those whose last nudge did not go.
+    @State private var nudging: Set<String> = []
+    @State private var nudgeFailed: Set<String> = []
     /// Why a page could not be marked done or canceled, or a reply not sent.
     @State private var problem: String?
     /// The page Cancel Page asks about.
@@ -998,6 +1001,16 @@ private struct PagerConversationSheet: View {
                     Text(message.delivery(me: me, settings: pager.settings) ?? "Sent")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.blue)
+                    // Fork: whether a nudge went, and when.
+                    if nudgeFailed.contains(message.id) {
+                        Text("Nudge not sent")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.red)
+                    } else if let nudged = message.nudgedAt(by: me) {
+                        Text("Nudged \(PagerTime.short(nudged))")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer(minLength: 4)
                 countdown(message, hex: button.color)
@@ -1008,7 +1021,8 @@ private struct PagerConversationSheet: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "questionmark")
-                    Text("Nudge")
+                    Text(nudging.contains(message.id) ? "Nudging…"
+                        : message.nudgedAt(by: me) == nil ? "Nudge" : "Nudge Again")
                 }
                 .font(.body.weight(.bold))
                 .lineLimit(1)
@@ -1018,6 +1032,7 @@ private struct PagerConversationSheet: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .tint(.orange)
+            .disabled(nudging.contains(message.id))
             .accessibilityLabel("Nudge")
             Button(role: .destructive) {
                 confirming = message
@@ -1137,15 +1152,17 @@ private struct PagerConversationSheet: View {
     /// ❓ on one's own open page: those it went to get it again, as loud as a page. Each tap nudges,
     /// so one already there comes off first.
     private func nudge(_ message: PagerMessage) {
+        guard !nudging.contains(message.id) else { return }
         problem = nil
+        nudging.insert(message.id)
+        nudgeFailed.remove(message.id)
         Task { @MainActor in
             if message.tapback(by: pager.conversation?.me) == "❓" { _ = await pager.react(message, emoji: nil) }
-            if await pager.react(message, emoji: "❓") {
-                WKInterfaceDevice.current().play(.click)
-            } else {
-                WKInterfaceDevice.current().play(.failure)
-                problem = "Nudge not sent"
-            }
+            let sent = await pager.react(message, emoji: "❓")
+            nudging.remove(message.id)
+            // Fork: it went: the card says "Nudged" with the time.
+            WKInterfaceDevice.current().play(sent ? .success : .failure)
+            if !sent { nudgeFailed.insert(message.id) }
         }
     }
 
