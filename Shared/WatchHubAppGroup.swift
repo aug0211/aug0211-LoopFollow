@@ -53,9 +53,11 @@ enum WatchHubAppGroup {
     /// Tells the hub an alarm push reached the watch, so it stops sending it again. The
     /// receipt token is the credential; the request carries no key and no body. The alarm
     /// shows once this returns, so it waits only a few seconds.
-    static func sendReceipt(for userInfo: [AnyHashable: Any]) async {
+    /// Fork: `locked`, from a watch off the wrist: the receipt stays unused, and the hub sends the
+    /// alarm to the phone at once.
+    static func sendReceipt(for userInfo: [AnyHashable: Any], locked: Bool = false) async {
         guard let token = userInfo["lfhubReceipt"] as? String, token.count == 32, token.allSatisfy(\.isHexDigit),
-              let base = hubURL, let url = URL(string: "\(base)/v1/receipt/\(token)")
+              let base = hubURL, let url = URL(string: "\(base)/v1/receipt/\(token)\(locked ? "/locked" : "")")
         else { return }
         var request = URLRequest(url: url, timeoutInterval: 6)
         request.httpMethod = "POST"

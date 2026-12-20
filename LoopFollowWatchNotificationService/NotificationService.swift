@@ -101,7 +101,7 @@ final class NotificationService: UNNotificationServiceExtension {
             }
             let userInfo = request.content.userInfo
             Task {
-                await WatchHubAppGroup.sendReceipt(for: userInfo)
+                await WatchHubAppGroup.sendReceipt(for: userInfo, locked: WatchHubAppGroup.isLocked == true) // Fork
                 self.deliver(content)
             }
             return
