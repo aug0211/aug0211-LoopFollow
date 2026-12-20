@@ -1029,9 +1029,10 @@ private struct PagerConversationSheet: View {
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            // Fork: filled: blue to nudge, red to cancel.
+            .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .tint(.orange)
+            .tint(.blue)
             .disabled(nudging.contains(message.id))
             .accessibilityLabel("Nudge")
             Button(role: .destructive) {
@@ -1042,8 +1043,9 @@ private struct PagerConversationSheet: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
+            .tint(.red)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Self.card))

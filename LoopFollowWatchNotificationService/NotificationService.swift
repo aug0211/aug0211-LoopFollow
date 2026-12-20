@@ -76,7 +76,9 @@ final class NotificationService: UNNotificationServiceExtension {
             let userInfo = request.content.userInfo
             Task {
                 // The hub is told the page reached this watch, so its sender sees it delivered.
-                async let delivered: Void = PagerDelivery.post(userInfo: userInfo, hubURL: WatchHubAppGroup.hubURL)
+                // Fork: off the wrist, locked, it says so, and the phone gets the page at once.
+                async let delivered: Void = PagerDelivery.post(userInfo: userInfo, hubURL: WatchHubAppGroup.hubURL,
+                                                               locked: WatchHubAppGroup.isLocked == true)
                 if let voice = page.voice, let hubURL = WatchHubAppGroup.hubURL {
                     _ = await PagerVoiceFiles.fetch(voice, pageID: page.id, hubURL: hubURL)
                 }

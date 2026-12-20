@@ -503,12 +503,39 @@ final class HubClient {
     /// client settings whenever one of them or the time zone or locale changes, what
     /// the hub drives whenever the badge or Live Activity setting changes, and a change
     /// of Hub mode the hub has not taken yet. The data sources follow `HubSourceSync`.
+    /// Fork: Pager. LF Hub hears when this phone is unlocked, in use, and when it locks, so a page goes
+    /// to the phone in use rather than the watch; it hears again every few minutes while unlocked, as
+    /// its word holds only for a while.
+    private func observeLock() {
+        guard !Self.isMac else { return }
+        let center = NotificationCenter.default
+        center.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            .merge(with: center.publisher(for: UIApplication.didBecomeActiveNotification))
+            .sink { [weak self] _ in self?.reportUnlocked(true) }
+            .store(in: &cancellables)
+        center.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+            .sink { [weak self] _ in self?.reportUnlocked(false) }
+            .store(in: &cancellables)
+        Timer.publish(every: 240, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in
+                if UIApplication.shared.isProtectedDataAvailable { self?.reportUnlocked(true) }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Fork: tells LF Hub this phone is unlocked or locked.
+    private func reportUnlocked(_ unlocked: Bool) {
+        guard pagerAvailable else { return }
+        Task { _ = try? await send("POST", "/v1/device/unlocked", body: ["unlocked": unlocked]) }
+    }
+
     func observeChanges() {
         guard !uploadsObserved else { return }
         uploadsObserved = true
         shareHubURL()
         Task { await readNotificationPermission() }
         Task { @MainActor in HubSourceSync.shared.observe() }
+        observeLock() // Fork: Pager
 
         Storage.shared.alarms.$value.map { _ in () }
             .merge(with: Storage.shared.alarmConfiguration.$value.map { _ in () })

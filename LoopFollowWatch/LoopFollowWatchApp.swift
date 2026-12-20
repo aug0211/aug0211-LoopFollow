@@ -29,6 +29,7 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         WatchSessionManager.shared.sendWidgetPushIfNeeded()
         Task { @MainActor in WatchHub.shared.sync() }
         Task { @MainActor in WatchPager.shared.refresh() } // Fork: Pager, for pages that came in while closed
+        WatchHubAppGroup.writeLockProbe() // Fork: Pager, so a locked watch can tell
     }
 
     /// watchOS relaunched the app to run a meal reminder's alarm set before the app closed.

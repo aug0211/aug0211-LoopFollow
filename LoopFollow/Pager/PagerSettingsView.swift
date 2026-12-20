@@ -2220,7 +2220,9 @@ private struct PhonePagerConversationView: View {
                         systemImage: "questionmark.circle")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                // Fork: filled, as Send Bolus is: blue to nudge, red to cancel.
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
                 .controlSize(.large)
                 .disabled(nudging.contains(message.id))
                 Button(role: .destructive) {
@@ -2229,7 +2231,8 @@ private struct PhonePagerConversationView: View {
                     Label("Cancel", systemImage: "xmark")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
                 .controlSize(.large)
                 // Fork: the question comes from the Cancel button itself, by the hand that tapped it.
                 .confirmationDialog("Cancel this page?", isPresented: Binding(

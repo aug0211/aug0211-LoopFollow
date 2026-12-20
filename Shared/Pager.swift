@@ -1361,9 +1361,11 @@ enum PagerDelivery {
 
     /// Tells the hub at `hubURL` that the page `userInfo` carries reached this device; quietly
     /// nothing when it carries no receipt or the hub can't be reached.
-    static func post(userInfo: [AnyHashable: Any], hubURL: String?) async {
+    /// Fork: `locked`, from a watch that got it locked, off the wrist: no one saw it, and the hub
+    /// sends it to the phone at once.
+    static func post(userInfo: [AnyHashable: Any], hubURL: String?, locked: Bool = false) async {
         guard let token = token(in: userInfo), let hubURL, !hubURL.isEmpty,
-              let url = URL(string: "\(hubURL)/v1/pager/receipt/\(token)")
+              let url = URL(string: "\(hubURL)/v1/pager/receipt/\(token)\(locked ? "?locked=true" : "")")
         else { return }
         var request = URLRequest(url: url, timeoutInterval: 8)
         request.httpMethod = "POST"
