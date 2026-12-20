@@ -25,6 +25,7 @@ final class GlucoseSnapshotStore {
                 encoder.dateEncodingStrategy = .iso8601
                 let data = try encoder.encode(snapshot)
                 try data.write(to: url, options: [.atomic])
+                BGWidgetReload.kept(snapshot) // Fork: the BG widget shows it
             } catch {
                 // Intentionally silent (extension-safe, no dependencies).
             }

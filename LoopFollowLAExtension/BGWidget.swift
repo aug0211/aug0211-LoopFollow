@@ -1,0 +1,135 @@
+// LoopFollow
+// BGWidget.swift
+
+// Fork: LoopFollow's BG as a widget: on the iPhone's Home Screen, Lock Screen and StandBy, and on a
+// Mac among its iPhone widgets. It shows the reading the app keeps in the App Group, as the Live
+// Activity's CarPlay and Smart Stack card does.
+
+import SwiftUI
+import WidgetKit
+
+/// Fork: the reading the app last kept, as GlucoseSnapshotStore writes it.
+enum BGWidgetSnapshot {
+    /// The widget's kind; the app asks WidgetKit to reload it by this (BGWidgetReload).
+    static let kind = "LoopFollowBG"
+
+    /// GlucoseSnapshotStore's file in the App Group.
+    private static let fileName = "glucose_snapshot.json"
+
+    /// A reading this old shows dimmed: nothing newer has come since.
+    static let oldAfter: TimeInterval = 15 * 60
+
+    static func load() -> GlucoseSnapshot? {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: AppGroupID.current()),
+            let data = try? Data(contentsOf: container.appendingPathComponent(fileName, isDirectory: false))
+        else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(GlucoseSnapshot.self, from: data)
+    }
+}
+
+struct BGWidgetEntry: TimelineEntry {
+    let date: Date
+    let snapshot: GlucoseSnapshot?
+
+    /// The reading is old at this entry's time.
+    var isOld: Bool {
+        guard let snapshot else { return false }
+        return date.timeIntervalSince(snapshot.updatedAt) >= BGWidgetSnapshot.oldAfter
+    }
+}
+
+/// Fork: the app asks for a reload with each reading it keeps; the widget also reads the file
+/// again every five minutes, and dims itself once the reading is old.
+struct BGWidgetProvider: TimelineProvider {
+    func placeholder(in _: Context) -> BGWidgetEntry {
+        BGWidgetEntry(date: Date(), snapshot: nil)
+    }
+
+    func getSnapshot(in _: Context, completion: @escaping (BGWidgetEntry) -> Void) {
+        completion(BGWidgetEntry(date: Date(), snapshot: BGWidgetSnapshot.load()))
+    }
+
+    func getTimeline(in _: Context, completion: @escaping (Timeline<BGWidgetEntry>) -> Void) {
+        let now = Date()
+        let snapshot = BGWidgetSnapshot.load()
+        var entries = [BGWidgetEntry(date: now, snapshot: snapshot)]
+        if let snapshot {
+            let old = snapshot.updatedAt.addingTimeInterval(BGWidgetSnapshot.oldAfter)
+            if old > now { entries.append(BGWidgetEntry(date: old, snapshot: snapshot)) }
+        }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60))))
+    }
+}
+
+struct BGWidgetView: View {
+    let entry: BGWidgetEntry
+
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        if let s = entry.snapshot {
+            switch family {
+            case .accessoryInline:
+                Text("\(LAFormat.glucose(s)) \(LAFormat.trendArrow(s)) \(LAFormat.delta(s))")
+            case .accessoryCircular:
+                ZStack {
+                    AccessoryWidgetBackground()
+                    VStack(spacing: 0) {
+                        Text(LAFormat.glucose(s))
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .minimumScaleFactor(0.6)
+                        Text(LAFormat.trendArrow(s))
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .lineLimit(1)
+                }
+                .opacity(entry.isOld ? 0.5 : 1)
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(LAFormat.glucose(s))
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                        Text(LAFormat.trendArrow(s))
+                            .font(.system(size: 18, weight: .semibold))
+                        Text(LAFormat.delta(s))
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    }
+                    Text(s.updatedAt, style: .relative)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(entry.isOld ? 0.5 : 1)
+            default:
+                SmallActivityView(snapshot: s)
+                    .opacity(entry.isOld ? 0.55 : 1)
+            }
+        } else {
+            Text("Open LoopFollow to show BG here")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(8)
+        }
+    }
+}
+
+/// Fork: the BG widget, in the widget extension's bundle (LoopFollowLABundle).
+struct BGHomeWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: BGWidgetSnapshot.kind, provider: BGWidgetProvider()) { entry in
+            BGWidgetView(entry: entry)
+                .containerBackground(for: .widget) { Color.black }
+                .widgetURL(URL(string: "\(AppGroupID.urlScheme)://la-tap"))
+        }
+        .configurationDisplayName("LoopFollow BG")
+        .description("The latest reading, as the Live Activity shows it.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+        .contentMarginsDisabled()
+    }
+}
