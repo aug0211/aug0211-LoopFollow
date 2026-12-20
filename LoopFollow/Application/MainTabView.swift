@@ -40,6 +40,7 @@ struct MainTabView: View {
         TabView(selection: $selectedTab.value) {
             ForEach(Array(orderedItems.prefix(4).enumerated()), id: \.element) { index, item in
                 tabContent(for: item)
+                    .mealReminderBar() // Fork: the meal reminder above the tabs
                     .tabItem {
                         Label(item.displayName, systemImage: item.icon)
                     }
@@ -49,6 +50,7 @@ struct MainTabView: View {
             NavigationStack {
                 MoreMenuView()
             }
+            .mealReminderBar() // Fork
             .tabItem {
                 Label("Menu", systemImage: "line.3.horizontal")
             }

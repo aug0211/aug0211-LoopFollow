@@ -270,12 +270,14 @@ class APNSClient {
         if let minBgMgdl = snapshot.minBgMgdl { snapshotDict["minBgMgdl"] = minBgMgdl }
         if let maxBgMgdl = snapshot.maxBgMgdl { snapshotDict["maxBgMgdl"] = maxBgMgdl }
 
-        return [
+        var contentState: [String: Any] = [ // Fork: var, for the meal below
             "snapshot": snapshotDict,
             "seq": state.seq,
             "reason": state.reason,
             "producedAt": state.producedAt.timeIntervalSince1970,
         ]
+        if let meal = state.meal { contentState["meal"] = meal.jsonObject } // Fork: the meal reminder's countdown
+        return contentState
     }
 }
 

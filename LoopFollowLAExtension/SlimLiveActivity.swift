@@ -19,6 +19,8 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
 
     // Past its stale date, the time since the reading reads STALE in each region.
     let stale = context.isStale
+    // Fork: with the Standard style, a meal reminder counting down takes the right side.
+    let meal = MealCountdownLA.shown(context.state)
 
     return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
@@ -31,8 +33,16 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
         }
         DynamicIslandExpandedRegion(.trailing) {
             Link(destination: tap) {
-                SlimExpandedTrailingView(snapshot: snapshot)
-                    .overlay(SlimRenewalOverlay(show: snapshot.showRenewalOverlay))
+                Group {
+                    if let meal {
+                        MealCountdownIsland(meal: meal, font: SlimMetrics.expandedFont)
+                            .padding(.trailing, SlimMetrics.expandedTopTrailingInset)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        SlimExpandedTrailingView(snapshot: snapshot)
+                    }
+                }
+                .overlay(SlimRenewalOverlay(show: snapshot.showRenewalOverlay))
             }
             .id(context.state.seq)
             .environment(\.laActivityStale, stale)
@@ -50,9 +60,15 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
             .id(context.state.seq)
             .environment(\.laActivityStale, stale)
     } compactTrailing: {
-        SlimCompactTrailingView(snapshot: snapshot)
-            .id(context.state.seq)
-            .environment(\.laActivityStale, stale)
+        Group {
+            if let meal {
+                MealCountdownIsland(meal: meal, font: SlimMetrics.islandFont)
+            } else {
+                SlimCompactTrailingView(snapshot: snapshot)
+            }
+        }
+        .id(context.state.seq)
+        .environment(\.laActivityStale, stale)
     } minimal: {
         SlimMinimalView(snapshot: snapshot)
             .id(context.state.seq)
@@ -1213,15 +1229,20 @@ enum StandardMetrics {
 struct StandardTopRow: View {
     let snapshot: GlucoseSnapshot
     let slots: [LiveActivitySlotOption]
+    /// The meal reminder counting down, in a pill beside the time since the reading.
+    var meal: MealCountdown?
 
     var body: some View {
+        // A pill too wide loses its icon after the delta's parentheses, then gets smaller.
         ViewThatFits(in: .horizontal) {
-            row(parentheses: true)
-            row(parentheses: false)
+            row(parentheses: true, pill: .full)
+            row(parentheses: false, pill: .full)
+            row(parentheses: false, pill: .noIcon)
+            row(parentheses: false, pill: .small)
         }
     }
 
-    private func row(parentheses: Bool) -> some View {
+    private func row(parentheses: Bool, pill: MealCountdownPill.Fit) -> some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: StandardMetrics.timerGap) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1245,8 +1266,13 @@ struct StandardTopRow: View {
                 }
                 .trimmedToCaps(StandardMetrics.glucoseUIFont)
 
-                // The time since the reading, under the BG.
-                StandardTimer(snapshot: snapshot)
+                // The time since the reading, under the BG; beside it the meal reminder's countdown.
+                HStack(alignment: .center, spacing: 10) {
+                    StandardTimer(snapshot: snapshot)
+                    if let meal {
+                        MealCountdownPill(meal: meal, fit: pill)
+                    }
+                }
             }
             // Ahead of the spacers, which keep only their least while the delta needs room.
             .layoutPriority(1)

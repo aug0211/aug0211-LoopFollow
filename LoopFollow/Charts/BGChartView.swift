@@ -149,6 +149,7 @@ struct BGChartView: View {
 private struct MainBGChart: View {
     @ObservedObject var model: BGChartModel
     @ObservedObject var interaction: BGChartInteraction
+    @ObservedObject private var mealReminders = MealReminderCenter.shared // Fork: the meal reminder band
     /// Treatment to show in the detail sheet; the shell owns the sheet.
     @Binding var selectedTreatment: Treatment?
 
@@ -419,7 +420,9 @@ private struct MainBGChart: View {
                         height: mainHeight,
                         visibleSeconds: interaction.visibleSeconds,
                         timeZone: timeZoneForAxis,
-                        overrideMinSpan: overrideBandMinSpan
+                        overrideMinSpan: overrideBandMinSpan,
+                        meal: mealReminders.countdown, // Fork
+                        mealDue: mealReminders.countdownDue // Fork
                     )
                     .equatable()
                     .offset(x: -canvasOffsetX)
@@ -1438,6 +1441,8 @@ private struct BGChartCanvas: View, Equatable {
     let timeZone: TimeZone
     /// Override band height in mg/dL (main chart only; 0 keeps the band's own height).
     var overrideMinSpan: Double = 0
+    var meal: MealCountdown? // Fork: the meal reminder counting down (main chart only)
+    var mealDue = false // Fork
 
     static func == (lhs: BGChartCanvas, rhs: BGChartCanvas) -> Bool {
         lhs.generation == rhs.generation &&
@@ -1448,7 +1453,8 @@ private struct BGChartCanvas: View, Equatable {
             lhs.height == rhs.height &&
             lhs.visibleSeconds == rhs.visibleSeconds &&
             lhs.timeZone == rhs.timeZone &&
-            lhs.overrideMinSpan == rhs.overrideMinSpan
+            lhs.overrideMinSpan == rhs.overrideMinSpan &&
+            lhs.meal == rhs.meal && lhs.mealDue == rhs.mealDue // Fork
     }
 
     private var basalScale: Double {
@@ -1488,6 +1494,7 @@ private struct BGChartCanvas: View, Equatable {
             } else if model.showMidnight {
                 midnightRuleMarks
             }
+            mealReminderMarks(meal, due: mealDue, now: model.now, top: chartYDomainUpperBound(model.maxBG)) // Fork
         }
         .chartXScale(domain: windowStart ... windowEnd)
         .chartYScale(domain: 0 ... chartYDomainUpperBound(model.maxBG))

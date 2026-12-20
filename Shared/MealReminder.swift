@@ -98,6 +98,8 @@ struct MealReminderRecord: Codable, Equatable {
     var endedAt: Date?
     /// Whether it rings as an AlarmKit alarm (with the countdown) rather than a notification.
     var ringsAsAlarm: Bool?
+    /// When its alarm was stopped on this iPhone: it no longer reads Time to eat.
+    var answeredAt: Date?
 
     var fireDate: Date? {
         confirmedAt.map { $0.addingTimeInterval(TimeInterval(minutes * 60)) }
@@ -154,6 +156,18 @@ enum MealReminderStore {
         } else if let data = try? JSONEncoder().encode(kept) {
             defaults?.set(data, forKey: key)
         }
+        postChanged()
+    }
+
+    /// The Darwin notification that tells LoopFollow, while it runs, that the notification service
+    /// extension (or the app itself) changed the reminders. Named for this build's App Group.
+    static var changedNotificationName: String { "\(AppGroupID.current()).mealRemindersChanged" }
+
+    private static func postChanged() {
+        #if os(iOS)
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                 CFNotificationName(changedNotificationName as CFString), nil, nil, true)
+        #endif
     }
 
     /// Replaces the record with the same command id, or adds it.

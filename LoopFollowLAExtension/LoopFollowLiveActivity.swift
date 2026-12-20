@@ -206,7 +206,7 @@ private struct LockScreenLiveActivityView: View {
 
         VStack(spacing: 6) {
             // Fork: BG, arrow and delta; the divider midway; the grid against the right edge.
-            StandardTopRow(snapshot: s, slots: slotConfig)
+            StandardTopRow(snapshot: s, slots: slotConfig, meal: MealCountdownLA.shown(state))
 
             StandardGraphRow(snapshot: s)
             // Fork: the override and temp target are in the bottom strip (StandardFooter).
