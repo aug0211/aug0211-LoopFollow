@@ -122,6 +122,7 @@ struct BGChartView: View {
                     }
             }
         }
+        .modifier(BGReadingDetailSheet(enabled: config != .small)) // Fork: a tapped reading's page
     }
 
     private func rootMeal(for treatment: Treatment) -> Treatment? {
@@ -971,6 +972,8 @@ private struct MainBGChart: View {
         var readingDate: Date?
         /// The Treatments list entry a tap on the pill opens.
         var detail: Treatment?
+        /// Fork: a reading was tapped: a tap on the pill opens the reading's page.
+        var opensReading = false
     }
 
     /// Feeds every treatment mark to `body`. Single source for both the scrub
@@ -1101,7 +1104,8 @@ private struct MainBGChart: View {
             let d2 = dx * dx + dy * dy
             if d2 <= bestDistance2 {
                 bestDistance2 = d2
-                best = SelectionAnchor(date: date, value: value, texts: [text], readingDate: isReading ? date : nil, detail: detail)
+                best = SelectionAnchor(date: date, value: value, texts: [text], readingDate: isReading ? date : nil, detail: detail,
+                                       opensReading: isReading) // Fork
             }
         }
 
@@ -1120,7 +1124,8 @@ private struct MainBGChart: View {
         if let best {
             let texts = best.texts + bandPillTexts(at: best.date)
             let detail = best.detail ?? bandDetail(at: best.date)
-            return SelectionAnchor(date: best.date, value: best.value, texts: texts, readingDate: best.readingDate, detail: detail)
+            return SelectionAnchor(date: best.date, value: best.value, texts: texts, readingDate: best.readingDate, detail: detail,
+                                   opensReading: best.opensReading) // Fork
         }
         return nil
     }
@@ -1130,6 +1135,18 @@ private struct MainBGChart: View {
     /// alone, like a scrub.
     private func handleTap(at location: CGPoint, viewportWidth: CGFloat, mainHeight: CGFloat) {
         guard plotFrame.height > 0 else { return }
+        // Fork: a tapped reading's pill opens the reading, with the override or temp target it named.
+        if let anchor = tapped, anchor.opensReading, let readingDate = anchor.readingDate,
+           let frame = pillFrame(for: anchor, viewportWidth: viewportWidth),
+           frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location)
+        {
+            momentumTask?.cancel()
+            momentumTask = nil
+            resetGestureState()
+            tapped = nil
+            BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.value, during: anchor.detail))
+            return
+        }
         if let detail = tapped?.detail,
            let frame = pillFrame(for: tapped, viewportWidth: viewportWidth),
            frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location)
@@ -1316,7 +1333,7 @@ private struct MainBGChart: View {
                     PillLabel(
                         texts: anchor.texts,
                         maxWidth: min(300, viewportWidth - 16),
-                        showsLink: anchor.detail != nil,
+                        showsLink: anchor.detail != nil || anchor.opensReading, // Fork: a reading opens too
                         size: frame.size,
                         linkColor: pillLinkColor(at: anchor.date),
                         sender: anchor.texts.count == 1 ? anchor.detail?.remoteSource?.sender : nil

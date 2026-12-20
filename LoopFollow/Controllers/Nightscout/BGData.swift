@@ -152,6 +152,7 @@ extension MainViewController {
 
     /// Processes incoming BG data.
     func ProcessDexBGData(data: [ShareGlucoseData], sourceName: String) {
+        let data = DeletedReadings.without(data) // Fork: readings deleted from Nightscout stay gone, Dexcom's copies too
         let graphHours = 24 * Storage.shared.downloadDays.value
 
         guard !data.isEmpty else {

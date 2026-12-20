@@ -863,6 +863,12 @@ final class HubClient {
         _ = try await send("POST", "/v1/pager/cleared", body: ["ids": ids.map { PagerID.normalized($0) }])
     }
 
+    /// Fork: a reading at `date` was deleted from Nightscout here, so the hub drops it from every
+    /// source, Dexcom Share's copy included, once it sees Nightscout no longer has it.
+    func readingDeleted(at date: Date) async throws {
+        _ = try await send("POST", "/v1/readings/deleted", body: ["at": date.timeIntervalSince1970])
+    }
+
     /// Fork: Pager. This phone's person's tapback on a message, in place of theirs there; nil takes it off.
     func pagerReact(_ id: String, emoji: String?) async throws {
         _ = try await send("POST", "/v1/pager/react/\(PagerID.normalized(id))", body: ["emoji": emoji.map { $0 as Any } ?? NSNull()])
