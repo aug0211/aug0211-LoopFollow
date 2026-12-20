@@ -64,14 +64,14 @@
                         )
                     }
                 } compactLeading: {
-                    Text("\(context.state.bgValue)")
+                    Text(GlucoseDisplay.outOfRange(context.state.bgValue) ?? "\(context.state.bgValue)") // Fork: LOW and HIGH
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundColor(bgColor(for: context.state.bgValue))
                 } compactTrailing: {
                     Text(context.state.direction)
                         .font(.system(size: 12))
                 } minimal: {
-                    Text("\(context.state.bgValue)")
+                    Text(GlucoseDisplay.outOfRange(context.state.bgValue) ?? "\(context.state.bgValue)") // Fork: LOW and HIGH
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundColor(bgColor(for: context.state.bgValue))
                 }

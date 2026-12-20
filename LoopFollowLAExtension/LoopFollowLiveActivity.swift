@@ -631,7 +631,8 @@ enum LAFormat {
     }
 
     static func glucose(_ s: GlucoseSnapshot) -> String {
-        formatGlucoseValue(s.glucose, unit: s.unit)
+        if let word = GlucoseDisplay.outOfRange(s.glucose) { return word } // Fork: LOW and HIGH, as on the main screen
+        return formatGlucoseValue(s.glucose, unit: s.unit)
     }
 
     static func delta(_ s: GlucoseSnapshot) -> String {

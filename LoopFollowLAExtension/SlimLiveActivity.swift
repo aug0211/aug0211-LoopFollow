@@ -1587,7 +1587,9 @@ private struct SmallSizes {
 
     /// The widest BG of its unit.
     static func widestGlucose(_ s: GlucoseSnapshot) -> String {
-        s.unit == .mmol ? "00.0" : "000"
+        // Fork: LOW and HIGH take their own width.
+        if let word = GlucoseDisplay.outOfRange(s.glucose) { return word }
+        return s.unit == .mmol ? "00.0" : "000"
     }
 
     /// A double arrow as it is; any other as wide as the flat arrow, so the size holds

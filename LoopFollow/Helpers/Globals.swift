@@ -16,7 +16,7 @@ enum globalVariables {
     // Values at or below the min are shown as "LOW" on the main display;
     // values at or above the max are shown as "HIGH". Also used to clamp
     // BG readings and prediction values on the graph.
-    static let minDisplayGlucose: Int = 39
+    static let minDisplayGlucose: Int = 40 // Fork: Trio records below range as 40 (GlucoseDisplay)
     static let maxDisplayGlucose: Int = 400
 
     // Number of apps that may upload BG to the same account (a looping system,

@@ -69,6 +69,7 @@ struct CircularComplicationView: View {
     // MARK: - Helpers
 
     private func bgText(_ data: WidgetData) -> String {
+        if let word = GlucoseDisplay.outOfRange(data.bgValue) { return word } // Fork: LOW and HIGH, as on the phone
         if data.units == "mmol/L" {
             return String(format: "%.1f", Double(data.bgValue) * 0.0555)
         }

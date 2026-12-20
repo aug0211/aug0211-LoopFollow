@@ -344,6 +344,7 @@ private struct StatsPanel: View {
     }
 
     private var bgText: String {
+        if let word = GlucoseDisplay.outOfRange(data.bgValue) { return word } // Fork: LOW and HIGH, as on the phone
         if data.units == "mmol/L" {
             return String(format: "%.1f", Double(data.bgValue) * 0.0555)
         }

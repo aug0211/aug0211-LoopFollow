@@ -11,6 +11,7 @@ struct BGReading {
     let delta: Int? // difference from previous reading in mg/dL
 
     func bgText(units: String) -> String {
+        if let word = GlucoseDisplay.outOfRange(bgValue) { return word } // Fork: LOW and HIGH, as on the phone
         if units == "mmol/L" {
             let mmol = Double(bgValue) * 0.0555
             return String(format: "%.1f", mmol)
