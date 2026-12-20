@@ -1430,7 +1430,7 @@ private struct PhonePagerView: View {
     /// Mac keeps its rounded square, as the watch's screen.
     private var tight: Bool { !HubClient.isMac }
     /// Fork: from the top to the name, and from the bottom to the message button and the chips.
-    private var nameTop: CGFloat { (tight ? 1 : 16) * k }
+    private var nameTop: CGFloat { (tight ? -11 : 16) * k }
     private var bottomEdge: CGFloat { (tight ? 3 : 14) * k }
 
     /// The name at the top right never runs over the button or its ring: where it reaches over them,
@@ -1462,23 +1462,6 @@ private struct PhonePagerView: View {
         carousel
             .overlay(alignment: .trailing) {
                 dots.padding(.trailing, 7 * k).allowsHitTesting(false)
-            }
-            .overlay(alignment: .topTrailing) {
-                // A long name wraps onto a second line, and the button makes way for it. Fork: on the
-                // iPhone it stays on one line, shrinking a little if it must, so it never takes the
-                // button's room.
-                Text(current.map(name) ?? "")
-                    .font(.system(size: 17 * k, weight: .medium))
-                    .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(tight ? 1 : 2)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: nameWidth, alignment: .trailing)
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { nameSize = $0 }
-                    .padding(.top, nameTop)
-                    .padding(.trailing, 17 * k)
-                    .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) {
                 footer.padding(.bottom, (tight ? 6 : 16) * k)
@@ -1512,6 +1495,25 @@ private struct PhonePagerView: View {
             }
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: side * (tight ? 0.08 : 0.2), style: .continuous))
+            // Fork: the name goes on outside the clip, so on the iPhone it can sit up in the space over
+            // Pager, under the title, and the button grows into the room it leaves.
+            .overlay(alignment: .topTrailing) {
+                // A long name wraps onto a second line, and the button makes way for it. Fork: on the
+                // iPhone it stays on one line, shrinking a little if it must, so it never takes the
+                // button's room.
+                Text(current.map(name) ?? "")
+                    .font(.system(size: 17 * k, weight: .medium))
+                    .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(tight ? 1 : 2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: nameWidth, alignment: .trailing)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { nameSize = $0 }
+                    .padding(.top, nameTop)
+                    .padding(.trailing, 17 * k)
+                    .allowsHitTesting(false)
+            }
             .environment(\.colorScheme, .dark)
             .onAppear {
                 phase = .ready
