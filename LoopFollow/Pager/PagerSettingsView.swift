@@ -1356,9 +1356,8 @@ struct PhonePagerArea: View {
                 }
             }
             .padding(.horizontal)
-            // Fork: on the iPhone, Pager reaches a little into the space above it, under the title, and
-            // below it, toward the buttons, so its button can be larger; the Mac keeps its square.
-            .padding(.top, HubClient.isMac ? 0 : -8)
+            // Fork: on the iPhone, Pager reaches a little into the space below it, toward the buttons,
+            // so its button can be larger; the Mac keeps its square.
             .padding(.bottom, HubClient.isMac ? 0 : -10)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 keyboardUp = true
@@ -1456,7 +1455,7 @@ private struct PhonePagerView: View {
     }
 
     /// As wide as a name may run before it wraps onto a second line.
-    private var nameWidth: CGFloat { (width ?? side) * 0.55 }
+    private var nameWidth: CGFloat { (width ?? side) * (tight ? 0.66 : 0.55) }
 
     var body: some View {
         let _ = tick
@@ -1465,12 +1464,14 @@ private struct PhonePagerView: View {
                 dots.padding(.trailing, 7 * k).allowsHitTesting(false)
             }
             .overlay(alignment: .topTrailing) {
-                // A long name wraps onto a second line, and the button makes way for it.
+                // A long name wraps onto a second line, and the button makes way for it. Fork: on the
+                // iPhone it stays on one line, shrinking a little if it must, so it never takes the
+                // button's room.
                 Text(current.map(name) ?? "")
                     .font(.system(size: 17 * k, weight: .medium))
                     .foregroundStyle(Color(pagerHex: PagerColors.shades(current?.color ?? PagerColors.yellow).name))
                     .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
+                    .lineLimit(tight ? 1 : 2)
                     .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: nameWidth, alignment: .trailing)
