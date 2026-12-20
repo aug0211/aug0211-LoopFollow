@@ -1421,7 +1421,14 @@ private struct PhonePagerView: View {
     private var ringRoom: CGFloat { 8 * k }
     /// The strip along the bottom, under the button, for the message button, and beside it why a page
     /// did not go.
-    private var bottomZone: CGFloat { 50 * k }
+    private var bottomZone: CGFloat { (tight ? 38 : 50) * k }
+    /// Fork: on the iPhone, where the screen around Pager is black too, the name sits higher and the
+    /// message button and the chips lower, nearer the edges, and the button grows into the room; the
+    /// Mac keeps its rounded square, as the watch's screen.
+    private var tight: Bool { !HubClient.isMac }
+    /// Fork: from the top to the name, and from the bottom to the message button and the chips.
+    private var nameTop: CGFloat { (tight ? 5 : 16) * k }
+    private var bottomEdge: CGFloat { (tight ? 3 : 14) * k }
 
     /// The name at the top right never runs over the button or its ring: where it reaches over them,
     /// the button moves down into the room under it, and, without enough room there, grows smaller,
@@ -1430,7 +1437,7 @@ private struct PhonePagerView: View {
         let w = width ?? side
         let h = side - bottomZone
         var size = max(h * 0.62, min(h - 2 * ringRoom - 6 * k, w - 104 * k)).rounded()
-        let nameBottom = 16 * k + nameSize.height + 5 * k
+        let nameBottom = nameTop + nameSize.height + (tight ? 3 : 5) * k
         let nameLeft = w - 17 * k - nameSize.width
         for _ in 0 ..< 24 {
             let r = size / 2 + ringRoom
@@ -1464,12 +1471,12 @@ private struct PhonePagerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: nameWidth, alignment: .trailing)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { nameSize = $0 }
-                    .padding(.top, 16 * k)
+                    .padding(.top, nameTop)
                     .padding(.trailing, 17 * k)
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) {
-                footer.padding(.bottom, 16 * k)
+                footer.padding(.bottom, (tight ? 6 : 16) * k)
             }
             .overlay(alignment: .bottomTrailing) {
                 // Beside the message button: what the next page carries, or why the last one did not go.
@@ -1488,18 +1495,18 @@ private struct PhonePagerView: View {
                     }
                     .frame(width: (width ?? side) - 66 * k, height: 34 * k)
                     .padding(.trailing, 8 * k)
-                    .padding(.bottom, 14 * k)
+                    .padding(.bottom, bottomEdge)
                 }
             }
             .overlay(alignment: .bottomLeading) {
                 if holdStart == nil, recordStart == nil {
                     messageButton
                         .padding(.leading, 16 * k)
-                        .padding(.bottom, 14 * k)
+                        .padding(.bottom, bottomEdge)
                 }
             }
             .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: side * (tight ? 0.08 : 0.2), style: .continuous))
             .environment(\.colorScheme, .dark)
             .onAppear {
                 phase = .ready
