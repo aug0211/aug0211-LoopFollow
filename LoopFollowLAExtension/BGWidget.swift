@@ -33,6 +33,30 @@ enum BGWidgetSnapshot {
             : "The latest reading, as the Live Activity shows it."
     }
 
+    /// When the widget asks to be reloaded: in five minutes; on a Mac, which fetches the reading from
+    /// LF Hub itself, just after the next reading should be on the hub (`readingLag` after the next
+    /// five-minute mark from the last reading), so the widget is not up to five minutes behind the
+    /// iPhone. A reading that is late is looked for again each minute, for a few minutes only, so a
+    /// sensor gap does not spend macOS's reload budget.
+    static func nextReload(after snapshot: GlucoseSnapshot?, now: Date) -> Date {
+        let interval: TimeInterval = 5 * 60
+        guard onMac, let snapshot else { return now.addingTimeInterval(interval) }
+        let age = now.timeIntervalSince(snapshot.updatedAt)
+        if age > interval + readingLag - 10, age < interval + lateFor {
+            return now.addingTimeInterval(60)
+        }
+        var at = snapshot.updatedAt.addingTimeInterval(interval + readingLag)
+        while at < now.addingTimeInterval(60) {
+            at.addTimeInterval(interval)
+        }
+        return at
+    }
+
+    /// How long after a reading is taken LF Hub has it, with room to spare: it takes 8 to 15 seconds.
+    private static let readingLag: TimeInterval = 40
+    /// How long past its time a late reading is looked for each minute.
+    private static let lateFor: TimeInterval = 4 * 60
+
     /// GlucoseSnapshotStore's file in the App Group.
     private static let fileName = "glucose_snapshot.json"
 
@@ -141,7 +165,7 @@ struct BGWidgetProvider: TimelineProvider {
         let entries = dates.sorted().map { date in
             BGWidgetEntry(date: date, snapshot: snapshot, meal: meal.flatMap { $0.phase(at: date) != nil ? $0 : nil })
         }
-        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60)))
+        return Timeline(entries: entries, policy: .after(BGWidgetSnapshot.nextReload(after: snapshot, now: now)))
     }
 }
 
