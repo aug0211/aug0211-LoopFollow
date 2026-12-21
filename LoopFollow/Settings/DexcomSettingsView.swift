@@ -12,7 +12,7 @@ struct DexcomSettingsView: View {
 
     var body: some View {
         Form {
-            HubManagedSources {
+            HubManagedSources(shared: "Dexcom account") { // Fork
                 credentialsSection
             }
 

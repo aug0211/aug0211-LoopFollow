@@ -13,7 +13,7 @@ struct NightscoutSettingsView: View {
 
     var body: some View {
         Form {
-            HubManagedSources {
+            HubManagedSources(shared: "Nightscout site") { // Fork
                 urlSection
                 tokenSection
             }

@@ -8,6 +8,8 @@ import SwiftUI
 /// phone; the change then goes to the hub after the app's own check of it. While this
 /// phone's settings are not the hub's, an admin can put the hub's back or try again.
 struct HubManagedSources<Content: View>: View {
+    /// Fork: what the screen's fields are, as "Dexcom account" or "Nightscout site", for the texts below.
+    var shared: String? = nil
     @ViewBuilder let content: Content
 
     @ObservedObject private var deviceKey = HubClient.shared.deviceKey
@@ -36,25 +38,28 @@ struct HubManagedSources<Content: View>: View {
                     } else if sync.differsFromHub {
                         notShared(sync.state.failure)
                     } else {
-                        Text("LF Hub shares this data source with every device following \(patient).")
+                        Text(shared.map { "Every device following \(patient) uses this \($0), through LF Hub." } // Fork
+                            ?? "LF Hub shares this data source with every device following \(patient).")
                             .foregroundColor(.secondary)
-                        Button("Change Data Source") { confirming = true }
+                        Button(shared.map { "Edit \($0.capitalized)" } ?? "Change Data Source") { confirming = true } // Fork
                     }
                 } else {
                     Label("Managed by LF Hub", systemImage: "lock.fill")
-                    Text("An admin sets \(patient)'s data source for every device.")
+                    Text(shared.map { "An admin sets this \($0) for every device following \(patient)." } // Fork
+                        ?? "An admin sets \(patient)'s data source for every device.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
             }
-            .alert("Change the data source?", isPresented: $confirming) {
+            .alert(shared.map { "Edit the \($0)?" } ?? "Change the data source?", isPresented: $confirming) { // Fork
                 Button("Cancel", role: .cancel) {}
                 Button("Continue") {
                     sync.beginEditing()
                     unlocked = true
                 }
             } message: {
-                Text("This changes the data source for everyone following \(patient).")
+                Text(shared.map { _ in "A change applies to every device following \(patient)." } // Fork
+                    ?? "This changes the data source for everyone following \(patient).")
             }
             .onDisappear { if unlocked { sync.endEditing() } }
         }
