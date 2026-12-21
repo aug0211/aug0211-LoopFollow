@@ -110,6 +110,8 @@ struct CGMCalibrationCheck {
     /// The profile's ISF now, mg/dL per U, to tell the loop's ISF units apart.
     var profileISF: Double?
     var mmol: Bool
+    /// The patient's name from LF Hub's settings; empty without LF Hub.
+    var patientName: String = ""
 
     // Fixed thresholds.
     static let maxRate = 1.0 // mg/dL per minute, over 15 minutes
@@ -152,7 +154,8 @@ struct CGMCalibrationCheck {
             presets: presets,
             sensorStart: sage > 0 ? Date(timeIntervalSince1970: sage) : nil,
             profileISF: main?.profileManager.currentISF()?.doubleValue(for: .milligramsPerDeciliter),
-            mmol: Storage.shared.units.value != "mg/dL"
+            mmol: Storage.shared.units.value != "mg/dL",
+            patientName: HubClient.shared.patientName.value.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
@@ -239,7 +242,7 @@ struct CGMCalibrationCheck {
         // i. New sensor.
         if let start = sensorStart, now >= start, now.timeIntervalSince(start) < Self.newSensor {
             flags.append(flag("newSensor", "New sensor",
-                              "The sensor started \(minutes(now.timeIntervalSince(start))) ago. Sensors often settle on their own; calibrate only if readings do not match how User feels."))
+                              "The sensor started \(minutes(now.timeIntervalSince(start))) ago. Sensors often settle on their own; calibrate only if readings do not match how \(patientName.isEmpty ? "the patient" : patientName) feels."))
         }
 
         return flags.filter(\.blocks) + flags.filter { !$0.blocks }
