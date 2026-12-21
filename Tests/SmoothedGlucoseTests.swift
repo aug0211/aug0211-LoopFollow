@@ -111,6 +111,35 @@ struct SmoothedGlucoseTests {
         #expect(!SmoothedGlucose.isActive(readings: old, report: nil, now: t))
     }
 
+    // MARK: Raw BG row
+
+    private func rows(rawBGShown: Bool) -> [InfoDisplayItem] {
+        [InfoDisplayItem(type: .iob, isVisible: true, coloring: InfoColoring()),
+         InfoDisplayItem(type: .smoothedBG, isVisible: rawBGShown, coloring: InfoColoring())]
+    }
+
+    @Test func theRawBGRowShowsWhenSmoothingTurnsOn_AndHidesWhenItTurnsOff() throws {
+        let shown = SmoothedGlucose.followingSmoothing(rows(rawBGShown: false), follows: false, on: true)
+        #expect(try #require(shown.items).isVisible(.smoothedBG))
+        #expect(shown.follows == true)
+        let hidden = SmoothedGlucose.followingSmoothing(rows(rawBGShown: true), follows: true, on: false)
+        #expect(try #require(hidden.items).isVisible(.smoothedBG) == false)
+        #expect(hidden.follows == false)
+        // The first time smoothing is seen on, the row shows too.
+        #expect(try #require(SmoothedGlucose.followingSmoothing(rows(rawBGShown: false), follows: nil, on: true).items).isVisible(.smoothedBG))
+    }
+
+    @Test func theUsersChoiceBetweenTurns_Stands() {
+        // Hidden by the user while smoothing stays on: no change on the next readings, or after a relaunch.
+        let kept = SmoothedGlucose.followingSmoothing(rows(rawBGShown: false), follows: true, on: true)
+        #expect(kept.items == nil)
+        #expect(kept.follows == true)
+        // An older Trio's Smoothed BG row, on, is left on the first time smoothing is seen off.
+        let first = SmoothedGlucose.followingSmoothing(rows(rawBGShown: true), follows: nil, on: false)
+        #expect(first.items == nil)
+        #expect(first.follows == false)
+    }
+
     // MARK: Urgent Low rule
 
     private func urgent(_ below: Double = 55, useRaw: Bool = true, persistent: Int? = nil, rising: Bool = false) -> Alarm {

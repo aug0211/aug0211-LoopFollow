@@ -117,6 +117,7 @@ enum SmoothedGlucose {
             if !on { MainViewController.shared?.infoManager?.clearInfoData(type: .smoothedBG) }
             MainViewController.shared?.infoManager?.refreshName(of: .smoothedBG)
         }
+        if !readings.isEmpty { followSmoothing(on) }
         if rawUnavailable.value != unavailable {
             rawUnavailable.value = unavailable
             LogManager.shared.log(category: .nightscout, message: unavailable
@@ -127,6 +128,31 @@ enum SmoothedGlucose {
     }
 
     // MARK: Raw BG row
+
+    /// The smoothing state the Raw BG row was last shown or hidden for; nil before the first.
+    private static let rowFollows = StorageValue<Bool?>(key: "rawBGRowFollowsSmoothing", defaultValue: nil)
+
+    /// The Raw BG row shows when Trio's smoothing turns on and hides when it turns off. Only then, so
+    /// the user's own choice in between stands, across launches too.
+    private static func followSmoothing(_ on: Bool) {
+        let (items, follows) = followingSmoothing(Storage.shared.infoDisplayItems.value, follows: rowFollows.value, on: on)
+        if rowFollows.value != follows { rowFollows.value = follows }
+        guard let items else { return }
+        Storage.shared.infoDisplayItems.value = items
+        LogManager.shared.log(category: .general, message: "Raw BG row \(on ? "shown" : "hidden"): Trio smoothing \(on ? "on" : "off")")
+    }
+
+    /// The rows with the Raw BG row shown or hidden for `on`, nil when they stay as they are, and the
+    /// state they now follow. Nothing changes while `on` is the state they follow. The first look
+    /// without smoothing leaves the row as the user has it: an older Trio's Smoothed BG row.
+    static func followingSmoothing(_ items: [InfoDisplayItem], follows: Bool?, on: Bool) -> (items: [InfoDisplayItem]?, follows: Bool?) {
+        guard follows != on else { return (nil, follows) }
+        if follows == nil, !on { return (nil, on) }
+        guard let index = items.firstIndex(where: { $0.type == .smoothedBG }), items[index].isVisible != on else { return (nil, on) }
+        var shown = items
+        shown[index].isVisible = on
+        return (shown, on)
+    }
 
     /// The info row's text for the reading at `index`: its raw value and the change from the reading before.
     static func rawRowText(_ readings: [ShareGlucoseData], at index: Int) -> String {
