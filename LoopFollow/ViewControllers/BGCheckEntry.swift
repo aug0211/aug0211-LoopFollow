@@ -4,7 +4,9 @@
 // Fork-only: a double-tap on the BG number on Home logs a fingerstick to Nightscout as a BG Check.
 // BGDisplayView.swift and MainHomeView.swift only call in here.
 
+import Charts
 import SwiftUI
+import UIKit
 
 // MARK: - Opening the sheet
 
@@ -41,7 +43,7 @@ struct BGCheckEntryHost: ViewModifier {
         content
             .sheet(isPresented: $presenter.isPresented) {
                 BGCheckEntryView()
-                    .presentationDetents([.height(640), .large])
+                    .presentationDetents([.height(BGCheckEntryView.sheetHeight), .large])
                     .presentationDragIndicator(.visible)
             }
             .overlay(alignment: .top) {
@@ -81,6 +83,12 @@ struct BGCheckEntryView: View {
 
     private let mmol = Storage.shared.units.value != "mg/dL"
 
+    /// The sheet's height: it starts below Home's BG, trend arrow and delta, which take about the
+    /// top 262 pt of the screen, above the bottom safe area and the floating sheet's gap.
+    @MainActor static var sheetHeight: CGFloat {
+        max(560, UIScreen.main.bounds.height - 304)
+    }
+
     /// The typed value in mg/dL, when it is a BG worth logging.
     private var mgdl: Double? {
         guard let value = Double(typed) else { return nil }
@@ -105,8 +113,9 @@ struct BGCheckEntryView: View {
             }
             .frame(height: 64)
             comparison
+            // Takes the height the keypad leaves.
             BGCheckMiniGraph(time: time, mgdl: mgdl)
-                .frame(height: 88)
+                .frame(minHeight: 88, maxHeight: .infinity)
             Button(action: log) {
                 ZStack {
                     if saving { ProgressView().tint(.white) } else { Text("Log BG Check") }
@@ -127,7 +136,6 @@ struct BGCheckEntryView: View {
             } else {
                 keypad
             }
-            Spacer(minLength: 0)
         }
         .padding(16)
         .padding(.top, 8)
@@ -255,31 +263,43 @@ struct BGCheckEntryView: View {
         }
     }
 
+    /// Keys grow with the room the sheet has, from `keyMinHeight` up to `keyMaxHeight`; the graph takes the rest.
     private var keypad: some View {
-        let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", mmol ? "." : "", "0", "⌫"]
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-            ForEach(keys.indices, id: \.self) { index in
-                let key = keys[index]
-                if key.isEmpty {
-                    Color.clear.frame(height: 44)
-                } else {
-                    Button { press(key) } label: {
-                        Group {
-                            if key == "⌫" {
-                                Image(systemName: "delete.left")
-                            } else {
-                                Text(key)
-                            }
-                        }
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(key == "⌫" ? Color.clear : Color(.tertiarySystemFill)))
+        let rows = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [mmol ? "." : "", "0", "⌫"]]
+        return VStack(spacing: 6) {
+            ForEach(rows.indices, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(rows[row], id: \.self) { key in
+                        keyButton(key)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(key == "⌫" ? "Delete" : key == "." ? "Decimal point" : key)
                 }
             }
+        }
+    }
+
+    static let keyMinHeight: CGFloat = 48
+    static let keyMaxHeight: CGFloat = 60
+
+    @ViewBuilder
+    private func keyButton(_ key: String) -> some View {
+        if key.isEmpty {
+            Color.clear.frame(maxWidth: .infinity, minHeight: Self.keyMinHeight, maxHeight: Self.keyMaxHeight)
+        } else {
+            Button { press(key) } label: {
+                Group {
+                    if key == "⌫" {
+                        Image(systemName: "delete.left")
+                    } else {
+                        Text(key)
+                    }
+                }
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: Self.keyMinHeight, maxHeight: Self.keyMaxHeight)
+                .background(RoundedRectangle(cornerRadius: 10).fill(key == "⌫" ? Color.clear : Color(.tertiarySystemFill)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(key == "⌫" ? "Delete" : key == "." ? "Decimal point" : key)
         }
     }
 
@@ -355,54 +375,91 @@ struct BGCheckEntryView: View {
 
 // MARK: - The small graph
 
-/// The CGM readings around `time`, the high and low lines, and the fingerstick's dot where it will land.
+/// The two hours of CGM before `time` drawn as the main graph draws them (its line and dot colors,
+/// lines or dots as set), with its high (yellow), low (red) and target (green) lines, and the
+/// fingerstick's dot where it will land.
 struct BGCheckMiniGraph: View {
     let time: Date
     let mgdl: Double?
 
     var body: some View {
+        Group {
+            if let model = MainViewController.shared?.chartModel {
+                chart(model)
+            } else {
+                Color.clear
+            }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground)))
+        .accessibilityHidden(true)
+    }
+
+    private func chart(_ model: BGChartModel) -> some View {
         let end = min(time.addingTimeInterval(15 * 60), Date())
         let start = end.addingTimeInterval(-2 * 3600)
-        let readings = (MainViewController.shared?.bgData ?? [])
-            .filter { $0.date >= start.timeIntervalSince1970 && $0.date <= end.timeIntervalSince1970 }
-        let low = Storage.shared.lowLine.value
-        let high = Storage.shared.highLine.value
-        let values = readings.map { Double($0.sgv) } + [mgdl, low, high].compactMap { $0 }
-        let minY = max((values.min() ?? 70) - 15, 0)
-        let maxY = (values.max() ?? 180) + 15
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let span = end.timeIntervalSince(start)
-            let x = { (t: TimeInterval) in CGFloat((t - start.timeIntervalSince1970) / span) * w }
-            let y = { (v: Double) in CGFloat(1 - (v - minY) / max(maxY - minY, 1)) * h }
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground))
-                Path { p in p.move(to: CGPoint(x: 0, y: y(high))); p.addLine(to: CGPoint(x: w, y: y(high))) }
-                    .stroke(Color.yellow.opacity(0.6), lineWidth: 1)
-                Path { p in p.move(to: CGPoint(x: 0, y: y(low))); p.addLine(to: CGPoint(x: w, y: y(low))) }
-                    .stroke(Color.green.opacity(0.6), lineWidth: 1)
-                Path { p in
-                    for (index, reading) in readings.enumerated() {
-                        let point = CGPoint(x: x(reading.date), y: y(Double(reading.sgv)))
-                        if index == 0 { p.move(to: point) } else { p.addLine(to: point) }
-                    }
-                }
-                .stroke(Color.indigo, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                let tx = x(time.timeIntervalSince1970)
-                Path { p in p.move(to: CGPoint(x: tx, y: 4)); p.addLine(to: CGPoint(x: tx, y: h - 4)) }
-                    .stroke(Color.red, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                if let mgdl {
-                    Circle()
-                        .fill(Color.red)
-                        .overlay(Circle().stroke(Color.white, lineWidth: 2))
-                        .frame(width: 12, height: 12)
-                        .position(x: tx, y: y(mgdl))
+        let margin: TimeInterval = 10 * 60
+        let inWindow = { (date: Date) in date >= start.addingTimeInterval(-margin) && date <= end.addingTimeInterval(margin) }
+        let runs = model.bgRuns
+            .map { BGChartModel.BGRun(id: $0.id, color: $0.color, points: $0.points.filter { inWindow($0.date) }) }
+            .filter { !$0.points.isEmpty }
+        let points = model.bg.filter { inWindow($0.date) }
+        let target = model.profileTarget.last { $0.date <= time } ?? model.profileTarget.first
+        let values = points.map(\.value) + [mgdl, model.lowLine, model.highLine, target?.low, target?.high].compactMap { $0 }
+        let minY = max((values.min() ?? 70) - 10, 0)
+        let maxY = (values.max() ?? 180) + 10
+        return Chart {
+            RuleMark(y: .value("high", model.highLine))
+                .lineStyle(StrokeStyle(lineWidth: 2))
+                .foregroundStyle(Color.yellow.opacity(0.5))
+            RuleMark(y: .value("low", model.lowLine))
+                .lineStyle(StrokeStyle(lineWidth: 2))
+                .foregroundStyle(Color.red.opacity(0.5))
+            if let target {
+                RuleMark(y: .value("target", target.low))
+                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .foregroundStyle(Color.green.opacity(0.5))
+                if target.high > target.low {
+                    RuleMark(y: .value("target top", target.high))
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+                        .foregroundStyle(Color.green.opacity(0.5))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            if model.showLines {
+                ForEach(runs) { run in
+                    ForEach(run.points) { pt in
+                        LineMark(x: .value("time", pt.date), y: .value("bg", pt.value), series: .value("series", "bg-\(run.id)"))
+                            .foregroundStyle(run.color)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                    }
+                }
+            }
+            if model.showDots {
+                ForEach(points) { pt in
+                    PointMark(x: .value("time", pt.date), y: .value("bg", pt.value))
+                        .symbolSize(24)
+                        .foregroundStyle(pt.color)
+                }
+            }
+            RuleMark(x: .value("fingerstick time", time))
+                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .foregroundStyle(Color.red)
+            if let mgdl {
+                PointMark(x: .value("fingerstick time", time), y: .value("fingerstick", mgdl))
+                    .symbol {
+                        Circle()
+                            .fill(Color.red)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .frame(width: 13, height: 13)
+                    }
+            }
         }
-        .accessibilityHidden(true)
+        .chartXScale(domain: start ... end)
+        .chartYScale(domain: minY ... maxY)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartLegend(.hidden)
+        .chartPlotStyle { $0.clipped() }
     }
 }
 
