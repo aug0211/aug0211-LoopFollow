@@ -976,6 +976,8 @@ private struct MainBGChart: View {
         var opensReading = false
         /// Fork: a band's pill fills with the band's color; any other linked pill is blue.
         var linkColor: Color?
+        /// Fork: the reading's value, for its page, when the pill lists a reading.
+        var readingMgdl: Double?
     }
 
     /// Feeds every treatment mark to `body`. Single source for both the scrub
@@ -1099,7 +1101,7 @@ private struct MainBGChart: View {
             if d2 <= bestDistance2 {
                 bestDistance2 = d2
                 best = SelectionAnchor(date: date, value: value, texts: [text], readingDate: isReading ? date : nil, detail: detail,
-                                       opensReading: isReading) // Fork
+                                       opensReading: isReading, readingMgdl: isReading ? value : nil) // Fork
             }
         }
 
@@ -1110,29 +1112,48 @@ private struct MainBGChart: View {
         )
         if let band = bandAnchor(at: date, value: value(atY: location.y)) { return band }
         forEachTreatmentAnchor { consider($0.drawnDate, $0.sgv, $0.pillText, detail: $0.detail) }
-        if best == nil {
-            for p in model.bg {
-                consider(p.date, p.value, bgPillText(for: p), isReading: true)
-            }
+        // Fork: the nearest treatment and the nearest reading. Where they are drawn on top of each
+        // other, as a fingerstick on the CGM line, the pill lists both, the reading below, so either
+        // can be opened; otherwise the one nearer the finger shows.
+        let treatment = best
+        let treatmentDistance2 = bestDistance2
+        best = nil
+        bestDistance2 = radius * radius
+        for p in model.bg {
+            consider(p.date, p.value, bgPillText(for: p), isReading: true)
         }
-        return best
+        guard let treatment else { return best }
+        guard let reading = best else { return treatment }
+        let dx = xPosition(for: treatment.date, viewportWidth: viewportWidth) - xPosition(for: reading.date, viewportWidth: viewportWidth)
+        let dy = yPosition(forValue: treatment.value) - yPosition(forValue: reading.value)
+        guard dx * dx + dy * dy <= Self.overlapDistance * Self.overlapDistance else {
+            return treatmentDistance2 <= bestDistance2 ? treatment : reading
+        }
+        return SelectionAnchor(date: treatment.date, value: treatment.value, texts: treatment.texts + reading.texts,
+                               readingDate: reading.readingDate, detail: treatment.detail, opensReading: true,
+                               readingMgdl: reading.readingMgdl)
     }
+
+    /// Fork: marks closer than this on screen are drawn on top of each other.
+    private static let overlapDistance: CGFloat = 12
 
     /// A tap on a linked pill opens its treatment. Otherwise taps on the main
     /// chart hit-test its marks, and taps on a history pane select by time
     /// alone, like a scrub.
     private func handleTap(at location: CGPoint, viewportWidth: CGFloat, mainHeight: CGFloat) {
         guard plotFrame.height > 0 else { return }
-        // Fork: a tapped reading's pill opens the reading.
+        // Fork: a tapped reading's pill opens the reading. A pill that lists a treatment above the
+        // reading opens the treatment from its upper row.
         if let anchor = tapped, anchor.opensReading, let readingDate = anchor.readingDate,
            let frame = pillFrame(for: anchor, viewportWidth: viewportWidth),
-           frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location)
+           frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location),
+           anchor.detail == nil || anchor.texts.count < 2 || location.y >= frame.midY
         {
             momentumTask?.cancel()
             momentumTask = nil
             resetGestureState()
             tapped = nil
-            BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.value))
+            BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.readingMgdl ?? anchor.value))
             return
         }
         if let detail = tapped?.detail,

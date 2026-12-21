@@ -35,7 +35,10 @@ struct MealReminderBar: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            // The content above ends with its own margin and the tab bar starts right below, so
+            // the bar sits higher in its slot: as far from the content as from the tab bar.
+            .padding(.top, 2)
+            .padding(.bottom, 10)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .sheet(isPresented: $showCard) {
                 MealReminderCardSheet()
@@ -72,8 +75,12 @@ struct MealReminderBar: View {
             .padding(.leading, 8)
             .padding(.trailing, 16)
             .padding(.vertical, 6)
-            .background(Capsule().fill(Color(.secondarySystemBackground)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+            .background(
+                Capsule()
+                    .fill(Color(.secondarySystemBackground))
+                    .shadow(color: Color.orange.opacity(0.22), radius: 8)
+            )
+            .overlay(MealBarOutline())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Meal reminder \(meal.summary). Opens the reminder with Cancel.")
@@ -101,6 +108,43 @@ struct MealReminderBar: View {
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .background(Capsule().fill(Color.orange))
+    }
+}
+
+/// The counting bar's outline: a thin orange line, with a brighter stretch that fades away on
+/// both sides and travels slowly around the pill. Still with Reduce Motion.
+private struct MealBarOutline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    private static let sweep = AngularGradient(
+        gradient: Gradient(stops: [
+            .init(color: Color.orange.opacity(0), location: 0),
+            .init(color: Color.orange, location: 0.1),
+            .init(color: Color.orange.opacity(0), location: 0.3),
+            .init(color: Color.orange.opacity(0), location: 1),
+        ]),
+        center: .center
+    )
+
+    var body: some View {
+        ZStack {
+            Capsule().strokeBorder(Color.orange.opacity(0.4), lineWidth: 1)
+            GeometryReader { geo in
+                let side = (geo.size.width * geo.size.width + geo.size.height * geo.size.height).squareRoot()
+                Self.sweep
+                    .frame(width: side, height: side)
+                    .rotationEffect(.degrees(turning ? 360 : 0))
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .mask(Capsule().strokeBorder(lineWidth: 1.5))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.linear(duration: 5).repeatForever(autoreverses: false)) { turning = true }
+        }
     }
 }
 
