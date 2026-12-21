@@ -134,9 +134,9 @@ struct SmoothedGlucoseTests {
         let kept = SmoothedGlucose.followingSmoothing(rows(rawBGShown: false), follows: true, on: true)
         #expect(kept.items == nil)
         #expect(kept.follows == true)
-        // An older Trio's Smoothed BG row, on, is left on the first time smoothing is seen off.
+        // The first time smoothing is seen off, the row hides: it would only repeat the main BG.
         let first = SmoothedGlucose.followingSmoothing(rows(rawBGShown: true), follows: nil, on: false)
-        #expect(first.items == nil)
+        #expect(first.items?.isVisible(.smoothedBG) == false)
         #expect(first.follows == false)
     }
 

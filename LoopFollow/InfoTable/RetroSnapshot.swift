@@ -169,7 +169,7 @@ extension MainViewController {
             set(.pumpBattery, sample.pumpBattery.map { String(format: "%.0f", $0) + "%" }, sample.pumpBattery)
             set(.pump, sample.reservoir.map { String(format: "%.0f", $0) + "U" }, sample.reservoir)
             set(.autosens, sample.sensitivityRatio.map { String(format: "%.0f", $0 * 100) + "%" })
-            set(.smoothedBG, SmoothedGlucose.rawRowText(at: time, in: bgData) ?? sample.smoothedBG.map { Localizer.formatQuantity($0) }) // Fork: Raw BG while Trio smooths
+            set(.smoothedBG, SmoothedGlucose.rawRowText(at: time, in: bgData)) // Fork: Raw BG, the sensor's reading at that time
             set(.insulinActivity, sample.insulinActivity.map { InfoManager.insulinActivityText($0) }, sample.insulinActivity)
             set(.updated, Localizer.formatTimestampToLocalString(sample.date))
             set(.minMax, retroMinMax(sample.forecast))

@@ -29,7 +29,7 @@ enum InfoType: Int, CaseIterable, Codable {
         case .tdd: return "TDD"
         case .iage: return "IAGE"
         case .dbSize: return "DB Size"
-        case .smoothedBG: return SmoothedGlucose.active.value ? "Raw BG" : "Smoothed BG" // Fork: the raw reading while Trio smooths
+        case .smoothedBG: return "Raw BG" // Fork: the sensor's own reading (SmoothedGlucose), never the loop's BG
         case .insulinActivity: return "Ins. Activity"
         }
     }

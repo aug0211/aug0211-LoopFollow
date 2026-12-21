@@ -113,9 +113,6 @@ enum SmoothedGlucose {
         if active.value != on {
             active.value = on
             LogManager.shared.log(category: .nightscout, message: "Trio smoothing \(on ? "on" : "off"): the main BG is \(on ? "smoothed" : "raw")")
-            // The row goes back to the loop's smoothed BG at the next devicestatus.
-            if !on { MainViewController.shared?.infoManager?.clearInfoData(type: .smoothedBG) }
-            MainViewController.shared?.infoManager?.refreshName(of: .smoothedBG)
         }
         if !readings.isEmpty { followSmoothing(on) }
         if rawUnavailable.value != unavailable {
@@ -143,24 +140,27 @@ enum SmoothedGlucose {
     }
 
     /// The rows with the Raw BG row shown or hidden for `on`, nil when they stay as they are, and the
-    /// state they now follow. Nothing changes while `on` is the state they follow. The first look
-    /// without smoothing leaves the row as the user has it: an older Trio's Smoothed BG row.
+    /// state they now follow. Nothing changes while `on` is the state they follow. Without smoothing
+    /// the raw reading is the main BG, so the row would only repeat it.
     static func followingSmoothing(_ items: [InfoDisplayItem], follows: Bool?, on: Bool) -> (items: [InfoDisplayItem]?, follows: Bool?) {
         guard follows != on else { return (nil, follows) }
-        if follows == nil, !on { return (nil, on) }
         guard let index = items.firstIndex(where: { $0.type == .smoothedBG }), items[index].isVisible != on else { return (nil, on) }
         var shown = items
         shown[index].isVisible = on
         return (shown, on)
     }
 
-    /// The info row's text for the reading at `index`: its raw value and the change from the reading before.
+    /// The info row's text for the reading at `index`: its raw value and the change from the reading
+    /// before. Without smoothing the raw reading is the reading itself.
     static func rawRowText(_ readings: [ShareGlucoseData], at index: Int) -> String {
-        let reading = readings[index]
         let smoothing = active.value
-        guard let raw = reading.knownRawSgv(smoothing: smoothing) else { return "Unavailable" }
+        func rawOf(_ reading: ShareGlucoseData) -> Int? {
+            smoothing ? reading.knownRawSgv(smoothing: true) : Optional(reading.rawSgv ?? reading.sgv)
+        }
+        let reading = readings[index]
+        guard let raw = rawOf(reading) else { return "Unavailable" }
         var text = Localizer.toDisplayUnits(String(raw))
-        if index > 0, let previous = readings[index - 1].knownRawSgv(smoothing: smoothing),
+        if index > 0, let previous = rawOf(readings[index - 1]),
            reading.date - readings[index - 1].date <= 15 * 60
         {
             let delta = raw - previous
@@ -169,11 +169,9 @@ enum SmoothedGlucose {
         return text
     }
 
-    /// The Raw BG row at a scrubbed time: the raw value of the reading there, while Trio smooths or
-    /// where that reading is smoothed. Nil otherwise: the row shows the loop's smoothed BG.
+    /// The Raw BG row at a scrubbed time: the raw value of the reading there; nil without a reading.
     static func rawRowText(at time: TimeInterval, in readings: [ShareGlucoseData]) -> String? {
         guard let index = readings.lastIndex(where: { abs($0.date - time) <= 30 }) else { return nil }
-        guard active.value || readings[index].sgvKind == smoothedKind else { return nil }
         return rawRowText(readings, at: index)
     }
 
@@ -256,21 +254,14 @@ extension ShareGlucoseData {
     }
 }
 
-extension InfoManager {
-    /// Fork: a row's name again from its type, for the row whose name changes (Smoothed BG, Raw BG).
-    /// A row keeps the name it was made with, so it is made again.
-    func refreshName(of type: InfoType) {
-        let row = tableData[type.rawValue]
-        guard row.name != type.name else { return }
-        tableData[type.rawValue] = InfoData(id: row.id, name: type.name, value: row.value, numericValue: row.numericValue)
-    }
-}
-
 extension MainViewController {
-    /// Fork: the Smoothed BG row reads Raw BG while Trio smooths: the newest reading's raw value and change.
+    /// Fork: the Raw BG row (once Smoothed BG): the newest reading's raw value and change, in place of
+    /// the loop's BG the devicestatus set it to.
     func updateRawBGRow() {
-        infoManager?.refreshName(of: .smoothedBG)
-        guard SmoothedGlucose.active.value, !bgData.isEmpty else { return }
+        guard !bgData.isEmpty else {
+            infoManager?.clearInfoData(type: .smoothedBG)
+            return
+        }
         infoManager?.updateInfoData(type: .smoothedBG, value: SmoothedGlucose.rawRowText(bgData, at: bgData.count - 1))
     }
 }
