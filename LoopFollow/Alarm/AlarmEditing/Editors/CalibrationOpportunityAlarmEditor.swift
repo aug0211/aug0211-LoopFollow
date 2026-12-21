@@ -29,7 +29,7 @@ struct CalibrationOpportunityAlarmEditor: View {
 
             AlarmStepperSection(
                 header: "How Often",
-                footer: "At most one alert in this time, and none this soon after a finger stick or calibration.",
+                footer: "At most one alert in this time, and none this soon after a calibration. A finger stick taken only to check does not count.",
                 title: "At Most Every",
                 range: 2 ... 48,
                 step: 1,

@@ -448,8 +448,8 @@ extension CGMCalibrationCheck {
     /// fewer than two reversals of 5 mg/dL, over those minutes and the 30 before; a loop at most 15
     /// minutes old, with insulin pulling glucose down at under 1 mg/dL per minute and its forecast
     /// moving less than 15 mg/dL in 30 minutes; no carbs in 45 minutes, nor 15 g or more in 90; no
-    /// exercise; a sensor past its first 24 hours; and no finger stick in `quiet`.
-    func opportunity(now: Date = Date(), steadyMinutes: Int, quiet: TimeInterval, lastFingerStick: Date?) -> Opportunity {
+    /// exercise; a sensor past its first 24 hours; and no calibration in `quiet`.
+    func opportunity(now: Date = Date(), steadyMinutes: Int, quiet: TimeInterval, lastCalibration: Date?) -> Opportunity {
         var blockers: [String] = []
         let recent = self.readings.filter { $0.at <= now.addingTimeInterval(60) }
         guard let latest = recent.last, now.timeIntervalSince(latest.at) <= 10 * 60 else {
@@ -509,7 +509,7 @@ extension CGMCalibrationCheck {
         if carbsFlag(now: now) != nil { blockers.append("carbs eaten recently") }
         if exerciseTreatment || presets.contains(where: { Self.isExercise($0.name) }) { blockers.append("exercise") }
         if let start = sensorStart, now >= start, now.timeIntervalSince(start) < Self.newSensor { blockers.append("new sensor") }
-        if let stick = lastFingerStick, now.timeIntervalSince(stick) < quiet { blockers.append("finger stick taken recently") }
+        if let calibrated = lastCalibration, now.timeIntervalSince(calibrated) < quiet { blockers.append("calibrated recently") }
 
         var seen = Set<String>()
         let distinct = blockers.filter { seen.insert($0).inserted }

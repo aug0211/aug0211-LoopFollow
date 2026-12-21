@@ -9,7 +9,8 @@ import UserNotifications
 
 /// Fires once glucose has been steady for the alarm's `persistentMinutes` (20 by default) with
 /// nothing in the way (`CGMCalibrationCheck.opportunity`), at most once every `threshold` hours
-/// (12 by default), and not within that long of a finger stick or calibration.
+/// (12 by default), and not within that long of a calibration. A finger stick taken only to check
+/// does not count.
 struct CalibrationOpportunityCondition: AlarmCondition {
     static let type: AlarmType = .calibrationOpportunity
     init() {}
@@ -22,7 +23,7 @@ struct CalibrationOpportunityCondition: AlarmCondition {
         let check = CGMCalibrationCheck.current()
         let steady = CGMCalibrationOpportunity.steadyMinutes(alarm)
         let result = check.opportunity(now: now, steadyMinutes: steady, quiet: quiet,
-                                       lastFingerStick: CGMCalibrationOpportunity.lastFingerStick(now: now))
+                                       lastCalibration: CGMCalibrationOpportunity.lastCalibration(now: now))
         guard result.isOpportunity, let glucose = result.glucose else { return false }
         CGMCalibrationOpportunity.lastNotified.value = now.timeIntervalSince1970
         CGMCalibrationOpportunity.lastBody = CGMCalibrationOpportunity.body(glucose: glucose, steadyMinutes: steady, mmol: check.mmol)
@@ -55,12 +56,22 @@ enum CGMCalibrationOpportunity {
         return "Glucose has been steady at \(value) for \(steadyMinutes) minutes and should stay steady. Take a finger stick and calibrate now."
     }
 
-    /// The latest finger stick: a BG Check, a Nightscout mbg entry, or a calibration sent from here.
-    static func lastFingerStick(now: Date) -> Date? {
-        var dates = ManualGlucoseEntries.shared.entries.map(\.date)
-        dates += (MainViewController.shared?.bgCheckData ?? []).map { Date(timeIntervalSince1970: $0.date) }
-        dates += CGMCalibrationRecords.current.filter { $0.status != .notSent }.map(\.measuredAt)
-        return dates.filter { $0 <= now.addingTimeInterval(60) }.max()
+    /// The statuses of a calibration that may have reached the sensor.
+    static let mayHaveApplied: Set<CGMCalibrationStatus> = [.sent, .queued, .accepted, .unknown]
+
+    /// When the newest calibration sent from here that may have applied was measured. LF Hub takes
+    /// the newest of every phone's (`lastCalibrationKey`).
+    static func lastCalibration(now: Date, records: [CGMCalibrationRecord] = CGMCalibrationRecords.current) -> Date? {
+        records.filter { mayHaveApplied.contains($0.status) && $0.measuredAt <= now.addingTimeInterval(60) }
+            .map(\.measuredAt)
+            .max()
+    }
+
+    /// The client setting with it, for LF Hub (PatientState.LastCalibrationKey).
+    static let lastCalibrationKey = "lfLastCalibration"
+
+    static func addClientSetting(to settings: inout [String: Any]) {
+        if let at = lastCalibration(now: Date()) { settings[lastCalibrationKey] = at.timeIntervalSince1970 }
     }
 
     /// Opening the alert, from LF Hub or the app, opens the finger-stick sheet on Home.

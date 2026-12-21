@@ -27,12 +27,12 @@ struct CalibrationOpportunityTests {
                             sensorStart: now.addingTimeInterval(-3 * 86400), profileISF: 100, mmol: false)
     }
 
-    private func blockers(_ check: CGMCalibrationCheck, lastFingerStick: Date? = nil) -> [String] {
-        check.opportunity(now: now, steadyMinutes: 20, quiet: 12 * 3600, lastFingerStick: lastFingerStick).blockers
+    private func blockers(_ check: CGMCalibrationCheck, lastCalibration: Date? = nil) -> [String] {
+        check.opportunity(now: now, steadyMinutes: 20, quiet: 12 * 3600, lastCalibration: lastCalibration).blockers
     }
 
     @Test func steadyGlucoseIsAnOpportunity() {
-        let result = steady().opportunity(now: now, steadyMinutes: 20, quiet: 12 * 3600, lastFingerStick: nil)
+        let result = steady().opportunity(now: now, steadyMinutes: 20, quiet: 12 * 3600, lastCalibration: nil)
         #expect(result.isOpportunity)
         #expect(result.glucose == 110)
     }
@@ -105,8 +105,19 @@ struct CalibrationOpportunityTests {
         check.sensorStart = now.addingTimeInterval(-9 * 3600)
         #expect(blockers(check).contains("new sensor"))
 
-        #expect(blockers(steady(), lastFingerStick: now.addingTimeInterval(-2 * 3600)).contains("finger stick taken recently"))
-        #expect(blockers(steady(), lastFingerStick: now.addingTimeInterval(-13 * 3600)).isEmpty)
+        #expect(blockers(steady(), lastCalibration: now.addingTimeInterval(-2 * 3600)).contains("calibrated recently"))
+        #expect(blockers(steady(), lastCalibration: now.addingTimeInterval(-13 * 3600)).isEmpty)
+    }
+
+    @Test func onlyCalibrationsThatMayHaveAppliedCount() {
+        func record(_ status: CGMCalibrationStatus, hoursAgo: Double) -> CGMCalibrationRecord {
+            let at = now.addingTimeInterval(-hoursAgo * 3600)
+            return CGMCalibrationRecord(commandID: UUID().uuidString, glucose: 110, measuredAt: at, sentAt: at, sentBy: "Dad", mmol: false,
+                                        flags: [], events: [CGMCalibrationEvent(status: status, at: at, reason: nil, local: status == .notSent)])
+        }
+        let records = [record(.accepted, hoursAgo: 5), record(.rejected, hoursAgo: 2), record(.notSent, hoursAgo: 1)]
+        #expect(CGMCalibrationOpportunity.lastCalibration(now: now, records: records) == now.addingTimeInterval(-5 * 3600))
+        #expect(CGMCalibrationOpportunity.lastCalibration(now: now, records: [record(.refused, hoursAgo: 1)]) == nil)
     }
 
     @Test func alertTextAndDefaults() {

@@ -213,6 +213,8 @@ final class CGMCalibrationCenter: ObservableObject {
             records = stored
             CGMCalibrationRecords.current = stored
             MainViewController.shared?.chartModel.rebuild()
+            // HubClient uploads the client settings, with the newest calibration, when they differ from the last it sent.
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
         }
         overdueTimer?.invalidate()
         overdueTimer = nil
