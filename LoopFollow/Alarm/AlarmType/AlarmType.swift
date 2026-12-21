@@ -30,6 +30,7 @@ enum AlarmType: String, CaseIterable, Codable {
     case tempTargetEnd = "Temp Target Ended"
     case buildExpire = "Looping app expiration"
     case dbSize = "Nightscout Database Size"
+    case calibrationOpportunity = "Calibration Opportunity" // Fork: checked by LF Hub API 2 and up
 }
 
 extension AlarmType {

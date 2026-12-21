@@ -37,6 +37,7 @@ class AlarmManager {
             FutureCarbsCondition.self,
             MissedBolusCondition.self,
             DBSizeCondition.self,
+            CalibrationOpportunityCondition.self, // Fork
         ]
     ) {
         var dict = [AlarmType: AlarmCondition]()

@@ -220,6 +220,7 @@ struct Alarm: Identifiable, Codable, Equatable {
 
     /// Extra notification text: the CGM state behind a gap in readings.
     private var notificationBody: String? {
+        if type == .calibrationOpportunity { return CGMCalibrationOpportunity.lastBody } // Fork
         guard type == .missedReading || type == .notLooping,
               let state = Observable.shared.cgmSensorState.value
         else { return nil }
@@ -390,6 +391,14 @@ struct Alarm: Identifiable, Codable, Equatable {
             activeOption = .day
             playSoundOption = .day
             repeatSoundOption = .day
+        case .calibrationOpportunity: // Fork: a quiet nudge in the day, at most every 12 hours
+            soundFile = .endingReached
+            threshold = 12
+            persistentMinutes = 20
+            snoozeDuration = 0
+            activeOption = .day
+            playSoundOption = .never
+            repeatSoundOption = .never
         }
     }
 }
@@ -413,6 +422,7 @@ extension AlarmType {
             return .device
         case .overrideStart, .overrideEnd, .tempTargetStart, .tempTargetEnd:
             return .other
+        case .calibrationOpportunity: return .device // Fork
         }
     }
 
@@ -442,6 +452,7 @@ extension AlarmType {
         case .tempTargetStart: return "flag"
         case .tempTargetEnd: return "flag.slash"
         case .temporary: return "bell"
+        case .calibrationOpportunity: return "drop.circle" // Fork
         }
     }
 
@@ -471,6 +482,7 @@ extension AlarmType {
         case .tempTargetStart: return "Temp target started."
         case .tempTargetEnd: return "Temp target ended."
         case .temporary: return "One-time BG limit alert."
+        case .calibrationOpportunity: return "Good time for a finger stick to calibrate." // Fork
         }
     }
 }

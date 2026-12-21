@@ -411,6 +411,10 @@ final class HubClient {
         1: [.temporary, .iob, .cob, .low, .high, .fastDrop, .fastRise, .missedReading, .notLooping, .missedBolus,
             .futureCarbs, .sensorChange, .pumpChange, .pump, .pumpBattery, .battery, .batteryDrop, .recBolus,
             .overrideStart, .overrideEnd, .tempTargetStart, .tempTargetEnd, .buildExpire, .dbSize],
+        // Fork: API 2 adds Calibration Opportunity.
+        2: [.temporary, .iob, .cob, .low, .high, .fastDrop, .fastRise, .missedReading, .notLooping, .missedBolus,
+            .futureCarbs, .sensorChange, .pumpChange, .pump, .pumpBattery, .battery, .batteryDrop, .recBolus,
+            .overrideStart, .overrideEnd, .tempTargetStart, .tempTargetEnd, .buildExpire, .dbSize, .calibrationOpportunity],
     ]
 
     /// Whether a hub speaking `api` checks alarms of this type; the newest list at or below

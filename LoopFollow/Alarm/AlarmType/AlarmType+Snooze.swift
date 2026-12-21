@@ -20,6 +20,8 @@ extension AlarmType {
             return .hour
         case .temporary:
             return .none
+        case .calibrationOpportunity: // Fork
+            return .hour
         }
     }
 

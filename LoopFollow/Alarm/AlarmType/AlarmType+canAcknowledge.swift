@@ -14,6 +14,9 @@ extension AlarmType {
         case
             .batteryDrop, .missedReading, .notLooping, .battery, .pumpBattery, .buildExpire, .iob, .sensorChange, .pumpChange, .pump, .dbSize:
             return false
+        // Fork: it fires once per quiet period
+        case .calibrationOpportunity:
+            return true
         }
     }
 }

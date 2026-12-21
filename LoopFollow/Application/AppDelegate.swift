@@ -195,6 +195,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let replyDate = response.notification.date
         Task { @MainActor in MealReminderCenter.shared.handleReply(replyInfo, receivedAt: replyDate) }
         Task { @MainActor in CGMCalibrationCenter.shared.handle(replyInfo, receivedAt: replyDate) } // Fork
+        CGMCalibrationOpportunity.opened(response) // Fork: a calibration opportunity opens the finger-stick sheet
 
         if response.actionIdentifier == "OPEN_APP_ACTION" {
             // Dismiss any presented modal/sheet so the user actually sees Home

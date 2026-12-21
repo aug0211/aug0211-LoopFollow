@@ -602,11 +602,13 @@ struct HubNotificationPermissionTests {
 }
 
 struct HubAlarmTypeTests {
-    @Test("the hub's API 1 checks every alarm type this app has")
+    @Test("the hub's API 2 checks every alarm type this app has; API 1 all but Calibration Opportunity")
     func parity() {
-        #expect(HubClient.hubAlarmTypes[1] == Set(AlarmType.allCases))
+        #expect(HubClient.hubAlarmTypes[2] == Set(AlarmType.allCases))
+        #expect(HubClient.hubAlarmTypes[1] == Set(AlarmType.allCases).subtracting([.calibrationOpportunity]))
+        #expect(!HubClient.hubChecks(.calibrationOpportunity, api: 1))
         for type in AlarmType.allCases {
-            #expect(HubClient.hubChecks(type, api: 1))
+            #expect(HubClient.hubChecks(type, api: 2))
             #expect(HubClient.hubChecks(type, api: 3))
         }
     }

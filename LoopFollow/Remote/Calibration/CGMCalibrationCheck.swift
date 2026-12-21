@@ -36,6 +36,8 @@ final class CGMCalibrationInputs {
 
     private(set) var loop: Loop?
     private(set) var carbs: [Carb] = []
+    /// Nightscout "Exercise" treatments, as start and end.
+    private(set) var exercise: [(start: Date, end: Date)] = []
 
     /// DeviceStatusOpenAPS: the openaps record of the latest devicestatus. One without a
     /// determination leaves the last one, which ages out of the checks after 15 minutes.
@@ -77,6 +79,19 @@ final class CGMCalibrationInputs {
         }
     }
 
+    /// Treatments: the "Exercise" entries among the overrides of the latest download.
+    func recordExercise(_ entries: [[String: AnyObject]]) {
+        exercise = entries.compactMap { entry -> (start: Date, end: Date)? in
+            guard entry["eventType"] as? String == "Exercise", let start = NightscoutUtils.treatmentDate(from: entry) else { return nil }
+            let minutes = Self.number(entry["duration"]) ?? 0
+            return (start: start, end: start.addingTimeInterval(minutes * 60))
+        }
+    }
+
+    func exerciseRunning(at now: Date) -> Bool {
+        exercise.contains { $0.start <= now && now < $0.end }
+    }
+
     private static func number(_ value: AnyObject?) -> Double? {
         if let number = value as? NSNumber { return number.doubleValue }
         if let string = value as? String { return Double(string) }
@@ -112,6 +127,8 @@ struct CGMCalibrationCheck {
     var mmol: Bool
     /// The patient's name from LF Hub's settings; empty without LF Hub.
     var patientName: String = ""
+    /// A Nightscout "Exercise" treatment is running.
+    var exerciseTreatment = false
 
     // Fixed thresholds.
     static let maxRate = 1.0 // mg/dL per minute, over 15 minutes
@@ -131,8 +148,8 @@ struct CGMCalibrationCheck {
     /// A reading this close to a time is the CGM's reading at that time.
     static let nearReading: TimeInterval = 450
 
-    /// The checks as the app's data stands now.
-    @MainActor static func current() -> CGMCalibrationCheck {
+    /// The checks as the app's data stands now. Called on the main queue.
+    static func current() -> CGMCalibrationCheck {
         let main = MainViewController.shared
         let now = Date()
         let readings = (main?.bgData ?? []).map {
@@ -155,7 +172,8 @@ struct CGMCalibrationCheck {
             sensorStart: sage > 0 ? Date(timeIntervalSince1970: sage) : nil,
             profileISF: main?.profileManager.currentISF()?.doubleValue(for: .milligramsPerDeciliter),
             mmol: Storage.shared.units.value != "mg/dL",
-            patientName: HubClient.shared.patientName.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            patientName: HubClient.shared.patientName.value.trimmingCharacters(in: .whitespacesAndNewlines),
+            exerciseTreatment: CGMCalibrationInputs.shared.exerciseRunning(at: now)
         )
     }
 
@@ -215,6 +233,11 @@ struct CGMCalibrationCheck {
         for preset in presets where Self.isExercise(preset.name) {
             flags.append(flag("exercise \(preset.kind)", "Exercise",
                               "\(preset.kind) \"\(preset.name)\" is on, since \(preset.start.formatted(date: .omitted, time: .shortened)). Glucose changes faster during and after activity."))
+        }
+
+        if exerciseTreatment {
+            flags.append(flag("exercise treatment", "Exercise",
+                              "An Exercise treatment is running. Glucose changes faster during and after activity."))
         }
 
         // g. Big CGM vs finger-stick gap.
@@ -405,5 +428,91 @@ struct CGMCalibrationCheck {
         let minutes = Int((seconds / 60).rounded())
         if minutes >= 120 { return "\(minutes / 60) hours" }
         return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+    }
+}
+
+// MARK: - A good time to calibrate
+
+extension CGMCalibrationCheck {
+    struct Opportunity: Equatable {
+        let isOpportunity: Bool
+        /// The latest reading, mg/dL.
+        let glucose: Double?
+        let blockers: [String]
+    }
+
+    /// Whether now is a good time to take a finger stick and calibrate: every check clear, as LF Hub
+    /// checks it (Engine/Alarms/CalibrationOpportunity.Fork.cs). A recent reading within 70-250 mg/dL;
+    /// at every reading of the last `steadyMinutes`, the CGM changed no faster than 1 mg/dL per minute
+    /// over 15 minutes; a flat trend arrow; no change of 10 mg/dL between readings 5 minutes apart and
+    /// fewer than two reversals of 5 mg/dL, over those minutes and the 30 before; a loop at most 15
+    /// minutes old, with insulin pulling glucose down at under 1 mg/dL per minute and its forecast
+    /// moving less than 15 mg/dL in 30 minutes; no carbs in 45 minutes, nor 15 g or more in 90; no
+    /// exercise; a sensor past its first 24 hours; and no finger stick in `quiet`.
+    func opportunity(now: Date = Date(), steadyMinutes: Int, quiet: TimeInterval, lastFingerStick: Date?) -> Opportunity {
+        var blockers: [String] = []
+        let recent = self.readings.filter { $0.at <= now.addingTimeInterval(60) }
+        guard let latest = recent.last, now.timeIntervalSince(latest.at) <= 10 * 60 else {
+            return Opportunity(isOpportunity: false, glucose: nil, blockers: ["no recent CGM reading"])
+        }
+        let steady = TimeInterval(max(steadyMinutes, 5) * 60)
+
+        if latest.mgdl < Double(Self.low) || latest.mgdl > Double(Self.high) { blockers.append("CGM outside 70-250 mg/dL") }
+
+        // Steady at every reading of the stretch: each one's change over 15 minutes.
+        for reading in recent where reading.at >= latest.at.addingTimeInterval(-steady) {
+            let target = reading.at.addingTimeInterval(-15 * 60)
+            let earlier = recent
+                .filter { $0.at >= reading.at.addingTimeInterval(-20 * 60) && $0.at <= reading.at.addingTimeInterval(-10 * 60) }
+                .min { abs($0.at.timeIntervalSince(target)) < abs($1.at.timeIntervalSince(target)) }
+            guard let earlier else {
+                blockers.append("readings missing")
+                break
+            }
+            let rate = (reading.mgdl - earlier.mgdl) / (reading.at.timeIntervalSince(earlier.at) / 60)
+            if abs(rate) > Self.maxRate {
+                blockers.append("glucose changing")
+                break
+            }
+        }
+        if Self.arrow(latest.direction) != nil { blockers.append("trend arrow not flat") }
+
+        // Stable over the stretch and the 30 minutes before it, with no gap.
+        let window = recent.filter { $0.at >= latest.at.addingTimeInterval(-steady - 30 * 60) }
+        var biggest = 0.0
+        for (a, b) in zip(window, window.dropFirst()) {
+            let span = b.at.timeIntervalSince(a.at)
+            if span > 10 * 60 { blockers.append("readings missing") }
+            if span <= 7.5 * 60 { biggest = max(biggest, abs(b.mgdl - a.mgdl)) }
+        }
+        if window.first.map({ $0.at > latest.at.addingTimeInterval(-steady - 25 * 60) }) ?? true { blockers.append("readings missing") }
+        if biggest >= Self.jump || Self.reversals(window.map(\.mgdl), threshold: Self.reversal) >= Self.maxReversals {
+            blockers.append("readings unstable")
+        }
+
+        // Insulin and the forecast, from a loop recent enough to trust.
+        if let loop, now.timeIntervalSince(loop.at) <= Self.loopMaxAge {
+            if let activity = loop.activity, let isf = isfMgdl(loop.isf) {
+                if activity * isf >= Self.insulinImpact { blockers.append("insulin acting strongly") }
+            } else {
+                blockers.append("no insulin activity")
+            }
+            if loop.forecast.count > 6 {
+                if abs(loop.forecast[6] - loop.forecast[0]) >= Self.forecastChange { blockers.append("Trio expects glucose to move") }
+            } else {
+                blockers.append("no forecast")
+            }
+        } else {
+            blockers.append("no recent loop")
+        }
+
+        if carbsFlag(now: now) != nil { blockers.append("carbs eaten recently") }
+        if exerciseTreatment || presets.contains(where: { Self.isExercise($0.name) }) { blockers.append("exercise") }
+        if let start = sensorStart, now >= start, now.timeIntervalSince(start) < Self.newSensor { blockers.append("new sensor") }
+        if let stick = lastFingerStick, now.timeIntervalSince(stick) < quiet { blockers.append("finger stick taken recently") }
+
+        var seen = Set<String>()
+        let distinct = blockers.filter { seen.insert($0).inserted }
+        return Opportunity(isOpportunity: distinct.isEmpty, glucose: latest.mgdl, blockers: distinct)
     }
 }
