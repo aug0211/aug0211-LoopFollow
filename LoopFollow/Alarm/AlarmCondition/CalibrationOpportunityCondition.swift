@@ -78,6 +78,7 @@ enum CGMCalibrationOpportunity {
     static func opened(_ response: UNNotificationResponse) {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               response.notification.request.content.title.hasSuffix(title)
+              || response.notification.request.content.body.contains(title) // a renamed alarm's (AlarmTitle)
         else { return }
         Task { @MainActor in
             Observable.shared.selectedTabIndex.value = 0
