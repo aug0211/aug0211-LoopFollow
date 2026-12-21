@@ -1008,6 +1008,7 @@ final class HubClient {
         PagerBadge.addClientSetting(to: &settings) // Fork: whether the hub's badge shows BG or unread pages.
         MealCountdown.addClientSetting(to: &settings) // Fork: the meal reminder the BG card counts down.
         CGMCalibrationOpportunity.addClientSetting(to: &settings) // Fork: the newest calibration, for the hub's alarm.
+        LACardLook.addClientSetting(to: &settings) // Fork: the Live Activity card's look, for a Mac's BG widget.
         addPlatform(to: &settings) // Fork: a Mac says so.
         return settings
     }
@@ -1252,6 +1253,7 @@ final class HubClient {
         guard isConnected else { return }
         do {
             try await confirm()
+            await takeCardLook() // Fork: a Mac's BG widget draws the card as its iPhone does
         } catch HubError.http(401, _) {
             await unrecognized()
         } catch {
@@ -1691,6 +1693,21 @@ final class HubClient {
         guard (200 ..< 300).contains(code) else { throw Self.httpError(code, data) }
         if let upload { uploads.record(path, upload, now: Date()) }
         return data
+    }
+
+    /// Fork: on a Mac, the Live Activity card look of the iPhone that claimed it (LACardLook), for its
+    /// BG widget. Nothing on the iPhone, nor from a hub without the card (404).
+    private func takeCardLook() async {
+        #if targetEnvironment(macCatalyst)
+            do {
+                guard let data = try await optionalData("/v1/device/card"),
+                      let look = try? JSONDecoder().decode(LACardLook.self, from: data)
+                else { return }
+                await MainActor.run { look.apply() }
+            } catch {
+                LogManager.shared.log(category: .hub, message: "BG widget card look not fetched: \(error.localizedDescription)", isDebug: true)
+            }
+        #endif
     }
 
     /// The response body of a GET answered with 200, or nil when the hub answered 404.
