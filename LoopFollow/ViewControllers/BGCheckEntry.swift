@@ -1,0 +1,463 @@
+// LoopFollow
+// BGCheckEntry.swift
+
+// Fork-only: a double-tap on the BG number on Home logs a fingerstick to Nightscout as a BG Check.
+// BGDisplayView.swift and MainHomeView.swift only call in here.
+
+import SwiftUI
+
+// MARK: - Opening the sheet
+
+/// Opens the fingerstick sheet and shows the note that one was logged.
+@MainActor
+final class BGCheckEntryPresenter: ObservableObject {
+    static let shared = BGCheckEntryPresenter()
+    private init() {}
+
+    @Published var isPresented = false
+    /// "BG Check 188 logged · 6:10 PM", for a few seconds after one is logged.
+    @Published var toast: String?
+
+    /// Opens the sheet when this device's Nightscout token may add treatments; does nothing otherwise.
+    func open() {
+        guard BGCheckLogger.available else { return }
+        isPresented = true
+    }
+
+    func logged(_ text: String) {
+        toast = text
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if toast == text { toast = nil }
+        }
+    }
+}
+
+/// The sheet and the note, on Home.
+struct BGCheckEntryHost: ViewModifier {
+    @ObservedObject private var presenter = BGCheckEntryPresenter.shared
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $presenter.isPresented) {
+                BGCheckEntryView()
+                    .presentationDetents([.height(640), .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .overlay(alignment: .top) {
+                if let toast = presenter.toast {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.green)
+                        Text(toast)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Color(.secondarySystemBackground)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: presenter.toast)
+    }
+}
+
+// MARK: - The sheet
+
+/// The BG typed on the left, the time on the right (now, until tapped for a wheel), the difference
+/// to the CGM at that time, a small graph with the fingerstick's dot, and Log BG Check.
+struct BGCheckEntryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed = ""
+    /// When the sheet opened: the fingerstick was just taken.
+    @State private var time = Date()
+    @State private var pickingTime = false
+    @State private var saving = false
+    @State private var failure: String?
+
+    private let mmol = Storage.shared.units.value != "mg/dL"
+
+    /// The typed value in mg/dL, when it is a BG worth logging.
+    private var mgdl: Double? {
+        guard let value = Double(typed) else { return nil }
+        let mgdl = mmol ? value * GlucoseConversion.mmolToMgDl : value
+        return (20 ... 600).contains(mgdl) ? mgdl : nil
+    }
+
+    /// The CGM reading nearest `time`, within 7.5 minutes.
+    private var cgm: ShareGlucoseData? {
+        let at = time.timeIntervalSince1970
+        return (MainViewController.shared?.bgData ?? [])
+            .filter { abs($0.date - at) <= 450 }
+            .min { abs($0.date - at) < abs($1.date - at) }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            HStack(spacing: 10) {
+                bgField
+                timeButton
+            }
+            .frame(height: 64)
+            comparison
+            BGCheckMiniGraph(time: time, mgdl: mgdl)
+                .frame(height: 88)
+            Button(action: log) {
+                ZStack {
+                    if saving { ProgressView().tint(.white) } else { Text("Log BG Check") }
+                }
+                .font(.headline)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(RoundedRectangle(cornerRadius: 14).fill(mgdl == nil ? Color.gray.opacity(0.5) : Color.blue))
+            }
+            .buttonStyle(.plain)
+            .disabled(mgdl == nil || saving)
+            if pickingTime {
+                DatePicker("Time", selection: $time, in: Date().addingTimeInterval(-24 * 3600) ... Date(),
+                           displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+            } else {
+                keypad
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .padding(.top, 8)
+        .alert("Not logged", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    // MARK: Parts
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "drop.fill")
+                .foregroundStyle(.red)
+            Text("BG Check")
+                .font(.headline)
+            Spacer()
+            Text("Finger")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color(.tertiarySystemFill)))
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel")
+        }
+    }
+
+    private var bgField: some View {
+        Button { pickingTime = false } label: {
+            HStack(spacing: 3) {
+                Text(typed.isEmpty ? "BG" : Self.shown(typed))
+                    .font(.system(size: 36, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(typed.isEmpty ? .secondary : .primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if !pickingTime {
+                    Rectangle()
+                        .fill(Color.blue)
+                        .frame(width: 2, height: 32)
+                }
+                Spacer(minLength: 4)
+                Text(mmol ? "mmol/L" : "mg/dL")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color(.tertiarySystemFill)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Fingerstick BG, \(typed.isEmpty ? "empty" : Self.shown(typed)) \(mmol ? "millimoles per litre" : "milligrams per decilitre")")
+    }
+
+    private var timeButton: some View {
+        Button { pickingTime.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "clock")
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Self.day(time))
+                        .font(.caption)
+                        .opacity(0.8)
+                    Text(time.formatted(date: .omitted, time: .shortened))
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Image(systemName: pickingTime ? "chevron.up" : "chevron.down")
+                    .font(.footnote.weight(.bold))
+            }
+            .foregroundStyle(Color.blue)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.blue.opacity(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.blue, lineWidth: pickingTime ? 2 : 0))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Time, \(Self.day(time)) \(time.formatted(date: .omitted, time: .shortened))")
+        .accessibilityHint("Opens a wheel to change it")
+    }
+
+    /// "CGM 199 · finger 188 · −11 (−6%)": green within 15% of the CGM, orange beyond.
+    @ViewBuilder
+    private var comparison: some View {
+        if let cgm {
+            if let mgdl {
+                let delta = mgdl - Double(cgm.sgv)
+                let percent = delta / Double(cgm.sgv) * 100
+                let close = abs(percent) <= 15
+                HStack(spacing: 8) {
+                    Text("CGM \(Self.bg(Double(cgm.sgv), mmol: mmol))")
+                    Text("·").opacity(0.6)
+                    Text("finger \(Self.bg(mgdl, mmol: mmol))")
+                    Text("·").opacity(0.6)
+                    Text("\(Self.signed(delta, mmol: mmol)) (\(Self.signedPercent(percent)))")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(close ? Color.green : Color.orange)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill((close ? Color.green : Color.orange).opacity(0.15)))
+            } else {
+                Text("CGM \(Self.bg(Double(cgm.sgv), mmol: mmol)) at \(Date(timeIntervalSince1970: cgm.date).formatted(date: .omitted, time: .shortened))")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            }
+        } else {
+            Text("No CGM reading near this time")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
+        }
+    }
+
+    private var keypad: some View {
+        let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", mmol ? "." : "", "0", "⌫"]
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(keys.indices, id: \.self) { index in
+                let key = keys[index]
+                if key.isEmpty {
+                    Color.clear.frame(height: 44)
+                } else {
+                    Button { press(key) } label: {
+                        Group {
+                            if key == "⌫" {
+                                Image(systemName: "delete.left")
+                            } else {
+                                Text(key)
+                            }
+                        }
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(key == "⌫" ? Color.clear : Color(.tertiarySystemFill)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(key == "⌫" ? "Delete" : key == "." ? "Decimal point" : key)
+                }
+            }
+        }
+    }
+
+    // MARK: Typing
+
+    private func press(_ key: String) {
+        pickingTime = false
+        switch key {
+        case "⌫":
+            if !typed.isEmpty { typed.removeLast() }
+        case ".":
+            if mmol, !typed.contains("."), !typed.isEmpty { typed.append(".") }
+        default:
+            if typed == "0" { typed = "" }
+            let next = typed + key
+            if mmol {
+                let parts = next.split(separator: ".", omittingEmptySubsequences: false)
+                guard parts[0].count <= 2, parts.count < 2 || parts[1].count <= 1 else { return }
+            } else {
+                guard next.count <= 3 else { return }
+            }
+            typed = next
+        }
+    }
+
+    private func log() {
+        guard let mgdl, let value = Double(typed) else { return }
+        saving = true
+        let at = time
+        Task {
+            do {
+                try await BGCheckLogger.log(value: mmol ? (value * 10).rounded() / 10 : value.rounded(), mmol: mmol, at: at)
+                saving = false
+                BGCheckEntryPresenter.shared.logged(
+                    "BG Check \(Self.bg(mgdl, mmol: mmol)) logged · \(at.formatted(date: .omitted, time: .shortened))"
+                )
+                dismiss()
+            } catch {
+                saving = false
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Text
+
+    /// The typed text with this locale's decimal separator.
+    private static func shown(_ typed: String) -> String {
+        typed.replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
+    }
+
+    private static func bg(_ mgdl: Double, mmol: Bool) -> String {
+        mmol ? String(format: "%.1f", mgdl * GlucoseConversion.mgDlToMmolL) : String(Int(mgdl.rounded()))
+    }
+
+    /// "−11" or "+0.6", with a true minus.
+    private static func signed(_ mgdl: Double, mmol: Bool) -> String {
+        let text = bg(abs(mgdl), mmol: mmol)
+        return (mgdl < 0 ? "\u{2212}" : "+") + text
+    }
+
+    private static func signedPercent(_ percent: Double) -> String {
+        let rounded = Int(percent.rounded())
+        return (rounded < 0 ? "\u{2212}" : "+") + "\(abs(rounded))%"
+    }
+
+    private static func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(.dateTime.weekday(.wide))
+    }
+}
+
+// MARK: - The small graph
+
+/// The CGM readings around `time`, the high and low lines, and the fingerstick's dot where it will land.
+struct BGCheckMiniGraph: View {
+    let time: Date
+    let mgdl: Double?
+
+    var body: some View {
+        let end = min(time.addingTimeInterval(15 * 60), Date())
+        let start = end.addingTimeInterval(-2 * 3600)
+        let readings = (MainViewController.shared?.bgData ?? [])
+            .filter { $0.date >= start.timeIntervalSince1970 && $0.date <= end.timeIntervalSince1970 }
+        let low = Storage.shared.lowLine.value
+        let high = Storage.shared.highLine.value
+        let values = readings.map { Double($0.sgv) } + [mgdl, low, high].compactMap { $0 }
+        let minY = max((values.min() ?? 70) - 15, 0)
+        let maxY = (values.max() ?? 180) + 15
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let span = end.timeIntervalSince(start)
+            let x = { (t: TimeInterval) in CGFloat((t - start.timeIntervalSince1970) / span) * w }
+            let y = { (v: Double) in CGFloat(1 - (v - minY) / max(maxY - minY, 1)) * h }
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground))
+                Path { p in p.move(to: CGPoint(x: 0, y: y(high))); p.addLine(to: CGPoint(x: w, y: y(high))) }
+                    .stroke(Color.yellow.opacity(0.6), lineWidth: 1)
+                Path { p in p.move(to: CGPoint(x: 0, y: y(low))); p.addLine(to: CGPoint(x: w, y: y(low))) }
+                    .stroke(Color.green.opacity(0.6), lineWidth: 1)
+                Path { p in
+                    for (index, reading) in readings.enumerated() {
+                        let point = CGPoint(x: x(reading.date), y: y(Double(reading.sgv)))
+                        if index == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                    }
+                }
+                .stroke(Color.indigo, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                let tx = x(time.timeIntervalSince1970)
+                Path { p in p.move(to: CGPoint(x: tx, y: 4)); p.addLine(to: CGPoint(x: tx, y: h - 4)) }
+                    .stroke(Color.red, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                if let mgdl {
+                    Circle()
+                        .fill(Color.red)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                        .frame(width: 12, height: 12)
+                        .position(x: tx, y: y(mgdl))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Logging
+
+/// Logs a fingerstick to Nightscout, with this device's own Nightscout token, as a BG Check
+/// measured by finger; the graph shows it once the treatments come in again.
+enum BGCheckLogger {
+    enum Failure: LocalizedError {
+        case notAllowed
+        case failed(Int)
+
+        var errorDescription: String? {
+            switch self {
+            case .notAllowed: "This Nightscout token can't add treatments."
+            case let .failed(code): "Nightscout answered \(code)."
+            }
+        }
+    }
+
+    /// Whether this device's Nightscout token may add treatments.
+    static var available: Bool {
+        Storage.shared.nsWriteAuth.value && !Storage.shared.url.value.isEmpty
+    }
+
+    private static let iso: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    /// `value` in the units Nightscout is told: mmol/L to one decimal, or mg/dL.
+    static func log(value: Double, mmol: Bool, at date: Date) async throws {
+        let jwt = try await NightscoutUtils.retrieveJWTToken()
+        guard let url = URL(string: Storage.shared.url.value + "/api/v1/treatments") else {
+            throw NightscoutUtils.NightscoutError.invalidURL
+        }
+        let entry: [String: Any] = [
+            "eventType": "BG Check",
+            "glucose": value,
+            "glucoseType": "Finger",
+            "units": mmol ? "mmol" : "mg/dl",
+            "created_at": iso.string(from: date),
+            "enteredBy": "LoopFollow",
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(jwt)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [entry])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw Failure.notAllowed }
+        guard (200 ..< 300).contains(code) else { throw Failure.failed(code) }
+        LogManager.shared.log(category: .nightscout, message: "BG Check logged for \(date)")
+        await MainActor.run { TaskScheduler.shared.rescheduleTask(id: .treatments, to: Date()) }
+    }
+}

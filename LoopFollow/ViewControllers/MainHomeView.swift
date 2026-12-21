@@ -44,6 +44,7 @@ struct MainHomeView: View {
 
             homeContent
         }
+        .modifier(BGCheckEntryHost()) // Fork: the fingerstick sheet, from a double-tap on the BG
     }
 
     private var homeContent: some View {

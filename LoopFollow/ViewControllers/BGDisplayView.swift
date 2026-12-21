@@ -45,6 +45,9 @@ struct BGDisplayView: View {
                     .frame(maxWidth: .infinity)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    .contentShape(Rectangle()) // Fork: the whole row takes the double-tap
+                    .onTapGesture(count: 2) { BGCheckEntryPresenter.shared.open() } // Fork: log a fingerstick
+                    .accessibilityAction(named: "Log a fingerstick") { BGCheckEntryPresenter.shared.open() } // Fork
 
                 HStack {
                     Text(snapshot?.directionText ?? directionText.value)
