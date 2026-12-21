@@ -6,6 +6,7 @@ import HealthKit
 
 extension MainViewController {
     func DeviceStatusOpenAPS(formatter: ISO8601DateFormatter, lastDeviceStatus: [String: AnyObject]?, lastLoopRecord: [String: AnyObject]) {
+        CGMCalibrationInputs.shared.recordLoop(lastLoopRecord, formatter: formatter) // Fork: for the calibration checks
         Storage.shared.device.value = lastDeviceStatus?["device"] as? String ?? ""
         if let failureReason = lastLoopRecord["failureReason"], !(failureReason is NSNull) {
             Observable.shared.loopStatusText.value = "X"

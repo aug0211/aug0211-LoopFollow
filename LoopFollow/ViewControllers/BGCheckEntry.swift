@@ -1,8 +1,8 @@
 // LoopFollow
 // BGCheckEntry.swift
 
-// Fork-only: a double-tap on the BG number on Home logs a fingerstick to Nightscout as a BG Check.
-// BGDisplayView.swift and MainHomeView.swift only call in here.
+// Fork-only: a double-tap on the BG number on Home logs a fingerstick to Nightscout as a BG Check,
+// or sends it to Trio to calibrate the CGM. BGDisplayView.swift and MainHomeView.swift only call in here.
 
 import Charts
 import SwiftUI
@@ -22,9 +22,10 @@ final class BGCheckEntryPresenter: ObservableObject {
     /// "BG Check 188 logged · 6:10 PM", for a few seconds after one is logged.
     @Published var toast: String?
 
-    /// Opens the sheet when this device's Nightscout token may add treatments; does nothing otherwise.
+    /// Opens the sheet when this device's Nightscout token may add treatments, or Trio can be
+    /// calibrated from here; does nothing otherwise.
     func open() {
-        guard BGCheckLogger.available else { return }
+        guard BGCheckLogger.available || CGMCalibrationCenter.isAvailable else { return }
         isPresented = true
     }
 
@@ -82,6 +83,8 @@ struct BGCheckEntryView: View {
     @State private var pickingTime = false
     @State private var saving = false
     @State private var failure: String?
+    /// The calibration whose warnings are shown before it is sent.
+    @State private var calibration: CGMCalibrationDraft?
 
     private let mmol = Storage.shared.units.value != "mg/dL"
 
@@ -120,17 +123,34 @@ struct BGCheckEntryView: View {
             // Takes the height the keypad leaves.
             BGCheckMiniGraph(time: time, mgdl: mgdl)
                 .frame(minHeight: 88, maxHeight: .infinity)
-            Button(action: log) {
-                ZStack {
-                    if saving { ProgressView().tint(.white) } else { Text("Log BG Check") }
+            HStack(spacing: 10) {
+                if BGCheckLogger.available {
+                    Button(action: log) {
+                        ZStack {
+                            if saving { ProgressView().tint(.white) } else { Text("Log BG Check") }
+                        }
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(mgdl == nil ? Color.gray.opacity(0.5) : Color.blue))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(mgdl == nil || saving)
                 }
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(RoundedRectangle(cornerRadius: 14).fill(mgdl == nil ? Color.gray.opacity(0.5) : Color.blue))
+                if CGMCalibrationCenter.isAvailable {
+                    Button(action: reviewCalibration) {
+                        Text("Calibrate CGM")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(RoundedRectangle(cornerRadius: 14)
+                                .fill(calibrationMgdl == nil ? Color.gray.opacity(0.5) : CGMCalibrationMarker.ringColor))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(calibrationMgdl == nil || saving)
+                    .accessibilityHint("Shows whether now is a good time, then sends the finger stick to Trio for the sensor")
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(mgdl == nil || saving)
             if pickingTime {
                 DatePicker("Time", selection: $time, in: Date().addingTimeInterval(-24 * 3600) ... Date(),
                            displayedComponents: [.date, .hourAndMinute])
@@ -151,6 +171,30 @@ struct BGCheckEntryView: View {
         } message: {
             Text(failure ?? "")
         }
+        .sheet(item: $calibration) { draft in
+            CGMCalibrationPromptView(draft: draft) {
+                BGCheckEntryPresenter.shared.isPresented = false
+                BGCheckEntryPresenter.shared.logged(
+                    "Calibration \(CGMCalibrationText.glucose(draft.glucose, mmol: mmol)) sent to Trio · \(draft.measuredAt.formatted(date: .omitted, time: .shortened))"
+                )
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// The typed value for a calibration, whole mg/dL: mmol/L × 18.0182, rounded.
+    private var calibrationMgdl: Int? {
+        guard mgdl != nil, let value = Double(typed) else { return nil }
+        return Int((mmol ? value * 18.0182 : value).rounded())
+    }
+
+    /// Checks whether now is a good time to calibrate and shows what it found before sending.
+    private func reviewCalibration() {
+        guard let glucose = calibrationMgdl else { return }
+        pickingTime = false
+        let flags = CGMCalibrationCheck.current().flags(glucose: glucose, measuredAt: time)
+        calibration = CGMCalibrationDraft(glucose: glucose, measuredAt: time, flags: flags)
     }
 
     // MARK: Parts

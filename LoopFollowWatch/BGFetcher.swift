@@ -320,6 +320,8 @@ class BGFetcher: ObservableObject {
             var glucose: Double?
             var date: TimeInterval
             var direction: String?
+            /// "mbg" for a finger stick, which is no CGM reading.
+            var type: String?
 
             var bgValue: Int? {
                 if let sgv = sgv { return Int(sgv.rounded()) }
@@ -330,7 +332,7 @@ class BGFetcher: ObservableObject {
         }
 
         do {
-            let entries = try JSONDecoder().decode([NSEntry].self, from: data)
+            let entries = try JSONDecoder().decode([NSEntry].self, from: data).filter { $0.type != "mbg" }
             var readings: [BGReading] = []
 
             for (index, entry) in entries.enumerated() {

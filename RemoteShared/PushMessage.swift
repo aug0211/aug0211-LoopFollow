@@ -55,6 +55,10 @@ struct CommandPayload: Encodable {
     var returnNotification: ReturnNotificationInfo?
     /// The watch's own address, set when the watch sends the command: Trio replies there as well.
     var watchReturnNotification: ReturnNotificationInfo?
+    /// Fork: `calibrate`: the finger stick, whole mg/dL.
+    var calibrationGlucose: Int?
+    /// Fork: `calibrate`: when the finger stick was taken, seconds since 1970.
+    var measuredAt: TimeInterval?
 
     var apnsCollapseID: String {
         if commandType.usesCommandIDAsCollapseID, let commandID {
@@ -85,5 +89,7 @@ struct CommandPayload: Encodable {
         case scheduledSwitches = "scheduled_switches"
         case returnNotification = "return_notification"
         case watchReturnNotification = "watch_return_notification"
+        case calibrationGlucose = "calibration_glucose" // Fork
+        case measuredAt = "measured_at" // Fork
     }
 }

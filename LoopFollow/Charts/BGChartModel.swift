@@ -150,6 +150,7 @@ final class BGChartModel: ObservableObject {
     @Published var carbs: [TreatmentPoint] = []
     @Published var smbs: [TreatmentPoint] = []
     @Published var bgChecks: [TreatmentPoint] = []
+    @Published var calibrationMarks: [CGMCalibrationMark] = [] // Fork: remote CGM calibrations
     @Published var suspends: [TreatmentPoint] = []
     @Published var resumes: [TreatmentPoint] = []
     @Published var sensorStarts: [TreatmentPoint] = []
@@ -548,6 +549,18 @@ final class BGChartModel: ObservableObject {
                 pillText: "BG Check\n\(Localizer.toDisplayUnits(String($0.sgv)))\n\(pillTimeString(for: Date(timeIntervalSince1970: $0.date)))"
             )
         }
+        // Fork: Nightscout's finger sticks (mbg entries) that no BG Check or calibration already shows,
+        // and the calibrations sent from this phone, drawn once each at their finger stick.
+        bgChecks += (showOtherTreatments ? ManualGlucoseEntries.shared.dots(besides: vc.bgCheckData, calibrations: CGMCalibrationRecords.current) : []).map {
+            TreatmentPoint(
+                date: Date(timeIntervalSince1970: $0.date),
+                value: Double($0.sgv),
+                sgv: Double($0.sgv),
+                label: "",
+                pillText: "BG Check\n\(Localizer.toDisplayUnits(String($0.sgv)))\n\(pillTimeString(for: Date(timeIntervalSince1970: $0.date)))"
+            )
+        }
+        calibrationMarks = CGMCalibrationMark.marks(pillTime: pillTimeString(for:))
         suspends = (showOtherTreatments ? vc.suspendGraphData : []).map {
             TreatmentPoint(date: Date(timeIntervalSince1970: $0.date), value: Double($0.sgv), sgv: Double($0.sgv), label: "", pillText: "Suspend\n\(pillTimeString(for: Date(timeIntervalSince1970: $0.date)))")
         }

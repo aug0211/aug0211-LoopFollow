@@ -123,6 +123,7 @@ struct BGChartView: View {
             }
         }
         .modifier(BGReadingDetailSheet(enabled: config != .small)) // Fork: a tapped reading's page
+        .modifier(CGMCalibrationDetailSheet(enabled: config != .small)) // Fork: a tapped calibration's details
     }
 
     private func rootMeal(for treatment: Treatment) -> Treatment? {
@@ -978,6 +979,8 @@ private struct MainBGChart: View {
         var linkColor: Color?
         /// Fork: the reading's value, for its page, when the pill lists a reading.
         var readingMgdl: Double?
+        /// Fork: a calibration was tapped: a tap on the pill opens its details.
+        var calibrationID: String?
     }
 
     /// Feeds every treatment mark to `body`. Single source for both the scrub
@@ -1112,6 +1115,14 @@ private struct MainBGChart: View {
         )
         if let band = bandAnchor(at: date, value: value(atY: location.y)) { return band }
         forEachTreatmentAnchor { consider($0.drawnDate, $0.sgv, $0.pillText, detail: $0.detail) }
+        for mark in model.calibrationMarks { // Fork: a calibration's pill opens its details
+            let dx = xPosition(for: mark.date, viewportWidth: viewportWidth) - location.x
+            let dy = yPosition(forValue: mark.mgdl) - location.y
+            if dx * dx + dy * dy <= bestDistance2 {
+                bestDistance2 = dx * dx + dy * dy
+                best = SelectionAnchor(date: mark.date, value: mark.mgdl, texts: [mark.pillText], calibrationID: mark.id)
+            }
+        }
         // Fork: the nearest treatment and the nearest reading. Where they are drawn on top of each
         // other, as a fingerstick on the CGM line, the pill lists both, the reading below, so either
         // can be opened; otherwise the one nearer the finger shows.
@@ -1131,7 +1142,7 @@ private struct MainBGChart: View {
         }
         return SelectionAnchor(date: treatment.date, value: treatment.value, texts: treatment.texts + reading.texts,
                                readingDate: reading.readingDate, detail: treatment.detail, opensReading: true,
-                               readingMgdl: reading.readingMgdl)
+                               readingMgdl: reading.readingMgdl, calibrationID: treatment.calibrationID)
     }
 
     /// Fork: marks closer than this on screen are drawn on top of each other.
@@ -1147,13 +1158,24 @@ private struct MainBGChart: View {
         if let anchor = tapped, anchor.opensReading, let readingDate = anchor.readingDate,
            let frame = pillFrame(for: anchor, viewportWidth: viewportWidth),
            frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location),
-           anchor.detail == nil || anchor.texts.count < 2 || location.y >= frame.midY
+           (anchor.detail == nil && anchor.calibrationID == nil) || anchor.texts.count < 2 || location.y >= frame.midY
         {
             momentumTask?.cancel()
             momentumTask = nil
             resetGestureState()
             tapped = nil
             BGReadingDetailPresenter.shared.open(BGReadingSelection(date: readingDate, mgdl: anchor.readingMgdl ?? anchor.value))
+            return
+        }
+        if let calibrationID = tapped?.calibrationID, // Fork: a calibration's pill opens its details
+           let frame = pillFrame(for: tapped, viewportWidth: viewportWidth),
+           frame.insetBy(dx: -BGChartConfig.pillLinkSlop, dy: -BGChartConfig.pillLinkSlop).contains(location)
+        {
+            momentumTask?.cancel()
+            momentumTask = nil
+            resetGestureState()
+            tapped = nil
+            CGMCalibrationDetailPresenter.shared.open(calibrationID)
             return
         }
         if let detail = tapped?.detail,
@@ -1330,7 +1352,7 @@ private struct MainBGChart: View {
                     PillLabel(
                         texts: anchor.texts,
                         maxWidth: min(300, viewportWidth - 16),
-                        showsLink: anchor.detail != nil || anchor.opensReading, // Fork: a reading opens too
+                        showsLink: anchor.detail != nil || anchor.opensReading || anchor.calibrationID != nil, // Fork: a reading or calibration opens too
                         size: frame.size,
                         linkColor: anchor.linkColor ?? .blue, // Fork: the band's color for a band only
                         sender: anchor.texts.count == 1 ? anchor.detail?.remoteSource?.sender : nil
@@ -1509,6 +1531,7 @@ private struct BGChartCanvas: View, Equatable {
                 midnightRuleMarks
             }
             mealReminderMarks(meal, due: mealDue, now: model.now, top: chartYDomainUpperBound(model.maxBG)) // Fork
+            cgmCalibrationMarks(windowed(model.calibrationMarks) { $0.date }, small: isSmall) // Fork
         }
         .chartXScale(domain: windowStart ... windowEnd)
         .chartYScale(domain: 0 ... chartYDomainUpperBound(model.maxBG))

@@ -65,6 +65,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         PhoneSessionManager.shared.startSession()
         // Reads Trio replies that came while LoopFollow was not running, and follows app activations.
         Task { @MainActor in MealReminderCenter.shared.readDeliveredReplies() }
+        Task { @MainActor in CGMCalibrationCenter.shared.readDeliveredReplies() } // Fork: remote CGM calibration replies
 
         // Only spin up Bluetooth if the user has chosen a BLE-based background
         // refresh. Initializing BLEManager creates a CBCentralManager, which
@@ -193,6 +194,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let replyInfo = response.notification.request.content.userInfo
         let replyDate = response.notification.date
         Task { @MainActor in MealReminderCenter.shared.handleReply(replyInfo, receivedAt: replyDate) }
+        Task { @MainActor in CGMCalibrationCenter.shared.handle(replyInfo, receivedAt: replyDate) } // Fork
 
         if response.actionIdentifier == "OPEN_APP_ACTION" {
             // Dismiss any presented modal/sheet so the user actually sees Home
@@ -343,11 +345,19 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         let replyInfo = content.userInfo
         let replyDate = notification.date
         Task { @MainActor in MealReminderCenter.shared.handleReply(replyInfo, receivedAt: replyDate) }
+        Task { @MainActor in CGMCalibrationCenter.shared.handle(replyInfo, receivedAt: replyDate) } // Fork
         let userInfoKeys = content.userInfo.keys.compactMap { $0 as? String }.sorted()
         LogManager.shared.log(
             category: .general,
             message: "Will present notification: keys=\(userInfoKeys), interruption=\(content.interruptionLevel.rawValue), title=\(content.title.isEmpty ? "empty" : "set"), body=\(content.body.isEmpty ? "empty" : "set")"
         )
+
+        // Fork: a calibration's status as the extension shaped it: accepted only into Notification
+        // Center, anything else as an alert.
+        if CGMCalibrationCenter.isCalibration(content.userInfo) {
+            completionHandler(content.interruptionLevel == .passive ? [.list] : [.banner, .list, .sound])
+            return
+        }
 
         // Fork: Pager, whose conversation LF Hub's bundle has the open app read again. Into the chat on
         // screen, it shows there: a light tap and no alert, as a message into the conversation open in

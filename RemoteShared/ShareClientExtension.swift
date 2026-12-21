@@ -12,6 +12,8 @@ public struct ShareGlucoseData: Decodable {
     var direction: String?
     /// Where an LF Hub bundle reading was fetched: "dexcom" or "nightscout".
     var source: String?
+    /// Fork: the Nightscout entry's type: "sgv" for a CGM reading, "mbg" for a finger stick.
+    var type: String?
 
     enum CodingKeys: String, CodingKey {
         case sgv // Sensor Blood Glucose
@@ -20,6 +22,7 @@ public struct ShareGlucoseData: Decodable {
         case date
         case direction
         case source
+        case type // Fork
     }
 
     // Decoder initializer for handling JSON data
@@ -40,6 +43,7 @@ public struct ShareGlucoseData: Decodable {
         date = try container.decode(TimeInterval.self, forKey: .date)
         direction = try container.decodeIfPresent(String.self, forKey: .direction)
         source = try? container.decodeIfPresent(String.self, forKey: .source)
+        type = try? container.decodeIfPresent(String.self, forKey: .type) // Fork
     }
 
     public init(sgv: Int, date: TimeInterval, direction: String?, source: String? = nil) {

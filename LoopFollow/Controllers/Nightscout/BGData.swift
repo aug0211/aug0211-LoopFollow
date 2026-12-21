@@ -87,6 +87,7 @@ extension MainViewController {
                         nsData[i].date /= 1000
                         nsData[i].date.round(FloatingPointRoundingRule.toNearestOrEven)
                     }
+                    nsData = ManualGlucoseEntries.shared.keep(from: nsData) // Fork: finger sticks (mbg) are no CGM readings
 
                     var nsData2 = self.deduplicateBGReadings(nsData)
 

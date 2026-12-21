@@ -41,6 +41,18 @@ final class NotificationService: UNNotificationServiceExtension {
         let userInfo = request.content.userInfo
         Self.log("received keys=\(userInfo.keys.compactMap { $0 as? String }.sorted())")
 
+        // Fork: Trio's reply to a remote CGM calibration: recorded for the graph, and its alert says what
+        // happened (accepted quietly; a failure prominently, with its reason and what to do next).
+        if let reply = CGMCalibrationReply(userInfo: userInfo) {
+            Task {
+                let (record, _) = await CGMCalibrationTimeout.handle(reply, receivedAt: Date())
+                CGMCalibrationText.apply(CGMCalibrationText.alert(reply.status, record: record, reason: reply.reason), to: content)
+                Self.log("calibration \(reply.status.rawValue)")
+                self.deliver(content)
+            }
+            return
+        }
+
         // Trio's reply to a remote meal or bolus starts or cancels the meal reminder sent with it.
         if let reply = MealReminderReplyInfo(userInfo: userInfo) {
             Task {

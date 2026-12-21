@@ -67,6 +67,8 @@ enum WidgetNightscoutFetcher {
         var glucose: Double?
         var date: TimeInterval // epoch millis
         var direction: String?
+        /// "mbg" for a finger stick, which is no CGM reading.
+        var type: String?
 
         var bgValue: Int? {
             if let sgv = sgv { return Int(sgv.rounded()) }
@@ -90,7 +92,7 @@ enum WidgetNightscoutFetcher {
     private static func mergeResponse(data: Data) -> FetchResult {
         let cache = WidgetData.load()
 
-        guard let entries = try? JSONDecoder().decode([NSEntry].self, from: data),
+        guard let entries = (try? JSONDecoder().decode([NSEntry].self, from: data))?.filter({ $0.type != "mbg" }),
               let latest = entries.first,
               let latestBG = latest.bgValue
         else {

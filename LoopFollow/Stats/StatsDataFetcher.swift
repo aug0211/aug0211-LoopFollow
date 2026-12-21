@@ -33,7 +33,7 @@ class StatsDataFetcher {
         NightscoutUtils.executeRequest(eventType: .sgv, parameters: parameters) { (result: Result<[ShareGlucoseData], Error>) in
             switch result {
             case let .success(entriesResponse):
-                var nsData = entriesResponse
+                var nsData = entriesResponse.filter { $0.type != "mbg" } // Fork: finger sticks are no CGM readings
                 DispatchQueue.main.async {
                     // Transform NS data
                     for i in 0 ..< nsData.count {

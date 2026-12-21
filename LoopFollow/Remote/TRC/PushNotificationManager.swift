@@ -255,6 +255,24 @@ class PushNotificationManager {
         sendEncryptedCommand(payload: payload, completion: completion)
     }
 
+    /// Fork: remote CGM calibration. Trio's two replies carry the command id, which matches them to it.
+    func sendCalibrationPushNotification(glucose: Int, measuredAt: Date, commandID: String, completion: @escaping (Bool, String?) -> Void) {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, "Calibrating needs LoopFollow's own APNS credentials so Trio can report the result. Configure them in App Settings → APN.")
+            return
+        }
+        var payload = CommandPayload(
+            user: user,
+            commandType: .calibrate,
+            timestamp: Date().timeIntervalSince1970,
+            commandID: commandID,
+            returnNotification: returnNotification
+        )
+        payload.calibrationGlucose = glucose
+        payload.measuredAt = measuredAt.timeIntervalSince1970
+        sendEncryptedCommand(payload: payload, completion: completion)
+    }
+
     private static let returnNotificationRequiredMessage = "Editing or deleting a meal needs LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
     private static let profileReturnNotificationRequiredMessage = "Profile commands need LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
 

@@ -221,6 +221,7 @@ extension MainViewController {
             }
         }
         updateTodaysCarbsFromEntries(entries: carbs)
+        CGMCalibrationInputs.shared.recordCarbs(carbs) // Fork: for the calibration checks
         // Meal names and pre-bolus times are LoopFollow notes, already in this
         // download: take them from here, so names saved on another device reach
         // the graph with the same refresh as the carbs, with no extra request.
