@@ -27,19 +27,52 @@ struct CalibrationOpportunityAlarmEditor: View {
                 value: $alarm.persistentMinutes
             )
 
-            AlarmStepperSection(
-                header: "How Often",
-                footer: "At most one alert in this time, and none this soon after a calibration. A finger stick taken only to check does not count.",
-                title: "At Most Every",
-                range: 2 ... 48,
-                step: 1,
-                unitLabel: "h",
-                value: $alarm.threshold
-            )
+            CalibrationIntervalSection(hours: $alarm.threshold)
 
             AlarmActiveSection(alarm: $alarm)
             AlarmAudioSection(alarm: $alarm, hideRepeat: true)
             AlarmSnoozeSection(alarm: $alarm)
         }
+    }
+}
+
+/// "At Most Every": 15-minute steps up to 2 hours, then whole hours up to 48, kept in hours (the
+/// alarm's `threshold`, which LF Hub reads the same way). The G7 takes about 10 minutes, two
+/// readings, to finish with a calibration, so 15 minutes is the shortest wait offered.
+private struct CalibrationIntervalSection: View {
+    @Binding var hours: Double?
+
+    static let choices: [Double] = stride(from: 0.25, through: 2, by: 0.25).map { $0 } + (3 ... 48).map(Double.init)
+
+    /// The choice nearest the stored value.
+    private var index: Int {
+        let value = hours ?? CGMCalibrationOpportunity.defaultQuietHours
+        return Self.choices.indices.min { abs(Self.choices[$0] - value) < abs(Self.choices[$1] - value) } ?? 0
+    }
+
+    var body: some View {
+        Section(
+            header: Text("How Often"),
+            footer: Text("At most one alert in this time, and none this soon after a calibration. A finger stick taken only to check does not count.")
+        ) {
+            Stepper(
+                onIncrement: index < Self.choices.count - 1 ? { hours = Self.choices[index + 1] } : nil,
+                onDecrement: index > 0 ? { hours = Self.choices[index - 1] } : nil
+            ) {
+                HStack {
+                    Text("At Most Every")
+                    Spacer()
+                    Text(Self.label(Self.choices[index]))
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    /// "15 min", "1 h 30 min", "12 h".
+    static func label(_ hours: Double) -> String {
+        let minutes = Int((hours * 60).rounded())
+        if minutes < 60 { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
     }
 }
