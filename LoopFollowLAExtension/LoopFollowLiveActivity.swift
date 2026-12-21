@@ -1,12 +1,13 @@
 // LoopFollow
 // LoopFollowLiveActivity.swift
 
-#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
-
-import ActivityKit
+#if !targetEnvironment(macCatalyst)
+    import ActivityKit
+#endif
 import SwiftUI
 import WidgetKit
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// Builds the shared Dynamic Island content used by the Live Activity widget.
 private func makeDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttributes>) -> DynamicIsland {
     DynamicIsland {
@@ -106,6 +107,7 @@ private struct LockScreenFamilyAdaptiveView: View {
         }
     }
 }
+#endif
 
 // MARK: - Small family view (CarPlay Dashboard + Watch Smart Stack)
 
@@ -199,6 +201,7 @@ private struct SmallFamilyView: View {
 
 // MARK: - Lock Screen Contract View
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 private struct LockScreenLiveActivityView: View {
     let state: GlucoseLiveActivityAttributes.ContentState
 
@@ -276,6 +279,7 @@ private struct LockScreenLiveActivityView: View {
         )
     }
 }
+#endif
 
 /// Shown once an activity LF Hub updates is past its stale date: no update arrived in time.
 private struct NotUpdatingBadge: View {
@@ -456,6 +460,7 @@ private struct ActiveAdjustmentsView: View {
 
 // MARK: - Dynamic Island
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 private struct DynamicIslandLeadingView: View {
     let snapshot: GlucoseSnapshot
 
@@ -601,6 +606,7 @@ private struct DynamicIslandMinimalView: View {
         }
     }
 }
+#endif
 
 // MARK: - Formatting
 
@@ -835,5 +841,3 @@ private enum LAColors {
         }
     }
 }
-
-#endif

@@ -347,7 +347,7 @@ extension MainViewController {
                 LARecentReadings.record(entries, newest: lastBGTime)
                 LiveActivityManager.shared.refreshFromCurrentState(reason: "bg")
             #endif
-            MacBGWidget.keepReading() // Fork: the Mac's own BG widget
+            MacBGWidget.keepReading(entries, newest: lastBGTime) // Fork: the Mac's own BG widget
 
             // Update contact
             if Storage.shared.contactEnabled.value, !HubClient.shared.isHubMode {

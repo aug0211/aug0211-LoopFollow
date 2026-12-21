@@ -5,9 +5,9 @@
 // color. Kept out of LoopFollowLiveActivity.swift, which only routes here, so
 // upstream changes there merge cleanly.
 
-#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
-
-import ActivityKit
+#if !targetEnvironment(macCatalyst)
+    import ActivityKit
+#endif
 import CoreText
 import SwiftUI
 import UIKit
@@ -15,6 +15,7 @@ import WidgetKit
 
 // MARK: - Slim Dynamic Island
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttributes>) -> DynamicIsland {
     let snapshot = context.state.snapshot
     let tap = URL(string: "\(AppGroupID.urlScheme)://la-tap")!
@@ -82,6 +83,7 @@ func makeSlimDynamicIsland(context: ActivityViewContext<GlucoseLiveActivityAttri
     // land in the same place on every iPhone.
     .contentMargins(.horizontal, SlimMetrics.expandedMargin, for: .expanded)
 }
+#endif
 
 /// Gray "Tap to update" overlay on each expanded region before the renewal deadline.
 private struct SlimRenewalOverlay: View {
@@ -240,6 +242,7 @@ private enum SlimMetrics {
     static let graphGuideSpacing: CGFloat = 14
 }
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// One-row card: BG, arrow and a small value on the left; a time and a
 /// detail line on the right. Which data fills each slot is set in Settings.
 /// An active override or temp target adds a left-aligned strip underneath,
@@ -328,6 +331,7 @@ struct SlimLockScreenView: View {
         .overlay(RenewalCardOverlay(show: s.showRenewalOverlay))
     }
 }
+#endif
 
 // MARK: - Override and temp target
 
@@ -418,6 +422,7 @@ private struct SlimAdjustmentsView: View {
 
 // MARK: - Slim Dynamic Island (compact)
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// "87 (-4)": BG and the chosen value in parentheses, or as much of it as leaves
 /// the status bar clock in view (`SlimIslandFit`).
 private struct SlimCompactLeadingView: View {
@@ -484,6 +489,7 @@ private struct SlimCompactTrailingView: View {
         }
     }
 }
+#endif
 
 /// One way to write the compact island's left side. Text never shrinks: when it
 /// doesn't fit, the arrow goes first, then the parentheses, then the value.
@@ -1223,6 +1229,7 @@ enum StandardMetrics {
     }
 }
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// The Standard card's top row: BG, arrow and delta on the left; the 2×2 grid against
 /// the right edge; the divider midway between the delta and the grid. Where the row is too
 /// wide for the card, as with a temp basal in the grid and a two-digit delta, the space
@@ -1291,6 +1298,7 @@ struct StandardTopRow: View {
         }
     }
 }
+#endif
 
 /// IOB, COB, Rec. and Basal, or the slots chosen in Settings: label over value, each
 /// column as wide as its widest value, so no value shrinks.
@@ -2012,5 +2020,3 @@ private func laDynamicColor(_ bg: Double) -> Color {
 
     return Color(hue: hue, saturation: 0.6, brightness: 0.9)
 }
-
-#endif

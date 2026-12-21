@@ -4,11 +4,10 @@
 // Fork-only: the meal reminder's countdown on the Standard Live Activity card (beside the time
 // since the reading) and in the Dynamic Island (its right side). SlimLiveActivity.swift places them.
 
-#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
-
 import SwiftUI
 import WidgetKit
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 enum MealCountdownLA {
     /// The countdown the BG card and the Dynamic Island show. Only in the Standard style, whose
     /// card counts the reminder down in place of AlarmKit's own card (`MealCountdown.onBGCard`);
@@ -25,6 +24,7 @@ enum MealCountdownLA {
     /// The counting pill's fill: a dark amber, so its outline and digits stand out on any card color.
     static let pillFill = Color(red: 0.165, green: 0.133, blue: 0.027)
 }
+#endif
 
 /// "13:45" counting down to `due`, laid out at the width of its widest ("00:00", or "0:00:00"
 /// past an hour), since a ticking timer otherwise takes all the free width in its row. On the
@@ -58,6 +58,7 @@ struct MealCountdownTimer: View {
     }
 }
 
+#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// The Standard card's pill beside the time since the reading: dark with an orange outline and
 /// the countdown while it counts; solid orange with "Eat now" once it rings.
 struct MealCountdownPill: View {
@@ -120,5 +121,4 @@ struct MealCountdownIsland: View {
         .lineLimit(1)
     }
 }
-
 #endif
