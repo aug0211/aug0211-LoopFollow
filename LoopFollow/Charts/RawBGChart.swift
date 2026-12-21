@@ -2,8 +2,8 @@
 // RawBGChart.swift
 
 // Fork-only: Trio's raw reading on the main graph while Trio smooths (SmoothedGlucose): a faint grey
-// line behind the readings, a line in a reading's pill, and the graph setting. BGChartView.swift,
-// BGChartModel.swift and GraphSettingsView.swift only call in here.
+// line behind the readings, a line in a reading's pill, and the graph setting. BGChartView.swift and
+// GraphSettingsView.swift only call in here.
 
 import Charts
 import SwiftUI
@@ -30,11 +30,6 @@ enum RawBGChart {
         guard let raw = SmoothedGlucose.shownRaw(at: date.timeIntervalSince1970, in: MainViewController.shared?.bgData ?? [])
         else { return "" }
         return "\nRaw \(Localizer.toDisplayUnits(String(raw)))"
-    }
-
-    /// The loop's smoothed BG, where the readings are not already the smoothed values.
-    static func loopSmoothedBG(_ sample: DeviceStatusHistorySample, readings: [ShareGlucoseData]) -> Double? {
-        SmoothedGlucose.isSmoothed(at: sample.date, in: readings) ? nil : sample.smoothedBG
     }
 }
 

@@ -722,7 +722,7 @@ final class BGChartModel: ObservableObject {
 
     private func rebuildHistory(from start: Date) {
         let enabledKinds = BGChartHistory.PaneKind.allCases.filter(\.isEnabled)
-        let showSmoothed = Storage.shared.showSmoothedBG.value && Storage.shared.device.value != "Loop"
+        let showSmoothed = false // Fork: no line of the loop's BG; the readings are Trio's smoothed BG, the raw ones the faint line
         let startTime = start.timeIntervalSince1970
         var samples = enabledKinds.isEmpty && !showSmoothed
             ? []
@@ -749,7 +749,6 @@ final class BGChartModel: ObservableObject {
             historyPanes = enabledKinds.compactMap { BGChartHistory.pane(kind: $0, samples: samples, forecast: forecast) }
             historyOverlay = nil
         }
-        let readings = MainViewController.shared?.bgData ?? [] // Fork
-        smoothedBG = showSmoothed ? BGChartHistory.points(from: samples) { RawBGChart.loopSmoothedBG($0, readings: readings) } : [] // Fork: not where the readings are smoothed
+        smoothedBG = showSmoothed ? BGChartHistory.points(from: samples) { $0.smoothedBG } : []
     }
 }

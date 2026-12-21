@@ -92,7 +92,6 @@ struct GraphSettingsView: View {
                             }
                         }
                     } else {
-                        Toggle("Show Smoothed BG", isOn: $showSmoothedBG.value)
                         Toggle("Show Sensitivity Ratio Graph", isOn: $showSensitivityRatioGraph.value)
                     }
                     if showIOBGraph.value || showCOBGraph.value || showSensitivityRatioGraph.value

@@ -214,20 +214,6 @@ enum SmoothedGlucose {
         }
         chartPoints = points
     }
-
-    /// Whether the reading nearest `time`, within half a reading, is smoothed: the loop's smoothed BG
-    /// line is not drawn there, as the readings already are the smoothed values.
-    static func isSmoothed(at time: TimeInterval, in readings: [ShareGlucoseData]) -> Bool {
-        var low = 0
-        var high = readings.count - 1
-        while low <= high {
-            let mid = (low + high) / 2
-            let reading = readings[mid]
-            if abs(reading.date - time) <= 150 { return reading.sgvKind == smoothedKind }
-            if reading.date < time { low = mid + 1 } else { high = mid - 1 }
-        }
-        return false
-    }
 }
 
 extension ShareGlucoseData {
