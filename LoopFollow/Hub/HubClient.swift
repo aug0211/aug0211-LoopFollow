@@ -1695,15 +1695,14 @@ final class HubClient {
         return data
     }
 
-    /// Fork: on a Mac, the Live Activity card look of the iPhone that claimed it (LACardLook), for its
-    /// BG widget. Nothing on the iPhone, nor from a hub without the card (404).
-    private func takeCardLook() async {
+    /// Fork: on a Mac, the Live Activity card of the iPhone that claimed it (LACardLook): its look
+    /// and the meal reminder it counts down, for the Mac's BG widget. Nothing on the iPhone, nor
+    /// from a hub without the card (404).
+    func takeCardLook() async {
         #if targetEnvironment(macCatalyst)
             do {
-                guard let data = try await optionalData("/v1/device/card"),
-                      let look = try? JSONDecoder().decode(LACardLook.self, from: data)
-                else { return }
-                await MainActor.run { look.apply() }
+                guard let data = try await optionalData("/v1/device/card") else { return }
+                await MainActor.run { LACardLook.take(data) }
             } catch {
                 LogManager.shared.log(category: .hub, message: "BG widget card look not fetched: \(error.localizedDescription)", isDebug: true)
             }

@@ -13,6 +13,7 @@ enum MacBGWidget {
     static func keepReading(_ entries: [ShareGlucoseData], newest: TimeInterval) {
         #if targetEnvironment(macCatalyst)
             LARecentReadings.record(entries, newest: newest)
+            Task { await HubClient.shared.takeCardLook() } // the iPhone's card and meal reminder, with each reading
             let lines = UnitSettingsStore.shared.effectiveThresholds()
             LAAppGroupSettings.setThresholds(lowMgdl: lines.low, highMgdl: lines.high)
             guard let snapshot = GlucoseSnapshotBuilder.build(from: StorageCurrentGlucoseStateProvider()) else { return }

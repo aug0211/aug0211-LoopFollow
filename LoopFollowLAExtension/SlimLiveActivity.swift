@@ -1229,7 +1229,6 @@ enum StandardMetrics {
     }
 }
 
-#if !targetEnvironment(macCatalyst) // Fork: Live Activity only; the Mac widget uses the views outside these
 /// The Standard card's top row: BG, arrow and delta on the left; the 2×2 grid against
 /// the right edge; the divider midway between the delta and the grid. Where the row is too
 /// wide for the card, as with a temp basal in the grid and a two-digit delta, the space
@@ -1298,7 +1297,6 @@ struct StandardTopRow: View {
         }
     }
 }
-#endif
 
 /// IOB, COB, Rec. and Basal, or the slots chosen in Settings: label over value, each
 /// column as wide as its widest value, so no value shrinks.
@@ -2020,3 +2018,81 @@ private func laDynamicColor(_ bg: Double) -> Color {
 
     return Color(hue: hue, saturation: 0.6, brightness: 0.9)
 }
+
+#if targetEnvironment(macCatalyst)
+// MARK: - Mac BG widget
+
+/// Fork: the Standard lock screen card (LockScreenLiveActivityView) as the Mac's BG widget, from the
+/// reading and the meal reminder the iPhone's card counts down: BG, arrow and delta, the time since
+/// the reading with the meal countdown beside it, the grid, the graph, the CGM state, the override
+/// and temp target strip, and Not Looping. A widget has no activity background tint, so the card
+/// draws its own, as the CarPlay and Smart Stack card does.
+struct MacStandardCard: View {
+    let snapshot: GlucoseSnapshot
+    let meal: MealCountdown?
+
+    var body: some View {
+        let s = snapshot
+        VStack(spacing: 6) {
+            StandardTopRow(snapshot: s, slots: LAAppGroupSettings.slots(), meal: s.isNotLooping ? nil : meal)
+
+            StandardGraphRow(snapshot: s)
+
+            if let sensorState = s.cgmSensorState {
+                Text("CGM: \(sensorState)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+
+            if StandardFooter.isShown(s) {
+                StandardFooter(snapshot: s)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 14)
+        .padding(.top, StandardMetrics.topPadding)
+        .padding(.bottom, 8)
+        .background {
+            Group {
+                SmallMetrics.base
+                if LAAppGroupSettings.cardColor() {
+                    Rectangle().fill(LACardColor.fullWash(for: s))
+                }
+                Rectangle().fill(SmallMetrics.sheen)
+                Rectangle().fill(SmallMetrics.gloss)
+            }
+            .padding(-SmallMetrics.bleed)
+        }
+        .overlay(ContainerRelativeShape().stroke(Color.white.opacity(0.20), lineWidth: 1))
+        .overlay {
+            if s.isNotLooping {
+                ZStack {
+                    ContainerRelativeShape()
+                        .fill(Color(uiColor: UIColor.systemRed).opacity(0.85))
+
+                    VStack(spacing: 4) {
+                        Text("Not Looping")
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .tracking(1.5)
+
+                        if let sensorState = s.cgmSensorState {
+                            Text("CGM: \(sensorState)")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+            }
+        }
+    }
+}
+#endif

@@ -143,3 +143,33 @@ struct MealCountdown: Codable, Hashable {
         }
     }
 #endif
+
+#if targetEnvironment(macCatalyst)
+    extension MealCountdown {
+        /// Fork: on a Mac, the meal reminder the iPhone that claimed it counts down on its card, for
+        /// the Mac's BG widget (LACardLook).
+        private static let macCardKey = "la.mac.meal"
+
+        /// Keeps it, or forgets it with nil. True when it changed (an expired one kept again is no change).
+        static func keepForMacCard(_ meal: MealCountdown?) -> Bool {
+            let kept = LAAppGroupSettings.slimStore?.data(forKey: macCardKey)
+                .flatMap { try? JSONDecoder().decode(MealCountdown.self, from: $0) }
+            guard meal != kept else { return false }
+            if let meal, let data = try? JSONEncoder().encode(meal) {
+                LAAppGroupSettings.slimStore?.set(data, forKey: macCardKey)
+            } else {
+                LAAppGroupSettings.slimStore?.removeObject(forKey: macCardKey)
+            }
+            return true
+        }
+
+        /// The reminder the Mac's BG widget counts down, while it counts or says Eat now.
+        static func forMacCard(now: Date = Date()) -> MealCountdown? {
+            guard let data = LAAppGroupSettings.slimStore?.data(forKey: macCardKey),
+                  let meal = try? JSONDecoder().decode(MealCountdown.self, from: data),
+                  meal.phase(at: now) != nil
+            else { return nil }
+            return meal
+        }
+    }
+#endif

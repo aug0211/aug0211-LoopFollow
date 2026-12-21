@@ -43,6 +43,8 @@ enum BGWidgetSnapshot {
 struct BGWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: GlucoseSnapshot?
+    /// Fork: on a Mac, the meal reminder the iPhone's card counts down at this entry's time.
+    var meal: MealCountdown? = nil
 
     /// The reading is old at this entry's time.
     var isOld: Bool {
@@ -65,11 +67,27 @@ struct BGWidgetProvider: TimelineProvider {
     func getTimeline(in _: Context, completion: @escaping (Timeline<BGWidgetEntry>) -> Void) {
         let now = Date()
         let snapshot = BGWidgetSnapshot.load()
-        var entries = [BGWidgetEntry(date: now, snapshot: snapshot)]
+        var dates = [now]
         if let snapshot {
             let old = snapshot.updatedAt.addingTimeInterval(BGWidgetSnapshot.oldAfter)
-            if old > now { entries.append(BGWidgetEntry(date: old, snapshot: snapshot)) }
+            if old > now { dates.append(old) }
         }
+        #if targetEnvironment(macCatalyst)
+            // The meal reminder turns to Eat now at its time, and leaves 10 minutes later.
+            let meal = MealCountdown.forMacCard(now: now)
+            if let meal {
+                var after = now
+                while let change = meal.nextChange(after: after) {
+                    dates.append(change)
+                    after = change
+                }
+            }
+            let entries = dates.sorted().map { date in
+                BGWidgetEntry(date: date, snapshot: snapshot, meal: meal.flatMap { $0.phase(at: date) != nil ? $0 : nil })
+            }
+        #else
+            let entries = dates.sorted().map { BGWidgetEntry(date: $0, snapshot: snapshot) }
+        #endif
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60))))
     }
 }
@@ -130,15 +148,25 @@ struct BGWidgetView: View {
     }
 }
 #else
-/// Fork: the BG widget on a Mac: the card the iPhone's widget shows in these sizes, the Live
-/// Activity's CarPlay and Smart Stack card, with its graph and slots.
+/// Fork: the BG widget on a Mac: in the medium size the iPhone's Standard Live Activity card, with
+/// the meal reminder its card counts down (MacStandardCard); in the small size the CarPlay and
+/// Smart Stack card. Both as the iPhone that claimed the Mac sets them (LACardLook).
 struct BGWidgetView: View {
     let entry: BGWidgetEntry
 
+    @Environment(\.widgetFamily) private var family
+
     var body: some View {
         if let s = entry.snapshot {
-            SmallActivityView(snapshot: s)
-                .opacity(entry.isOld ? 0.55 : 1)
+            Group {
+                if family == .systemSmall {
+                    SmallActivityView(snapshot: s)
+                } else {
+                    MacStandardCard(snapshot: s, meal: entry.meal)
+                }
+            }
+            .environment(\.laActivityStale, entry.isOld)
+            .opacity(entry.isOld ? 0.55 : 1)
         } else {
             Text("Open LoopFollow to show BG here")
                 .font(.footnote)
