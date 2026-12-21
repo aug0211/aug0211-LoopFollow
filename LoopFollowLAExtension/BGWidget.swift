@@ -58,6 +58,17 @@ enum BGWidgetSnapshot {
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(GlucoseSnapshot.self, from: data)
     }
+
+    /// Fork: keeps a reading the widget fetched itself (MacWidgetFetch), as GlucoseSnapshotStore does.
+    static func save(_ snapshot: GlucoseSnapshot) {
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: AppGroupID.current())
+        else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(snapshot) else { return }
+        try? data.write(to: container.appendingPathComponent(fileName, isDirectory: false), options: [.atomic])
+    }
 }
 
 struct BGWidgetEntry: TimelineEntry {
@@ -85,6 +96,19 @@ struct BGWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in _: Context, completion: @escaping (Timeline<BGWidgetEntry>) -> Void) {
+        // Fork: on a Mac the widget first fetches from LF Hub itself, so it stays current with
+        // LoopFollow closed there.
+        guard BGWidgetSnapshot.onMac else {
+            completion(timeline())
+            return
+        }
+        Task {
+            await MacWidgetFetch.refresh()
+            completion(timeline())
+        }
+    }
+
+    private func timeline() -> Timeline<BGWidgetEntry> {
         let now = Date()
         let snapshot = BGWidgetSnapshot.load()
         var dates = [now]
@@ -104,7 +128,7 @@ struct BGWidgetProvider: TimelineProvider {
         let entries = dates.sorted().map { date in
             BGWidgetEntry(date: date, snapshot: snapshot, meal: meal.flatMap { $0.phase(at: date) != nil ? $0 : nil })
         }
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60))))
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60)))
     }
 }
 

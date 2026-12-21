@@ -6,6 +6,7 @@ import CryptoKit
 import Foundation
 import UIKit
 import UserNotifications
+import WidgetKit
 
 /// Client for an LF Hub: a server that follows the patient's Nightscout and
 /// does work on this device's behalf over APNs: the badge, the Live Activity
@@ -1342,6 +1343,9 @@ final class HubClient {
     private func shareHubURL() {
         let defaults = UserDefaults(suiteName: AppGroupID.current())
         let url = isConnected ? Storage.shared.hubURL.value : nil
+        #if targetEnvironment(macCatalyst)
+            if url == nil { MacWidgetHub.access = nil } // Fork: the Mac's widget no longer reads the hub
+        #endif
         guard defaults?.string(forKey: HubAppGroup.hubURLKey) != url else { return }
         if let url {
             defaults?.set(url, forKey: HubAppGroup.hubURLKey)
@@ -1700,6 +1704,7 @@ final class HubClient {
     /// from a hub without the card (404).
     func takeCardLook() async {
         #if targetEnvironment(macCatalyst)
+            await keepWidgetAccess()
             do {
                 guard let data = try await optionalData("/v1/device/card") else {
                     await MainActor.run { LACardLook.noCard() }
@@ -1711,6 +1716,31 @@ final class HubClient {
             }
         #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+        /// Fork: the hub address the Mac's widget token was taken for; nil until it is, each launch.
+        private static var widgetAccessFor: String?
+
+        /// Fork: on a Mac, the hub address and widget token its BG widget reads LF Hub with while the
+        /// app is closed (MacWidgetHub), taken once a launch and again for another hub. The token reads
+        /// the widget's data and nothing else; the device key stays in the Keychain.
+        private func keepWidgetAccess() async {
+            let base = Storage.shared.hubURL.value
+            guard isConnected, !base.isEmpty, Self.widgetAccessFor != base else { return }
+            struct Token: Decodable { let token: String }
+            do {
+                guard let data = try await optionalData("/v1/device/widgettoken") else { return }
+                let access = try MacWidgetHub.Access(hubURL: base, token: JSONDecoder().decode(Token.self, from: data).token)
+                Self.widgetAccessFor = base
+                guard MacWidgetHub.access != access else { return }
+                MacWidgetHub.access = access
+                LogManager.shared.log(category: .hub, message: "BG widget can read LF Hub with LoopFollow closed")
+                WidgetCenter.shared.reloadAllTimelines()
+            } catch {
+                LogManager.shared.log(category: .hub, message: "BG widget token not fetched: \(error.localizedDescription)", isDebug: true)
+            }
+        }
+    #endif
 
     /// The response body of a GET answered with 200, or nil when the hub answered 404.
     private func optionalData(_ path: String) async throws -> Data? {
