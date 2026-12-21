@@ -17,12 +17,13 @@ enum TRCCommandType: String, Encodable {
     case deleteProfile = "delete_profile"
     case saveScheduledSwitches = "save_scheduled_switches"
     case calibrate // Fork: remote CGM calibration
+    case setSmoothing = "set_smoothing" // Fork: Trio's glucose smoothing on or off
 
     /// One collapse id per command.
     var usesCommandIDAsCollapseID: Bool {
         switch self {
         case .editMeal, .deleteMeal, .switchProfile, .saveProfile, .deleteProfile, .saveScheduledSwitches: return true
-        case .calibrate: return true // Fork
+        case .calibrate, .setSmoothing: return true // Fork
         default: return false
         }
     }
@@ -42,6 +43,7 @@ enum TRCCommandType: String, Encodable {
         case .deleteProfile: return "Delete Profile"
         case .saveScheduledSwitches: return "Save Scheduled Switches"
         case .calibrate: return "CGM Calibration" // Fork
+        case .setSmoothing: return "Smooth Glucose" // Fork
         }
     }
 }

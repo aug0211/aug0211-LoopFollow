@@ -60,6 +60,7 @@ struct BGDisplayView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { BGCheckEntryPresenter.shared.trendBottom = $0 } // Fork
 
                 if let snapshot {
+                    RawBGSecondaryLine(date: snapshot.date) // Fork: Trio's raw reading under a smoothed one
                     Label(snapshot.timeText, systemImage: "clock.arrow.circlepath")
                         .font(.system(size: 17, weight: .semibold))
                         .padding(.horizontal, 10)
@@ -79,6 +80,7 @@ struct BGDisplayView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }
+                    RawBGUnavailableNote() // Fork: smoothing on, the newest reading without its raw value
 
                     if isNotLooping.value {
                         Text(loopStatusText.value)

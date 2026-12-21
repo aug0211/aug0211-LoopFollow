@@ -42,6 +42,7 @@ struct TherapyProfilesView: View {
 
     var body: some View {
         List {
+            if remote == .trio { SmoothingToggleSection() } // Fork: Trio's Smooth Glucose
             Section {
                 ProfileDosingNote()
                     .font(.footnote)

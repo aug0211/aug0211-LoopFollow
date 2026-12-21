@@ -14,6 +14,10 @@ public struct ShareGlucoseData: Decodable {
     var source: String?
     /// Fork: the Nightscout entry's type: "sgv" for a CGM reading, "mbg" for a finger stick.
     var type: String?
+    /// Fork: Trio's raw CGM reading when sgv is its smoothed value (SmoothedGlucose); nil when unknown.
+    var rawSgv: Int?
+    /// Fork: Trio's sgvKind: "smoothed", "raw" or "raw_watch"; nil when the entry does not say.
+    var sgvKind: String?
 
     enum CodingKeys: String, CodingKey {
         case sgv // Sensor Blood Glucose
@@ -23,6 +27,7 @@ public struct ShareGlucoseData: Decodable {
         case direction
         case source
         case type // Fork
+        case rawSgv, sgvKind // Fork
     }
 
     // Decoder initializer for handling JSON data
@@ -44,6 +49,8 @@ public struct ShareGlucoseData: Decodable {
         direction = try container.decodeIfPresent(String.self, forKey: .direction)
         source = try? container.decodeIfPresent(String.self, forKey: .source)
         type = try? container.decodeIfPresent(String.self, forKey: .type) // Fork
+        if let raw = try? container.decodeIfPresent(Double.self, forKey: .rawSgv), raw > 0 { rawSgv = Int(raw.rounded()) } // Fork
+        sgvKind = try? container.decodeIfPresent(String.self, forKey: .sgvKind) // Fork
     }
 
     public init(sgv: Int, date: TimeInterval, direction: String?, source: String? = nil) {

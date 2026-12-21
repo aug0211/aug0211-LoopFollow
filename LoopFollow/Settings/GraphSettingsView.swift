@@ -55,6 +55,8 @@ struct GraphSettingsView: View {
 
                     Toggle("Show Yesterday's BG", isOn: $showYesterdayLine.value)
                         .onChange(of: showYesterdayLine.value) { _ in markDirty() }
+
+                    ShowRawBGToggle() // Fork: Trio's raw readings while it smooths
                 }
 
                 Toggle("Show Midnight Lines", isOn: $showMidnightLines.value)

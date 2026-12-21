@@ -284,12 +284,14 @@ struct BGCheckEntryView: View {
     @ViewBuilder
     private var comparison: some View {
         if let cgm {
+            // The sensor's own reading, which a calibration corrects: Trio's raw one while it smooths.
+            let sensor = Double(cgm.rawSgv ?? cgm.sgv)
             if let mgdl {
-                let delta = mgdl - Double(cgm.sgv)
-                let percent = delta / Double(cgm.sgv) * 100
+                let delta = mgdl - sensor
+                let percent = delta / sensor * 100
                 let close = abs(percent) <= 15
                 HStack(spacing: 8) {
-                    Text("CGM \(Self.bg(Double(cgm.sgv), mmol: mmol))")
+                    Text("CGM \(Self.bg(sensor, mmol: mmol))")
                     Text("·").opacity(0.6)
                     Text("finger \(Self.bg(mgdl, mmol: mmol))")
                     Text("·").opacity(0.6)
@@ -301,7 +303,7 @@ struct BGCheckEntryView: View {
                 .padding(.vertical, 6)
                 .background(Capsule().fill((close ? Color.green : Color.orange).opacity(0.15)))
             } else {
-                Text("CGM \(Self.bg(Double(cgm.sgv), mmol: mmol)) at \(Date(timeIntervalSince1970: cgm.date).formatted(date: .omitted, time: .shortened))")
+                Text("CGM \(Self.bg(sensor, mmol: mmol)) at \(Date(timeIntervalSince1970: cgm.date).formatted(date: .omitted, time: .shortened))")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)

@@ -120,6 +120,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         case missedBolusIgnoreUnderGrams, missedBolusIgnoreUnderBG
         case bolusCountThreshold, bolusWindowMinutes
         case sensorLifetimeDays
+        case useRawBG // Fork
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +155,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         bolusCountThreshold = try container.decodeIfPresent(Int.self, forKey: .bolusCountThreshold)
         bolusWindowMinutes = try container.decodeIfPresent(Int.self, forKey: .bolusWindowMinutes)
         sensorLifetimeDays = try container.decodeIfPresent(Int.self, forKey: .sensorLifetimeDays)
+        useRawBG = try container.decodeIfPresent(Bool.self, forKey: .useRawBG) // Fork
     }
 
     func encode(to encoder: Encoder) throws {
@@ -186,6 +188,7 @@ struct Alarm: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(bolusCountThreshold, forKey: .bolusCountThreshold)
         try container.encodeIfPresent(bolusWindowMinutes, forKey: .bolusWindowMinutes)
         try container.encodeIfPresent(sensorLifetimeDays, forKey: .sensorLifetimeDays)
+        try container.encodeIfPresent(useRawBG, forKey: .useRawBG) // Fork
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -218,9 +221,14 @@ struct Alarm: Identifiable, Codable, Equatable {
     /// CGM sensor lifetime in days (e.g. 10 for Dexcom G6, 15 for G7 15-day)
     var sensorLifetimeDays: Int?
 
+    /// Fork: a Low alarm with the Urgent Low rule (UrgentLowRule): it fires on Trio's raw reading too.
+    /// Nil until assigned: on for the Low alarm with the lowest limit, off for the others.
+    var useRawBG: Bool?
+
     /// Extra notification text: the CGM state behind a gap in readings.
     private var notificationBody: String? {
         if type == .calibrationOpportunity { return CGMCalibrationOpportunity.lastBody } // Fork
+        if type == .low, useRawBG == true, let body = UrgentLowRule.bodies[id] { return body } // Fork: why the Urgent Low rule fired
         guard type == .missedReading || type == .notLooping,
               let state = Observable.shared.cgmSensorState.value
         else { return nil }

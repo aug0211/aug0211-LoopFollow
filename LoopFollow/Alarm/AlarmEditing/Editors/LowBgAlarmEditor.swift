@@ -20,6 +20,8 @@ struct LowBgAlarmEditor: View {
                 value: $alarm.belowBG
             )
 
+            UseRawBGSection(alarm: $alarm) // Fork: the Urgent Low rule
+
             AlarmStepperSection(
                 header: "PERSISTENCE",
                 footer: "Glucose must stay below the threshold for this many minutes "

@@ -153,7 +153,7 @@ struct CGMCalibrationCheck {
         let main = MainViewController.shared
         let now = Date()
         let readings = (main?.bgData ?? []).map {
-            Reading(at: Date(timeIntervalSince1970: $0.date), mgdl: Double($0.sgv), direction: $0.direction)
+            Reading(at: Date(timeIntervalSince1970: $0.date), mgdl: Double($0.rawSgv ?? $0.sgv), direction: $0.direction) // the sensor's own reading, which a calibration corrects
         }
         var presets: [Preset] = []
         let nowStamp = now.timeIntervalSince1970

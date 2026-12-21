@@ -7,6 +7,7 @@ import HealthKit
 extension MainViewController {
     func DeviceStatusOpenAPS(formatter: ISO8601DateFormatter, lastDeviceStatus: [String: AnyObject]?, lastLoopRecord: [String: AnyObject]) {
         CGMCalibrationInputs.shared.recordLoop(lastLoopRecord, formatter: formatter) // Fork: for the calibration checks
+        SmoothedGlucose.note(openaps: lastLoopRecord, createdAt: lastDeviceStatus?["created_at"] as? String, formatter: formatter) // Fork
         Storage.shared.device.value = lastDeviceStatus?["device"] as? String ?? ""
         if let failureReason = lastLoopRecord["failureReason"], !(failureReason is NSNull) {
             Observable.shared.loopStatusText.value = "X"
@@ -129,7 +130,7 @@ extension MainViewController {
             }
 
             // Smoothed BG: the glucose the algorithm ran on (smoothed in Trio)
-            if let smoothedBG = enactedOrSuggested["bg"] as? Double, smoothedBG > 0 {
+            if let smoothedBG = enactedOrSuggested["bg"] as? Double, smoothedBG > 0, !SmoothedGlucose.active.value { // Fork: Raw BG while Trio smooths
                 infoManager.updateInfoData(type: .smoothedBG, value: HKQuantity(unit: .milligramsPerDeciliter, doubleValue: smoothedBG))
             }
 

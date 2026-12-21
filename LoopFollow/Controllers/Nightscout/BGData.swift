@@ -88,6 +88,7 @@ extension MainViewController {
                         nsData[i].date.round(FloatingPointRoundingRule.toNearestOrEven)
                     }
                     nsData = ManualGlucoseEntries.shared.keep(from: nsData) // Fork: finger sticks (mbg) are no CGM readings
+                    nsData = SmoothedGlucose.normalized(nsData, fromHub: fromHub) // Fork: Trio's raw readings
 
                     var nsData2 = self.deduplicateBGReadings(nsData)
 
@@ -239,6 +240,7 @@ extension MainViewController {
                 }
 
                 let reading = ShareGlucoseData(sgv: sgvValue, date: readingTimestamp, direction: data[data.count - 1 - i].direction)
+                    .withRaw(of: data[data.count - 1 - i]) // Fork: Trio's raw reading
                 bgData.append(reading)
             }
         }
@@ -284,6 +286,7 @@ extension MainViewController {
             TaskScheduler.shared.rescheduleTask(id: .minAgoUpdate, to: Date())
 
             let entries = self.bgData
+            SmoothedGlucose.update(readings: entries) // Fork: whether Trio smooths, and the Raw BG row
             if entries.count < 2 { // Protect index out of bounds
                 Storage.shared.lastBGChecked.value = Date()
                 return

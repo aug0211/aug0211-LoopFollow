@@ -4,7 +4,7 @@
 import Foundation
 
 struct AlarmData: Codable {
-    let bgReadings: [GlucoseValue]
+    var bgReadings: [GlucoseValue] // Fork: var, so the Urgent Low rule can check the raw readings
     let predictionData: [GlucoseValue]
     let expireDate: Date?
     let lastLoopTime: TimeInterval?
@@ -33,6 +33,9 @@ struct AlarmData: Codable {
     /// `nil` (the default) uses the selected unit. Tests set it so they don't
     /// have to change `Storage.shared.units`.
     var mmol: Bool?
+    /// Fork: Trio smooths glucose (SmoothedGlucose.isActive). With it on and the newest reading's raw
+    /// value unknown, the Urgent Low rule raises its limit. Nil, as in older test data, is off.
+    var smoothingOn: Bool?
 }
 
 extension AlarmData {

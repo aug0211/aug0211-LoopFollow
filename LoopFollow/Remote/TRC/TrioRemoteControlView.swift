@@ -34,7 +34,9 @@ struct TrioRemoteControlView: View {
             .padding(.horizontal)
 
             // Used less often: a full-width bar under the grid.
-            if ProfileRemote.trio.supportsAny(in: remoteCommands.value) {
+            if ProfileRemote.trio.supportsAny(in: remoteCommands.value)
+                || remoteCommands.value.contains(TRCCommandType.setSmoothing.rawValue) // Fork: Smooth Glucose is there too
+            {
                 CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio), color: RemoteCommandColor.profiles, compact: true)
                     .padding(.horizontal)
             }

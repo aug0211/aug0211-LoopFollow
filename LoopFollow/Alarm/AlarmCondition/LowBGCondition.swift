@@ -27,6 +27,7 @@ struct LowBGCondition: AlarmCondition {
     var checksOwnBGLimits: Bool { true }
 
     func evaluate(alarm: Alarm, data: AlarmData, now _: Date) -> Bool {
+        if alarm.useRawBG == true { return UrgentLowRule.evaluate(alarm: alarm, data: data) } // Fork
         // ────────────────────────────────
         // 0. sanity checks
         // ────────────────────────────────

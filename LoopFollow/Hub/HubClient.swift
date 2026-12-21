@@ -431,7 +431,7 @@ final class HubClient {
     }
 
     static func alarmsCheckedHere(_ alarms: [Alarm], hubAPI: Int?) -> [Alarm] {
-        alarms.filter { !hubChecks($0.type, api: hubAPI) }
+        alarms.filter { !hubChecks($0.type, api: hubAPI) || UrgentLowRule.checkedHere($0, hubAPI: hubAPI) } // Fork
     }
 
     /// How many of the alarms the hub should hold after reading this app's export: those

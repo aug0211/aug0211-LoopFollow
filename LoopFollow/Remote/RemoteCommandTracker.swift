@@ -110,6 +110,7 @@ final class RemoteCommandTracker: ObservableObject {
     /// Returns true when the push resolved a pending command.
     @discardableResult
     func handleNotification(userInfo: [AnyHashable: Any]) -> Bool {
+        SmoothingRemote.shared.noteReply(userInfo) // Fork: the Smooth Glucose reply carries Trio's setting
         guard let resolution = trioAcks.resolution(for: userInfo)
             ?? LoopCarbAckAdapter.resolution(for: userInfo)
             ?? LoopProfileAckAdapter.resolution(for: userInfo, pendingKeys: pendingKeys)

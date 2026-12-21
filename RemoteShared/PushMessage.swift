@@ -59,6 +59,8 @@ struct CommandPayload: Encodable {
     var calibrationGlucose: Int?
     /// Fork: `calibrate`: when the finger stick was taken, seconds since 1970.
     var measuredAt: TimeInterval?
+    /// Fork: `set_smoothing`: whether Trio smooths glucose.
+    var enabled: Bool?
 
     var apnsCollapseID: String {
         if commandType.usesCommandIDAsCollapseID, let commandID {
@@ -91,5 +93,6 @@ struct CommandPayload: Encodable {
         case watchReturnNotification = "watch_return_notification"
         case calibrationGlucose = "calibration_glucose" // Fork
         case measuredAt = "measured_at" // Fork
+        case enabled // Fork
     }
 }

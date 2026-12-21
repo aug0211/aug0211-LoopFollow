@@ -59,6 +59,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         AlarmManager.registerNotificationCategories()
         AlarmQuickSnooze.observe() // Fork: each alarm's alert offers its own two snoozes
+        UrgentLowRule.observeDefaults() // Fork: "Use Raw BG Too" starts on for the lowest Low alarm
 
         UNUserNotificationCenter.current().delegate = self
 

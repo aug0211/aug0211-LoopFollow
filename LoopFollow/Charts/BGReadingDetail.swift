@@ -104,6 +104,11 @@ struct BGReadingDetailView: View {
                     LabeledValueRow(label: "Change", value: Self.change(stored.sgv - previous.sgv,
                                                                        minutes: Int(((stored.date - previous.date) / 60).rounded())))
                 }
+                // Trio smooths: the value above is the one it doses from; the sensor's own reading, greyed.
+                if let raw = stored?.shownRawSgv {
+                    LabeledValueRow(label: "Raw BG", value: Self.bg(Double(raw)))
+                        .foregroundColor(.secondary)
+                }
             }
 
             if canDelete {

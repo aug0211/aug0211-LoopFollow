@@ -31,10 +31,12 @@ extension MainViewController {
             let latestPumpBattery = Observable.shared.pumpBatteryLevel.value
             let recentCarbs: [CarbSample] = self.carbData.map { CarbSample(grams: $0.value, date: Date(timeIntervalSince1970: $0.date)) }
 
+            let smoothingOn = SmoothedGlucose.isActive(readings: self.bgData, report: SmoothedGlucose.report.value, now: now) // Fork
+
             let alarmData = AlarmData(
                 bgReadings: self.bgData
                     .suffix(24)
-                    .map { GlucoseValue(sgv: $0.sgv, date: Date(timeIntervalSince1970: $0.date)) }, /// These are oldest .. newest
+                    .map { GlucoseValue(sgv: $0.sgv, date: Date(timeIntervalSince1970: $0.date), rawSgv: $0.knownRawSgv(smoothing: smoothingOn)) }, /// These are oldest .. newest // Fork: raw
                 predictionData: self.alarmPredictionData(), /// These are oldest .. newest
                 expireDate: Storage.shared.expirationDate.value,
                 lastLoopTime: Observable.shared.alertLastLoopTime.value,
@@ -56,7 +58,8 @@ extension MainViewController {
                 latestPumpBattery: latestPumpBattery,
                 batteryHistory: self.deviceBatteryData,
                 recentCarbs: recentCarbs,
-                dbSizePercentage: Observable.shared.dbSizePercentage.value
+                dbSizePercentage: Observable.shared.dbSizePercentage.value,
+                smoothingOn: smoothingOn // Fork
             )
 
             let finalAlarmData: AlarmData

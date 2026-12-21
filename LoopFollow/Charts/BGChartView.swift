@@ -997,7 +997,7 @@ private struct MainBGChart: View {
 
     /// Pill entry for a BG reading. Shared by the scrub lookup and the tap hit test.
     private func bgPillText(for point: BGChartModel.BGPoint) -> String {
-        "BG\n\(Localizer.toDisplayUnits(String(Int(point.value))))\n\(model.pillTimeString(for: point.date))"
+        "BG\n\(Localizer.toDisplayUnits(String(Int(point.value))))\(RawBGChart.pillLine(at: point.date))\n\(model.pillTimeString(for: point.date))" // Fork: raw
     }
 
     private func bandPillTexts(at date: Date) -> [String] {
@@ -1509,6 +1509,7 @@ private struct BGChartCanvas: View, Equatable {
             coneMarks
             if !isSmall {
                 yesterdayMarks
+                RawBGChart.marks(windowedLine(SmoothedGlucose.chartPoints) { $0.date }) // Fork: Trio's raw readings, behind them
                 // Under the readings, so low BG stays visible above the band.
                 historyOverlayMarks
             }

@@ -484,6 +484,7 @@ final class BGChartModel: ObservableObject {
 
         scrubSlots = BGChartScrubSlots(readingDates: vc.bgData.map { Date(timeIntervalSince1970: $0.date) })
         bg = vc.bgData.map { BGPoint(date: Date(timeIntervalSince1970: $0.date), value: clampSgv($0.sgv), color: colorFor($0.sgv, thresholds: thresholds)) }
+        SmoothedGlucose.rebuildChart(from: vc.bgData, show: Storage.shared.showRawBG.value, clamp: clampSgv) // Fork: Trio's raw readings
         bgRuns = Self.makeRuns(bg)
 
         // Yesterday comparison overlay (#665): already +24h shifted, dimmed gray, no dots.
@@ -748,6 +749,7 @@ final class BGChartModel: ObservableObject {
             historyPanes = enabledKinds.compactMap { BGChartHistory.pane(kind: $0, samples: samples, forecast: forecast) }
             historyOverlay = nil
         }
-        smoothedBG = showSmoothed ? BGChartHistory.points(from: samples) { $0.smoothedBG } : []
+        let readings = MainViewController.shared?.bgData ?? [] // Fork
+        smoothedBG = showSmoothed ? BGChartHistory.points(from: samples) { RawBGChart.loopSmoothedBG($0, readings: readings) } : [] // Fork: not where the readings are smoothed
     }
 }

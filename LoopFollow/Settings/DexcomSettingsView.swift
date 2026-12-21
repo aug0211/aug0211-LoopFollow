@@ -16,6 +16,8 @@ struct DexcomSettingsView: View {
                 credentialsSection
             }
 
+            if !viewModel.isFreshSetup { BGSourceOrderSection() } // Fork: Nightscout first, Share as its fallback
+
             if viewModel.isFreshSetup {
                 Section {
                     Button(action: {
