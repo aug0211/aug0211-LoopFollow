@@ -1707,6 +1707,7 @@ final class HubClient {
         #if targetEnvironment(macCatalyst)
             await keepWidgetAccess()
             await uploadWidgetPushIfNew()
+            await reportWidget()
             do {
                 guard let data = try await optionalData("/v1/device/card") else {
                     await MainActor.run { LACardLook.noCard() }
@@ -1722,6 +1723,30 @@ final class HubClient {
     #if targetEnvironment(macCatalyst)
         /// Fork: the hub address the Mac's widget token was taken for; nil until it is, each launch.
         private static var widgetAccessFor: String?
+
+        /// Fork: the widget report as last sent this launch.
+        private static var widgetReportSent: String?
+
+        /// Fork: relays what the Mac's BG widget did (MacWidgetDiagnostics), with what this app holds
+        /// for it, to the hub's log when it changed, to see why a widget does not update.
+        private func reportWidget() async {
+            guard isConnected else { return }
+            var report: [String: Any] = [
+                "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
+                "accessKept": MacWidgetHub.access != nil,
+                "pushKept": MacWidgetHub.push != nil,
+            ]
+            report["widget"] = MacWidgetDiagnostics.load()?.report ?? "none in the App Group"
+            guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
+                  let text = String(data: data, encoding: .utf8), text != Self.widgetReportSent
+            else { return }
+            do {
+                _ = try await send("POST", "/v1/device/widgetreport", body: report)
+                Self.widgetReportSent = text
+            } catch {
+                LogManager.shared.log(category: .hub, message: "BG widget report not sent: \(error.localizedDescription)", isDebug: true)
+            }
+        }
 
         /// Fork: the Mac widget's push token as last checked, and whether it was checked this launch.
         private static var widgetPushSeen: MacWidgetHub.Push?

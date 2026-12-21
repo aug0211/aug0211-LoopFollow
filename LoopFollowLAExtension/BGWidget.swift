@@ -102,6 +102,10 @@ struct BGWidgetProvider: TimelineProvider {
             completion(timeline())
             return
         }
+        MacWidgetDiagnostics.update { state in
+            state.timelines += 1
+            state.timelineAt = Date()
+        }
         Task {
             await MacWidgetFetch.refresh()
             completion(timeline())

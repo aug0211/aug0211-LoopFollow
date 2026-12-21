@@ -24,15 +24,23 @@ enum MacWidgetFetch {
 
     /// Fetches and keeps what the widget shows; nothing changes when the hub cannot be reached.
     static func refresh() async {
-        guard BGWidgetSnapshot.onMac, let access = MacWidgetHub.access,
-              let url = URL(string: access.hubURL + "/v1/widget")
-        else { return }
+        guard BGWidgetSnapshot.onMac else { return }
+        guard let access = MacWidgetHub.access else { return note("no access") }
+        guard let url = URL(string: access.hubURL + "/v1/widget") else { return note("bad hub address") }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue(access.token, forHTTPHeaderField: MacWidgetHub.tokenHeader)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let body = try? JSONDecoder().decode(Body.self, from: data)
-        else { return }
+        let answer: (Data, URLResponse)
+        do {
+            answer = try await URLSession.shared.data(for: request)
+        } catch {
+            let ns = error as NSError
+            return note("error \(ns.domain) \(ns.code): \(ns.localizedDescription)")
+        }
+        let (data, response) = answer
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { return note("http \(code)") }
+        guard let body = try? JSONDecoder().decode(Body.self, from: data) else { return note("unreadable answer") }
+        note("ok")
 
         if BGWidgetSnapshot.load().map({ $0.updatedAt < body.snapshot.updatedAt }) ?? true {
             BGWidgetSnapshot.save(body.snapshot)
@@ -40,5 +48,14 @@ enum MacWidgetFetch {
         if let readings = body.readings { LARecentReadings.merge(readings) }
         _ = body.card?.apply()
         _ = MealCountdown.keepForMacCard(body.meal)
+    }
+
+    /// How the fetch ended, for the widget's report (MacWidgetDiagnostics).
+    private static func note(_ outcome: String) {
+        MacWidgetDiagnostics.update { state in
+            state.fetches += 1
+            state.fetchAt = Date()
+            state.fetch = String(outcome.prefix(200))
+        }
     }
 }

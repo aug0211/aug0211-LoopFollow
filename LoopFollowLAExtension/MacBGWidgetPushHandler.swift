@@ -15,6 +15,11 @@
         init() {}
 
         func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
+            MacWidgetDiagnostics.update { state in
+                state.pushCalls += 1
+                state.pushAt = Date()
+                state.pushKinds = widgets.map(\.kind)
+            }
             MacWidgetHub.push = MacWidgetHub.Push(
                 token: pushInfo.token.map { String(format: "%02x", $0) }.joined(),
                 active: widgets.contains { $0.kind == BGWidgetSnapshot.kind },
