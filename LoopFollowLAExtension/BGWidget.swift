@@ -11,22 +11,27 @@ import WidgetKit
 
 /// Fork: the reading the app last kept, as GlucoseSnapshotStore writes it.
 enum BGWidgetSnapshot {
+    /// On a Mac: the Mac app's widget, or the iPhone app's, which macOS also offers on a Mac with
+    /// Apple silicon where Xcode built the iPhone app, reading the Mac app's App Group. Either one
+    /// is the Mac's widget there.
+    static var onMac: Bool {
+        #if targetEnvironment(macCatalyst)
+            true
+        #else
+            ProcessInfo.processInfo.isiOSAppOnMac
+        #endif
+    }
+
     /// The widget's kind; the app asks WidgetKit to reload it by this (BGWidgetReload). A Mac's has
     /// its own, so it is never taken for the iPhone's widget (From iPhone) or an older one.
-    #if targetEnvironment(macCatalyst)
-        static let kind = "LoopFollowLiveActivityMac"
-    #else
-        static let kind = "LoopFollowBG"
-    #endif
+    static var kind: String { onMac ? "LoopFollowLiveActivityMac" : "LoopFollowBG" }
 
     /// The widget's name and description in the widget gallery.
-    #if targetEnvironment(macCatalyst)
-        static let displayName = "LoopFollow Live Activity"
-        static let summary = "Your iPhone's Live Activity card: BG, the timer, IOB, COB, Rec. and Basal, the graph, the meal reminder and the override strip."
-    #else
-        static let displayName = "LoopFollow BG"
-        static let summary = "The latest reading, as the Live Activity shows it."
-    #endif
+    static var displayName: String { onMac ? "LoopFollow Live Activity" : "LoopFollow BG" }
+    static var summary: String {
+        onMac ? "Your iPhone's Live Activity card: BG, the timer, IOB, COB, Rec. and Basal, the graph, the meal reminder and the override strip."
+            : "The latest reading, as the Live Activity shows it."
+    }
 
     /// GlucoseSnapshotStore's file in the App Group.
     private static let fileName = "glucose_snapshot.json"
@@ -40,7 +45,7 @@ enum BGWidgetSnapshot {
         #if targetEnvironment(macCatalyst)
             [.systemMedium]
         #else
-            [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline]
+            onMac ? [.systemMedium] : [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline]
         #endif
     }
 
@@ -87,22 +92,18 @@ struct BGWidgetProvider: TimelineProvider {
             let old = snapshot.updatedAt.addingTimeInterval(BGWidgetSnapshot.oldAfter)
             if old > now { dates.append(old) }
         }
-        #if targetEnvironment(macCatalyst)
-            // The meal reminder turns to Eat now at its time, and leaves 10 minutes later.
-            let meal = MealCountdown.forMacCard(now: now)
-            if let meal {
-                var after = now
-                while let change = meal.nextChange(after: after) {
-                    dates.append(change)
-                    after = change
-                }
+        // On a Mac, the meal reminder turns to Eat now at its time, and leaves 10 minutes later.
+        let meal = BGWidgetSnapshot.onMac ? MealCountdown.forMacCard(now: now) : nil
+        if let meal {
+            var after = now
+            while let change = meal.nextChange(after: after) {
+                dates.append(change)
+                after = change
             }
-            let entries = dates.sorted().map { date in
-                BGWidgetEntry(date: date, snapshot: snapshot, meal: meal.flatMap { $0.phase(at: date) != nil ? $0 : nil })
-            }
-        #else
-            let entries = dates.sorted().map { BGWidgetEntry(date: $0, snapshot: snapshot) }
-        #endif
+        }
+        let entries = dates.sorted().map { date in
+            BGWidgetEntry(date: date, snapshot: snapshot, meal: meal.flatMap { $0.phase(at: date) != nil ? $0 : nil })
+        }
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(5 * 60))))
     }
 }
@@ -114,7 +115,9 @@ struct BGWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if let s = entry.snapshot {
+        if BGWidgetSnapshot.onMac {
+            MacBGWidgetView(entry: entry) // Fork: this iPhone build's widget, on a Mac
+        } else if let s = entry.snapshot {
             switch family {
             case .accessoryInline:
                 Text("\(LAFormat.glucose(s)) \(LAFormat.trendArrow(s)) \(LAFormat.delta(s))")
@@ -163,9 +166,18 @@ struct BGWidgetView: View {
     }
 }
 #else
+struct BGWidgetView: View {
+    let entry: BGWidgetEntry
+
+    var body: some View {
+        MacBGWidgetView(entry: entry)
+    }
+}
+#endif
+
 /// Fork: the BG widget on a Mac: the iPhone's Standard Live Activity card, with the meal reminder
 /// its card counts down (MacStandardCard), as the iPhone that claimed the Mac sets it (LACardLook).
-struct BGWidgetView: View {
+struct MacBGWidgetView: View {
     let entry: BGWidgetEntry
 
     var body: some View {
@@ -182,7 +194,6 @@ struct BGWidgetView: View {
         }
     }
 }
-#endif
 
 /// Fork: the BG widget, in the widget extension's bundle (LoopFollowLABundle).
 struct BGHomeWidget: Widget {

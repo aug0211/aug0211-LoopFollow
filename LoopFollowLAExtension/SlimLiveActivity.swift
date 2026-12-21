@@ -2019,7 +2019,6 @@ private func laDynamicColor(_ bg: Double) -> Color {
     return Color(hue: hue, saturation: 0.6, brightness: 0.9)
 }
 
-#if targetEnvironment(macCatalyst)
 // MARK: - Mac BG widget
 
 /// Fork: the Standard lock screen card (LockScreenLiveActivityView) as the Mac's BG widget, from the
@@ -2095,4 +2094,3 @@ struct MacStandardCard: View {
         }
     }
 }
-#endif

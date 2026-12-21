@@ -144,7 +144,7 @@ struct MealCountdown: Codable, Hashable {
     }
 #endif
 
-#if targetEnvironment(macCatalyst)
+#if os(iOS) // Mac Catalyst, and the iPhone build's widget on a Mac
     extension MealCountdown {
         /// Fork: on a Mac, the meal reminder the iPhone that claimed it counts down on its card, for
         /// the Mac's BG widget (LACardLook).
