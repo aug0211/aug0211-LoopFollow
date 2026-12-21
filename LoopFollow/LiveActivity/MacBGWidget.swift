@@ -18,6 +18,7 @@ enum MacBGWidget {
                 let lines = UnitSettingsStore.shared.effectiveThresholds()
                 LAAppGroupSettings.setThresholds(lowMgdl: lines.low, highMgdl: lines.high)
             }
+            MacAppGroupMirror.exportFromApp() // the widget's copy of the App Group settings, before it reloads
             guard let snapshot = GlucoseSnapshotBuilder.build(from: StorageCurrentGlucoseStateProvider()) else { return }
             GlucoseSnapshotStore.shared.save(snapshot)
         #endif

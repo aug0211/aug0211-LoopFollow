@@ -92,6 +92,9 @@ struct BGWidgetProvider: TimelineProvider {
     }
 
     func getSnapshot(in _: Context, completion: @escaping (BGWidgetEntry) -> Void) {
+        #if targetEnvironment(macCatalyst)
+            MacAppGroupMirror.importIntoWidget() // Fork: the Mac app's settings (MacAppGroupMirror)
+        #endif
         completion(BGWidgetEntry(date: Date(), snapshot: BGWidgetSnapshot.load()))
     }
 
@@ -102,12 +105,18 @@ struct BGWidgetProvider: TimelineProvider {
             completion(timeline())
             return
         }
+        #if targetEnvironment(macCatalyst)
+            MacAppGroupMirror.importIntoWidget() // the Mac app's settings, as the hub access (MacAppGroupMirror)
+        #endif
         MacWidgetDiagnostics.update { state in
             state.timelines += 1
             state.timelineAt = Date()
         }
         Task {
             await MacWidgetFetch.refresh()
+            #if targetEnvironment(macCatalyst)
+                MacAppGroupMirror.exportFromWidget()
+            #endif
             completion(timeline())
         }
     }

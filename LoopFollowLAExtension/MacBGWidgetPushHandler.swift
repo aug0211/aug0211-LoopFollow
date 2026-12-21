@@ -25,6 +25,7 @@
                 active: widgets.contains { $0.kind == BGWidgetSnapshot.kind },
                 widgetBundleId: Bundle.main.bundleIdentifier
             )
+            MacAppGroupMirror.exportFromWidget()
         }
     }
 #endif

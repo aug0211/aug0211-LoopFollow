@@ -1345,7 +1345,10 @@ final class HubClient {
         let defaults = UserDefaults(suiteName: AppGroupID.current())
         let url = isConnected ? Storage.shared.hubURL.value : nil
         #if targetEnvironment(macCatalyst)
-            if url == nil { MacWidgetHub.access = nil } // Fork: the Mac's widget no longer reads the hub
+            if url == nil { // Fork: the Mac's widget no longer reads the hub
+                MacWidgetHub.access = nil
+                MacAppGroupMirror.exportFromApp()
+            }
         #endif
         guard defaults?.string(forKey: HubAppGroup.hubURLKey) != url else { return }
         if let url {
@@ -1705,6 +1708,11 @@ final class HubClient {
     /// from a hub without the card (404).
     func takeCardLook() async {
         #if targetEnvironment(macCatalyst)
+            defer {
+                // The widget's copy of what changed here (MacAppGroupMirror), and a reload to take it.
+                if MacAppGroupMirror.exportFromApp() { WidgetCenter.shared.reloadAllTimelines() }
+            }
+            MacAppGroupMirror.importIntoApp()
             await keepWidgetAccess()
             await uploadWidgetPushIfNew()
             await reportWidget()
