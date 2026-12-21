@@ -5,16 +5,11 @@
 // Nightscout carries Trio's raw reading beside the smoothed value it doses from; Share carries the
 // smoothed value only. Share fills in when Nightscout fails, has nothing, or its newest reading is
 // more than 330 seconds old (one missed reading and half a minute), and then only with readings newer
-// than Nightscout's. Settings > Dexcom can still put Share first. BGTask.swift only calls in here.
+// than Nightscout's. Without a Nightscout site, BG comes from Share alone. BGTask.swift only calls in here.
 
 import Foundation
-import SwiftUI
 
 extension Storage {
-    /// Fork: BG from Nightscout first, Dexcom Share filling in (on by default); off fetches Share first.
-    private static let bgNightscoutFirstValue = StorageValue<Bool>(key: "bgNightscoutFirst", defaultValue: true)
-    var bgNightscoutFirst: StorageValue<Bool> { Self.bgNightscoutFirstValue }
-
     /// Fork: the faint raw BG line on the main graph while Trio smooths (on by default).
     private static let showRawBGValue = StorageValue<Bool>(key: "showRawBG", defaultValue: true)
     var showRawBG: StorageValue<Bool> { Self.showRawBGValue }
@@ -110,27 +105,6 @@ extension MainViewController {
             Storage.shared.lastBGChecked.value = Date()
         } else {
             ProcessDexBGData(data: nightscout, sourceName: "Nightscout")
-        }
-    }
-}
-
-/// Fork: Settings > Dexcom: which source BG comes from first when both are set up.
-struct BGSourceOrderSection: View {
-    @ObservedObject private var nightscoutFirst = Storage.shared.bgNightscoutFirst
-
-    var body: some View {
-        Section(
-            header: Text("BG Source"),
-            footer: Text(nightscoutFirst.value
-                ? "BG comes from Nightscout, which carries Trio's raw reading beside its smoothed one. Dexcom Share fills in "
-                + "when Nightscout fails or has had no new reading for 5½ minutes. With LF Hub, the hub fetches the same way."
-                : "BG comes from Dexcom Share, with Nightscout for what Share does not cover. Share carries only the "
-                + "value Trio uploads, so Trio's raw reading is unavailable for those readings.")
-        ) {
-            Picker("Fetch First", selection: $nightscoutFirst.value) {
-                Text("Nightscout").tag(true)
-                Text("Dexcom Share").tag(false)
-            }
         }
     }
 }

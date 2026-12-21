@@ -60,7 +60,7 @@ extension MainViewController {
         if Storage.shared.shareUserName.value != "",
            Storage.shared.sharePassword.value != ""
         {
-            if Storage.shared.bgNightscoutFirst.value, IsNightscoutEnabled() { webLoadNightscoutFirst() } else { webLoadDexShare() } // Fork: Share as Nightscout's fallback
+            if IsNightscoutEnabled() { webLoadNightscoutFirst() } else { webLoadDexShare() } // Fork: Share as Nightscout's fallback
         } else {
             webLoadNSBGData()
         }
