@@ -1701,7 +1701,10 @@ final class HubClient {
     func takeCardLook() async {
         #if targetEnvironment(macCatalyst)
             do {
-                guard let data = try await optionalData("/v1/device/card") else { return }
+                guard let data = try await optionalData("/v1/device/card") else {
+                    await MainActor.run { LACardLook.noCard() }
+                    return
+                }
                 await MainActor.run { LACardLook.take(data) }
             } catch {
                 LogManager.shared.log(category: .hub, message: "BG widget card look not fetched: \(error.localizedDescription)", isDebug: true)

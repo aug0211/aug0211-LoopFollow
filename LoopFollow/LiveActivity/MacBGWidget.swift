@@ -14,8 +14,10 @@ enum MacBGWidget {
         #if targetEnvironment(macCatalyst)
             LARecentReadings.record(entries, newest: newest)
             Task { await HubClient.shared.takeCardLook() } // the iPhone's card and meal reminder, with each reading
-            let lines = UnitSettingsStore.shared.effectiveThresholds()
-            LAAppGroupSettings.setThresholds(lowMgdl: lines.low, highMgdl: lines.high)
+            if !LACardLook.hasPhoneRange { // the iPhone's range, once its card came (LACardLook)
+                let lines = UnitSettingsStore.shared.effectiveThresholds()
+                LAAppGroupSettings.setThresholds(lowMgdl: lines.low, highMgdl: lines.high)
+            }
             guard let snapshot = GlucoseSnapshotBuilder.build(from: StorageCurrentGlucoseStateProvider()) else { return }
             GlucoseSnapshotStore.shared.save(snapshot)
         #endif
