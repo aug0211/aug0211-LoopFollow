@@ -494,9 +494,9 @@
 				FC9788122485969B00A7906C /* Resources */,
 				04DA71CCA0280FA5FA2DF7A6 /* [CP] Embed Pods Frameworks */,
 				DDB0AF532BB1AA0900AFA48B /* Capture Build Details */,
-				F0E1C2A30000000000000002 /* Mac Build Number */,
 				37A4BDED2F5B6B4C00EEB289 /* Embed Foundation Extensions */,
 				DD57A7C02F70000000000009 /* Embed Watch Content */,
+				F0E1C2A30000000000000002 /* Mac Build Number */,
 			);
 			buildRules = (
 			);
