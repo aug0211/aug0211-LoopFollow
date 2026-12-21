@@ -1,6 +1,8 @@
 // LoopFollow
 // LoopFollowLiveActivity.swift
 
+#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
+
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -833,3 +835,5 @@ private enum LAColors {
         }
     }
 }
+
+#endif

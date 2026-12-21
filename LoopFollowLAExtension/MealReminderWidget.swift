@@ -1,11 +1,11 @@
 // LoopFollow
 // MealReminderWidget.swift
 
-import ActivityKit
 import SwiftUI
 import WidgetKit
 
 #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
+    import ActivityKit
     import AlarmKit
 
     /// The meal reminder's countdown on the Lock Screen and in the Dynamic Island, shown by

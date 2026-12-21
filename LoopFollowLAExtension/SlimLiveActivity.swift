@@ -5,6 +5,8 @@
 // color. Kept out of LoopFollowLiveActivity.swift, which only routes here, so
 // upstream changes there merge cleanly.
 
+#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
+
 import ActivityKit
 import CoreText
 import SwiftUI
@@ -2010,3 +2012,5 @@ private func laDynamicColor(_ bg: Double) -> Color {
 
     return Color(hue: hue, saturation: 0.6, brightness: 0.9)
 }
+
+#endif

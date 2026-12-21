@@ -4,6 +4,8 @@
 // Fork-only: the meal reminder's countdown on the Standard Live Activity card (beside the time
 // since the reading) and in the Dynamic Island (its right side). SlimLiveActivity.swift places them.
 
+#if !targetEnvironment(macCatalyst) // Fork: no Live Activity on a Mac
+
 import SwiftUI
 import WidgetKit
 
@@ -118,3 +120,5 @@ struct MealCountdownIsland: View {
         .lineLimit(1)
     }
 }
+
+#endif
