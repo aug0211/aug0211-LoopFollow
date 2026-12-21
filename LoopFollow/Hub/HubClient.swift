@@ -1010,6 +1010,7 @@ final class HubClient {
         MealCountdown.addClientSetting(to: &settings) // Fork: the meal reminder the BG card counts down.
         CGMCalibrationOpportunity.addClientSetting(to: &settings) // Fork: the newest calibration, for the hub's alarm.
         LACardLook.addClientSetting(to: &settings) // Fork: the Live Activity card's look, for a Mac's BG widget.
+        MacWidgetHub.addPushClientSetting(to: &settings) // Fork: a Mac's BG widget's push token.
         addPlatform(to: &settings) // Fork: a Mac says so.
         return settings
     }
@@ -1705,6 +1706,7 @@ final class HubClient {
     func takeCardLook() async {
         #if targetEnvironment(macCatalyst)
             await keepWidgetAccess()
+            await uploadWidgetPushIfNew()
             do {
                 guard let data = try await optionalData("/v1/device/card") else {
                     await MainActor.run { LACardLook.noCard() }
@@ -1720,6 +1722,29 @@ final class HubClient {
     #if targetEnvironment(macCatalyst)
         /// Fork: the hub address the Mac's widget token was taken for; nil until it is, each launch.
         private static var widgetAccessFor: String?
+
+        /// Fork: the Mac widget's push token as last checked, and whether it was checked this launch.
+        private static var widgetPushSeen: MacWidgetHub.Push?
+        private static var widgetPushChecked = false
+
+        /// Fork: the widget keeps its push token itself, in another process, so the client settings
+        /// observer does not see it change: checked with each reading, and uploaded when it is new.
+        /// The first check of a launch uploads it too; the hub's repeat filter drops it when the launch
+        /// sync just did.
+        private func uploadWidgetPushIfNew() async {
+            let push = MacWidgetHub.push
+            let isNew = Self.widgetPushChecked ? push != Self.widgetPushSeen : push != nil
+            Self.widgetPushChecked = true
+            Self.widgetPushSeen = push
+            guard isNew, isConnected else { return }
+            do {
+                try await uploadClientSettings()
+                LogManager.shared.log(category: .hub, message: "BG widget push token sent to LF Hub")
+            } catch {
+                Self.widgetPushChecked = false
+                LogManager.shared.log(category: .hub, message: "BG widget push token not sent: \(error.localizedDescription)", isDebug: true)
+            }
+        }
 
         /// Fork: on a Mac, the hub address and widget token its BG widget reads LF Hub with while the
         /// app is closed (MacWidgetHub), taken once a launch and again for another hub. The token reads

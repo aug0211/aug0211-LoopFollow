@@ -222,7 +222,7 @@ struct MacBGWidgetView: View {
 /// Fork: the BG widget, in the widget extension's bundle (LoopFollowLABundle).
 struct BGHomeWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: BGWidgetSnapshot.kind, provider: BGWidgetProvider()) { entry in
+        let configuration = StaticConfiguration(kind: BGWidgetSnapshot.kind, provider: BGWidgetProvider()) { entry in
             BGWidgetView(entry: entry)
                 .containerBackground(for: .widget) { Color.black }
                 .widgetURL(URL(string: "\(AppGroupID.urlScheme)://la-tap"))
@@ -231,5 +231,12 @@ struct BGHomeWidget: Widget {
         .description(BGWidgetSnapshot.summary)
         .supportedFamilies(BGWidgetSnapshot.families)
         .contentMarginsDisabled()
+        #if targetEnvironment(macCatalyst)
+            // Fork: on a Mac (macOS 26 and later), LF Hub pushes the widget a reload on each new reading.
+            if #available(iOS 26.0, *) {
+                return configuration.pushHandler(MacBGWidgetPushHandler.self)
+            }
+        #endif
+        return configuration
     }
 }

@@ -306,8 +306,10 @@ platform :ios do
       Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
+    # Push Notifications lets LF Hub push the BG widget a reload on each new reading (on a Mac, macOS 26).
     configure_bundle_id("Live Activity Extension", LA_IDENTIFIER, [
-      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS
+      Spaceship::ConnectAPI::BundleIdCapability::Type::APP_GROUPS,
+      Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
     ])
 
     configure_bundle_id("Notification Service", NOTIFICATION_SERVICE_IDENTIFIER, [
