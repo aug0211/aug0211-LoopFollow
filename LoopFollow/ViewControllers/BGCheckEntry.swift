@@ -17,6 +17,8 @@ final class BGCheckEntryPresenter: ObservableObject {
     private init() {}
 
     @Published var isPresented = false
+    /// Where Home's trend arrow and delta end on screen, so the sheet starts just below them.
+    var trendBottom: CGFloat?
     /// "BG Check 188 logged · 6:10 PM", for a few seconds after one is logged.
     @Published var toast: String?
 
@@ -83,10 +85,12 @@ struct BGCheckEntryView: View {
 
     private let mmol = Storage.shared.units.value != "mg/dL"
 
-    /// The sheet's height: it starts below Home's BG, trend arrow and delta, which take about the
-    /// top 262 pt of the screen, above the bottom safe area and the floating sheet's gap.
+    /// The sheet's height: its top sits just below Home's trend arrow and delta, where they were
+    /// measured (`BGCheckEntryPresenter.trendBottom`); about 250 pt down before they have been.
+    /// A sheet's top sits about 15 pt above its height from the screen's bottom.
     @MainActor static var sheetHeight: CGFloat {
-        max(560, UIScreen.main.bounds.height - 304)
+        let top = (BGCheckEntryPresenter.shared.trendBottom ?? 248) + 2
+        return max(520, UIScreen.main.bounds.height - top - 15)
     }
 
     /// The typed value in mg/dL, when it is a BG worth logging.
@@ -137,8 +141,11 @@ struct BGCheckEntryView: View {
                 keypad
             }
         }
-        .padding(16)
-        .padding(.top, 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 24)
+        // Down to just above the home indicator: the floating sheet's own bottom is clear of it.
+        .padding(.bottom, 18)
+        .ignoresSafeArea(.container, edges: .bottom)
         .alert("Not logged", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

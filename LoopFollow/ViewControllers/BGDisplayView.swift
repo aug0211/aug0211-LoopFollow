@@ -57,6 +57,7 @@ struct BGDisplayView: View {
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { BGCheckEntryPresenter.shared.trendBottom = $0 } // Fork
 
                 if let snapshot {
                     Label(snapshot.timeText, systemImage: "clock.arrow.circlepath")
