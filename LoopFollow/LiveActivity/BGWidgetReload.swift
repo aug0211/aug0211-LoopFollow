@@ -10,7 +10,11 @@ import WidgetKit
 /// the file again every five minutes itself.
 enum BGWidgetReload {
     /// BGWidgetSnapshot.kind in the widget extension.
-    private static let kind = "LoopFollowBG"
+    #if targetEnvironment(macCatalyst)
+        private static let kind = "LoopFollowLiveActivityMac"
+    #else
+        private static let kind = "LoopFollowBG"
+    #endif
 
     private static let lock = NSLock()
     private static var lastReading: Date?

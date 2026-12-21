@@ -11,8 +11,22 @@ import WidgetKit
 
 /// Fork: the reading the app last kept, as GlucoseSnapshotStore writes it.
 enum BGWidgetSnapshot {
-    /// The widget's kind; the app asks WidgetKit to reload it by this (BGWidgetReload).
-    static let kind = "LoopFollowBG"
+    /// The widget's kind; the app asks WidgetKit to reload it by this (BGWidgetReload). A Mac's has
+    /// its own, so it is never taken for the iPhone's widget (From iPhone) or an older one.
+    #if targetEnvironment(macCatalyst)
+        static let kind = "LoopFollowLiveActivityMac"
+    #else
+        static let kind = "LoopFollowBG"
+    #endif
+
+    /// The widget's name and description in the widget gallery.
+    #if targetEnvironment(macCatalyst)
+        static let displayName = "LoopFollow Live Activity"
+        static let summary = "Your iPhone's Live Activity card: BG, the timer, IOB, COB, Rec. and Basal, the graph, the meal reminder and the override strip."
+    #else
+        static let displayName = "LoopFollow BG"
+        static let summary = "The latest reading, as the Live Activity shows it."
+    #endif
 
     /// GlucoseSnapshotStore's file in the App Group.
     private static let fileName = "glucose_snapshot.json"
@@ -20,10 +34,11 @@ enum BGWidgetSnapshot {
     /// A reading this old shows dimmed: nothing newer has come since.
     static let oldAfter: TimeInterval = 15 * 60
 
-    /// The sizes offered: on a Mac, the desktop's; on the iPhone, the Lock Screen's too.
+    /// The sizes offered: on a Mac, the Standard Live Activity card's; on the iPhone, the Lock
+    /// Screen's too.
     static var families: [WidgetFamily] {
         #if targetEnvironment(macCatalyst)
-            [.systemSmall, .systemMedium]
+            [.systemMedium]
         #else
             [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline]
         #endif
@@ -148,25 +163,16 @@ struct BGWidgetView: View {
     }
 }
 #else
-/// Fork: the BG widget on a Mac: in the medium size the iPhone's Standard Live Activity card, with
-/// the meal reminder its card counts down (MacStandardCard); in the small size the CarPlay and
-/// Smart Stack card. Both as the iPhone that claimed the Mac sets them (LACardLook).
+/// Fork: the BG widget on a Mac: the iPhone's Standard Live Activity card, with the meal reminder
+/// its card counts down (MacStandardCard), as the iPhone that claimed the Mac sets it (LACardLook).
 struct BGWidgetView: View {
     let entry: BGWidgetEntry
 
-    @Environment(\.widgetFamily) private var family
-
     var body: some View {
         if let s = entry.snapshot {
-            Group {
-                if family == .systemSmall {
-                    SmallActivityView(snapshot: s)
-                } else {
-                    MacStandardCard(snapshot: s, meal: entry.meal)
-                }
-            }
-            .environment(\.laActivityStale, entry.isOld)
-            .opacity(entry.isOld ? 0.55 : 1)
+            MacStandardCard(snapshot: s, meal: entry.meal)
+                .environment(\.laActivityStale, entry.isOld)
+                .opacity(entry.isOld ? 0.55 : 1)
         } else {
             Text("Open LoopFollow to show BG here")
                 .font(.footnote)
@@ -186,8 +192,8 @@ struct BGHomeWidget: Widget {
                 .containerBackground(for: .widget) { Color.black }
                 .widgetURL(URL(string: "\(AppGroupID.urlScheme)://la-tap"))
         }
-        .configurationDisplayName("LoopFollow BG")
-        .description("The latest reading, as the Live Activity shows it.")
+        .configurationDisplayName(BGWidgetSnapshot.displayName)
+        .description(BGWidgetSnapshot.summary)
         .supportedFamilies(BGWidgetSnapshot.families)
         .contentMarginsDisabled()
     }
