@@ -1713,6 +1713,7 @@ final class HubClient {
                 if MacAppGroupMirror.exportFromApp() { WidgetCenter.shared.reloadAllTimelines() }
             }
             MacAppGroupMirror.importIntoApp()
+            MacBGWidget.endStaleWidget()
             await keepWidgetAccess()
             await uploadWidgetPushIfNew()
             await reportWidget()
@@ -1745,6 +1746,7 @@ final class HubClient {
                 "pushKept": MacWidgetHub.push != nil,
             ]
             report["widget"] = MacWidgetDiagnostics.load()?.report ?? "none in the App Group"
+            if let end = MacBGWidget.lastEnd { report["widgetEnd"] = end }
             guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
                   let text = String(data: data, encoding: .utf8), text != Self.widgetReportSent
             else { return }

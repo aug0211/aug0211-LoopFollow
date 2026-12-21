@@ -40,18 +40,63 @@ extension MacBGWidget {
     /// its own widget's process. Does nothing on the iPhone.
     static func endWidgetFromOlderBuild() {
         #if targetEnvironment(macCatalyst)
-            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-            guard UserDefaults.standard.string(forKey: launchedBuildKey) != build else { return }
-            UserDefaults.standard.set(build, forKey: launchedBuildKey)
-            let ended = widgetProcesses().filter { kill($0, SIGTERM) == 0 }
-            if !ended.isEmpty {
-                LogManager.shared.log(category: .general, message: "BG widget: ended its process from an older build; macOS starts build \(build)'s")
-            }
-            WidgetCenter.shared.reloadAllTimelines()
+            guard UserDefaults.standard.string(forKey: launchedBuildKey) != appBuild else { return }
+            UserDefaults.standard.set(appBuild, forKey: launchedBuildKey)
+            endWidget(because: "new app build")
         #endif
     }
 
+    /// With each reading: ends the widget's process when the widget says it runs a build more than
+    /// `staleAfter` older than the app's (MacWidgetDiagnostics, which the widget keeps), as when its
+    /// process outlived an update; at most once in `staleAfter`. An app build and its widget's are
+    /// stamped a minute or two apart.
+    static func endStaleWidget() {
+        #if targetEnvironment(macCatalyst)
+            guard let widget = MacWidgetDiagnostics.load()?.build.flatMap(buildTime),
+                  let app = buildTime(appBuild),
+                  app.timeIntervalSince(widget) > staleAfter,
+                  Date().timeIntervalSince(lastEndAt ?? .distantPast) > staleAfter
+            else { return }
+            endWidget(because: "widget build older than the app's")
+        #endif
+    }
+
+    /// How the last try to end the widget's process went, for the widget report (HubClient); nil
+    /// before one this launch.
+    private(set) static var lastEnd: String?
+
     #if targetEnvironment(macCatalyst)
+        private static let staleAfter: TimeInterval = 10 * 60
+        private static var lastEndAt: Date?
+
+        private static var appBuild: String {
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        }
+
+        /// A build number's time: YYYYMMDD.HHMM (Scripts/mac-build-number.sh); nil for another.
+        private static func buildTime(_ build: String) -> Date? {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd.HHmm"
+            return formatter.date(from: build)
+        }
+
+        /// Ends the widget's processes, so macOS starts the installed build's at its next reload.
+        private static func endWidget(because reason: String) {
+            lastEndAt = Date()
+            let found = widgetProcesses()
+            var failures: [String] = []
+            let ended = found.filter { pid in
+                if kill(pid, SIGTERM) == 0 { return true }
+                failures.append(String(cString: strerror(errno)))
+                return false
+            }
+            let outcome = "\(reason): found \(found.count), ended \(ended.count)" + (failures.isEmpty ? "" : " (\(failures.joined(separator: ", ")))")
+            lastEnd = ISO8601DateFormatter().string(from: Date()) + " " + outcome
+            LogManager.shared.log(category: .general, message: "BG widget: \(outcome)")
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+
         /// This user's processes running the widget's executable. The kernel keeps a process's name to
         /// its first MAXCOMLEN characters.
         private static func widgetProcesses() -> [pid_t] {
