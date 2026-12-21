@@ -119,18 +119,20 @@ struct LACardLook: Codable, Equatable {
         LogManager.shared.log(category: .hub, message: "BG widget: LF Hub has no Live Activity card from the iPhone that claimed this Mac yet; it comes once that iPhone runs a version that sends it")
     }
 
-    /// The hub's answer also carries the meal reminder the iPhone's card counts down.
-    struct Card: Decodable {
-        let meal: MealCountdown?
-    }
+    #if targetEnvironment(macCatalyst)
+        /// The hub's answer also carries the meal reminder the iPhone's card counts down.
+        struct Card: Decodable {
+            let meal: MealCountdown?
+        }
 
-    /// A Mac takes the card of the iPhone that claimed it, as the hub answered: its look and its
-    /// meal reminder. The widget redraws when either changed. Main thread.
-    static func take(_ data: Data) {
-        let look = try? JSONDecoder().decode(LACardLook.self, from: data)
-        let meal = (try? JSONDecoder().decode(Card.self, from: data))?.meal
-        let lookChanged = look?.apply() ?? false
-        let mealChanged = MealCountdown.keepForMacCard(meal)
-        if lookChanged || mealChanged { WidgetCenter.shared.reloadAllTimelines() }
-    }
+        /// A Mac takes the card of the iPhone that claimed it, as the hub answered: its look and its
+        /// meal reminder. The widget redraws when either changed. Main thread.
+        static func take(_ data: Data) {
+            let look = try? JSONDecoder().decode(LACardLook.self, from: data)
+            let meal = (try? JSONDecoder().decode(Card.self, from: data))?.meal
+            let lookChanged = look?.apply() ?? false
+            let mealChanged = MealCountdown.keepForMacCard(meal)
+            if lookChanged || mealChanged { WidgetCenter.shared.reloadAllTimelines() }
+        }
+    #endif
 }
