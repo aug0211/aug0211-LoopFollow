@@ -288,6 +288,7 @@ extension MainViewController {
             }
         }
         processCage(entries: pumpSiteChange)
+        updateCalibrationRow() // Fork: the Calibration row
         updateLoopInsulinActivity()
         updateTrioLoopTime(treatments: uniqueEntries)
     }

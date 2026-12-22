@@ -36,16 +36,21 @@ final class CGMCalibrationInputs {
 
     private(set) var loop: Loop?
     private(set) var carbs: [Carb] = []
-    /// Nightscout "Exercise" treatments, as start and end.
+    /// Nightscout "Exercise" treatments, as start and end, without the overrides Trio uploads as such.
     private(set) var exercise: [(start: Date, end: Date)] = []
 
     /// DeviceStatusOpenAPS: the openaps record of the latest devicestatus. One without a
     /// determination leaves the last one, which ages out of the checks after 15 minutes.
     func recordLoop(_ record: [String: AnyObject], formatter: ISO8601DateFormatter) {
+        if let latest = Self.loop(from: record, date: formatter.date(from:)) { loop = latest }
+    }
+
+    /// The loop in a devicestatus' openaps record; nil without a determination.
+    static func loop(from record: [String: AnyObject], date: (String) -> Date?) -> Loop? {
         guard let determination = record["suggested"] as? [String: AnyObject] ?? record["enacted"] as? [String: AnyObject],
               let stamp = determination["deliverAt"] as? String ?? determination["timestamp"] as? String,
-              let at = formatter.date(from: stamp)
-        else { return }
+              let at = date(stamp)
+        else { return nil }
         let activity = Self.number((record["iob"] as? [String: AnyObject])?["activity"])
         let isf = Self.number(determination["ISF"]).flatMap { $0 > 0 ? $0 : nil }
         var forecastName: String?
@@ -60,14 +65,18 @@ final class CGMCalibrationInputs {
                 }
             }
         }
-        loop = Loop(at: at, activity: activity, isf: isf, forecastName: forecastName, forecast: forecast)
+        return Loop(at: at, activity: activity, isf: isf, forecastName: forecastName, forecast: forecast)
     }
 
     /// Treatments: the carb entries of the latest download. Trio uploads fat/protein equivalents as
     /// Carb Correction entries with an fpuID and no fat or protein, dated over the hours after the
     /// meal; their slow effect shows in the CGM trend and Trio's forecast, so they are left out.
     func recordCarbs(_ entries: [[String: AnyObject]]) {
-        carbs = entries.compactMap { entry in
+        carbs = Self.carbs(from: entries)
+    }
+
+    static func carbs(from entries: [[String: AnyObject]]) -> [Carb] {
+        entries.compactMap { entry in
             guard let date = NightscoutUtils.treatmentDate(from: entry),
                   let grams = Self.number(entry["carbs"]), grams > 0
             else { return nil }
@@ -79,10 +88,19 @@ final class CGMCalibrationInputs {
         }
     }
 
-    /// Treatments: the "Exercise" entries among the overrides of the latest download.
+    /// Treatments: the "Exercise" entries among the overrides of the latest download. Trio uploads
+    /// every override as one ("Post Low", "High FPU"), so an override of Trio's is left out: the
+    /// checks go by its name, as a preset.
     func recordExercise(_ entries: [[String: AnyObject]]) {
-        exercise = entries.compactMap { entry -> (start: Date, end: Date)? in
-            guard entry["eventType"] as? String == "Exercise", let start = NightscoutUtils.treatmentDate(from: entry) else { return nil }
+        exercise = Self.exercise(from: entries)
+    }
+
+    static func exercise(from entries: [[String: AnyObject]]) -> [(start: Date, end: Date)] {
+        entries.compactMap { entry -> (start: Date, end: Date)? in
+            guard entry["eventType"] as? String == "Exercise",
+                  !["Trio", "iAPS"].contains(entry["enteredBy"] as? String ?? ""),
+                  let start = NightscoutUtils.treatmentDate(from: entry)
+            else { return nil }
             let minutes = Self.number(entry["duration"]) ?? 0
             return (start: start, end: start.addingTimeInterval(minutes * 60))
         }

@@ -287,6 +287,7 @@ extension MainViewController {
 
             let entries = self.bgData
             SmoothedGlucose.update(readings: entries) // Fork: whether Trio smooths, and the Raw BG row
+            self.updateCalibrationRow() // Fork: the Calibration row
             if entries.count < 2 { // Protect index out of bounds
                 Storage.shared.lastBGChecked.value = Date()
                 return

@@ -6,6 +6,8 @@ import Foundation
 enum InfoType: Int, CaseIterable, Codable {
     case iob, cob, basal, override, battery, pump, pumpBattery, sage, cage, recBolus, minMax, carbsToday, autosens, profile, target, isf, carbRatio, updated, tdd, iage, dbSize, smoothedBG, insulinActivity
 
+    case calibration // Fork: CalibrationInfoRow.swift
+
     var name: String {
         switch self {
         case .iob: return "IOB"
@@ -30,12 +32,14 @@ enum InfoType: Int, CaseIterable, Codable {
         case .iage: return "IAGE"
         case .dbSize: return "DB Size"
         case .smoothedBG: return "Raw BG" // Fork: the sensor's own reading (SmoothedGlucose), never the loop's BG
+        case .calibration: return "Calibration" // Fork: whether now is a good time to calibrate, or what is in the way
         case .insulinActivity: return "Ins. Activity"
         }
     }
 
     var defaultVisible: Bool {
         switch self {
+        case .calibration: return true // Fork
         case .iob, .cob, .basal, .override, .battery, .pump, .sage, .cage, .recBolus, .minMax, .carbsToday:
             return true
         default:

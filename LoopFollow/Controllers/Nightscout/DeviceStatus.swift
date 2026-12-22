@@ -249,6 +249,7 @@ extension MainViewController {
             DeviceStatusOpenAPS(formatter: formatter, lastDeviceStatus: lastDeviceStatus, lastLoopRecord: lastLoopRecord)
         }
         updateRawBGRow() // Fork: the Raw BG row, cleared above and in place of the loop's BG
+        updateCalibrationRow() // Fork: the Calibration row
 
         // If the active looping system flipped (Loop ⇄ Trio/OpenAPS), drop the previous
         // system's forecast so it doesn't linger next to the one just drawn above.

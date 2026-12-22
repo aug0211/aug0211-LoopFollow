@@ -131,4 +131,59 @@ struct CalibrationOpportunityTests {
         #expect(CGMCalibrationOpportunity.quiet(alarm) == 12 * 3600)
         #expect(AlarmType.calibrationOpportunity.canAcknowledge)
     }
+
+    @Test func atMostEveryIsTheWait() {
+        var alarm = Alarm(type: .calibrationOpportunity)
+        alarm.threshold = 0.25
+        #expect(CGMCalibrationOpportunity.quiet(alarm) == 15 * 60)
+    }
+
+    /// Trio uploads every override as an Exercise treatment; the checks go by its name instead.
+    @Test func trioOverridesAreNotExerciseTreatments() {
+        func entry(_ enteredBy: String, _ notes: String) -> [String: AnyObject] {
+            ["eventType": "Exercise" as AnyObject, "enteredBy": enteredBy as AnyObject, "notes": notes as AnyObject,
+             "duration": 60 as AnyObject, "created_at": "2027-01-15T07:40:00.000Z" as AnyObject]
+        }
+        #expect(CGMCalibrationInputs.exercise(from: [entry("Trio", "🍭 Post Low"), entry("Trio", "⚽️ Soccer")]).isEmpty)
+        let own = CGMCalibrationInputs.exercise(from: [entry("Nightscout", "Swim meet")])
+        #expect(own.count == 1)
+        #expect(own.first.map { $0.end.timeIntervalSince($0.start) } == 3600)
+        #expect(CGMCalibrationCheck.isExercise("⚽️ Soccer"))
+        #expect(!CGMCalibrationCheck.isExercise("🍭 Post Low"))
+    }
+
+    @Test func infoRowSaysGoodNowOrWhatIsInTheWay() {
+        func row(_ check: CGMCalibrationCheck) -> String {
+            CGMCalibrationOpportunity.rowText(check.opportunity(now: now, steadyMinutes: 20, quiet: 0, lastCalibration: nil))
+        }
+        #expect(row(steady()) == "Good now")
+
+        var check = steady()
+        check.carbs = [.init(at: now.addingTimeInterval(-12 * 60), grams: 6)]
+        #expect(row(check) == "Carbs")
+        check.sensorStart = now.addingTimeInterval(-9 * 3600)
+        #expect(row(check) == "Carbs +1")
+
+        // A change and its arrow are one reason.
+        check = steady()
+        check.readings = readings { 150 - $0 * 1.4 }
+        let last = check.readings[check.readings.count - 1]
+        check.readings[check.readings.count - 1] = .init(at: last.at, mgdl: last.mgdl, direction: "FortyFiveUp")
+        #expect(row(check) == "BG moving")
+
+        check = steady()
+        check.readings = []
+        #expect(row(check) == "No CGM")
+    }
+
+    @Test func infoRowUsesTheAlarmsSteadyFor() {
+        var off = Alarm(type: .calibrationOpportunity)
+        off.isEnabled = false
+        off.persistentMinutes = 45
+        var on = Alarm(type: .calibrationOpportunity)
+        on.persistentMinutes = 30
+        #expect(CGMCalibrationOpportunity.currentSteadyMinutes([]) == 20)
+        #expect(CGMCalibrationOpportunity.currentSteadyMinutes([off]) == 45)
+        #expect(CGMCalibrationOpportunity.currentSteadyMinutes([off, on]) == 30)
+    }
 }

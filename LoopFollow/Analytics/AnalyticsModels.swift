@@ -25,6 +25,10 @@ struct AnalyticsDataset {
 struct AnalyticsReading: Equatable {
     let date: Date
     let sgv: Int
+    /// The sensor's own reading under a smoothed one, where Trio uploaded it.
+    var raw: Int? = nil
+    /// Nightscout's trend direction.
+    var direction: String? = nil
 }
 
 struct AnalyticsCarb: Equatable {

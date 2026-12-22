@@ -138,6 +138,12 @@ struct AnalyticsView: View {
                 .padding(.horizontal)
         }
 
+        if store.calibration != .idle {
+            AnalyticsSectionHeader(title: "Good times to calibrate", subtitle: "When the Calibration Opportunity checks were all clear")
+            AnalyticsCalibrationCard(calibration: store.calibration) { store.refresh() }
+                .padding(.horizontal)
+        }
+
         if let settings = report.settings, settings.saves > 0 || !settings.steady.isEmpty {
             AnalyticsSectionHeader(title: "Settings history", subtitle: "How basal, carb ratio and ISF changed, and how BG went with them")
             AnalyticsSettingsSection(history: settings)

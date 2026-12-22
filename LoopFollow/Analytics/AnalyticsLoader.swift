@@ -2,6 +2,7 @@
 // AnalyticsLoader.swift
 
 import Foundation
+import HealthKit
 
 /// Loads a period of Nightscout data for Analytics and keeps the latest report.
 @MainActor
@@ -18,6 +19,16 @@ final class AnalyticsStore: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var report: AnalyticsReport?
     @Published private(set) var progress: Double = 0
+
+    /// Good times to calibrate over the period, read after the report: Trio's records are large.
+    enum Calibration: Equatable {
+        case idle
+        case loading
+        case failed
+        case ready(AnalyticsCalibrationReport)
+    }
+
+    @Published private(set) var calibration: Calibration = .idle
     /// The period analyzed.
     @Published private(set) var period: AnalyticsPeriod = .weeks(4)
     /// The dates last chosen for a custom period, to start the picker from.
@@ -60,6 +71,7 @@ final class AnalyticsStore: ObservableObject {
             state = .failed("Connect Nightscout to see analytics.")
             return
         }
+        if calibration == .loading { calibration = .idle } // the load this one replaced
         progress = 0.02
         state = .loading("Reading \(period.readingText) of glucose…")
         let (start, end) = period.range(now: Date(), calendar: .current)
@@ -98,11 +110,48 @@ final class AnalyticsStore: ObservableObject {
             loadedPeriod = period
             progress = 1
             state = .ready
+            await loadCalibration(readings: readings, treatments: treatments, start: start, end: end, timeZone: timeZone)
         } catch is CancellationError {
             // A newer load replaced this one.
         } catch {
             LogManager.shared.log(category: .nightscout, message: "Analytics load failed: \(error.localizedDescription)")
             state = .failed("Couldn't read Nightscout. Check the connection and try again.")
+        }
+    }
+
+    /// The good times to calibrate in the newest `AnalyticsCalibration.maximumDays` of the period.
+    /// Loop uploads nothing the checks can use.
+    private func loadCalibration(readings: [AnalyticsReading], treatments: [[String: Any]], start: Date, end: Date, timeZone: TimeZone) async {
+        guard Storage.shared.device.value != "Loop" else {
+            calibration = .idle
+            return
+        }
+        calibration = .loading
+        let from = max(start, end.addingTimeInterval(-AnalyticsCalibration.maximumDays * 86400))
+        let steadyMinutes = CGMCalibrationOpportunity.currentSteadyMinutes()
+        let profileISF = MainViewController.shared?.profileManager.currentISF()?.doubleValue(for: .milligramsPerDeciliter)
+        let sent = CGMCalibrationRecords.current
+            .filter { CGMCalibrationOpportunity.mayHaveApplied.contains($0.status) }
+            .map(\.measuredAt)
+        do {
+            // A sensor counts as new for its first day, which may have begun before the period.
+            async let dayBefore = AnalyticsLoader.treatments(from: from.addingTimeInterval(-86400), to: from)
+            let loops = try await AnalyticsLoader.calibrationLoops(from: from.addingTimeInterval(-3600), to: end)
+            let history = try await treatments + dayBefore
+            let result = await Task.detached(priority: .userInitiated) {
+                AnalyticsCalibration.report(
+                    readings: AnalyticsLoader.deduplicated(readings).filter { $0.date >= from.addingTimeInterval(-6 * 3600) },
+                    loops: loops, events: AnalyticsCalibrationEvents(treatments: history), calibrations: sent,
+                    start: from, end: end, steadyMinutes: steadyMinutes, profileISF: profileISF, timeZone: timeZone
+                )
+            }.value
+            try Task.checkCancellation()
+            calibration = .ready(result)
+        } catch {
+            // A newer load that replaced this one shows its own.
+            guard !Task.isCancelled else { return }
+            LogManager.shared.log(category: .nightscout, message: "Analytics: Trio's records for the calibration checks failed to load: \(error.localizedDescription)")
+            calibration = .failed
         }
     }
 }
@@ -161,17 +210,21 @@ enum AnalyticsLoader {
     }
 
     static func weeklyChunks(from: Date, to: Date) -> [Chunk] {
+        chunks(from: from, to: to, length: 7 * 86400)
+    }
+
+    static func chunks(from: Date, to: Date, length: TimeInterval) -> [Chunk] {
         var chunks: [Chunk] = []
         var cursor = to
         while cursor > from {
-            let start = max(from, cursor.addingTimeInterval(-7 * 86400))
+            let start = max(from, cursor.addingTimeInterval(-length))
             chunks.append(Chunk(from: start, to: cursor))
             cursor = start
         }
         return chunks
     }
 
-    private static let isoFormatter: ISO8601DateFormatter = {
+    static let isoFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
@@ -185,7 +238,8 @@ enum AnalyticsLoader {
         ])
         return entries.compactMap { entry -> AnalyticsReading? in
             guard let millis = number(entry["date"]), let sgv = number(entry["sgv"]), sgv > 0 else { return nil }
-            return AnalyticsReading(date: Date(timeIntervalSince1970: millis / 1000), sgv: Int(sgv.rounded()))
+            return AnalyticsReading(date: Date(timeIntervalSince1970: millis / 1000), sgv: Int(sgv.rounded()),
+                                    raw: number(entry["rawSgv"]).map { Int($0.rounded()) }, direction: entry["direction"] as? String)
         }
     }
 
@@ -295,7 +349,7 @@ enum AnalyticsLoader {
         return nil
     }
 
-    private static func fetch(path: String, query: [String: String]) async throws -> [[String: Any]] {
+    static func fetch(path: String, query: [String: String]) async throws -> [[String: Any]] {
         guard let url = NightscoutUtils.constructURL(
             baseURL: Storage.shared.url.value,
             token: Storage.shared.token.value,
