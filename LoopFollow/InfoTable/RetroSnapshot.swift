@@ -216,6 +216,8 @@ extension MainViewController {
             }
         }
 
+        set(.calibration, calibrationRowText(at: date, sample: sample)) // Fork: the Calibration row at that time
+
         // Rows that do not depend on the time keep their live value.
         for type in [InfoType.profile, .dbSize] {
             let live = infoManager.tableData[type.rawValue]

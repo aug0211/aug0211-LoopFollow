@@ -161,31 +161,83 @@ struct CalibrationOpportunityTests {
         check.presets = [.init(kind: kind, name: name, start: now.addingTimeInterval(-minutes * 60))]
         #expect(blockers(check) == (blocks ? ["\(kind.lowercased()) in its first 2 hours"] : []))
         let result = check.opportunity(now: now, steadyMinutes: 20, quiet: 0, lastCalibration: nil)
-        #expect(CGMCalibrationOpportunity.rowText(result) == (blocks ? kind : "Good now"))
+        let reason = kind == "Override" ? "Override" : "Target"
+        let expected = blocks ? reason : "Good"
+        #expect(CGMCalibrationOpportunity.rowText(result) == expected)
     }
 
-    @Test func infoRowSaysGoodNowOrWhatIsInTheWay() {
+    @Test func infoRowSaysGoodOrTheFirstThingInTheWay() {
         func row(_ check: CGMCalibrationCheck) -> String {
             CGMCalibrationOpportunity.rowText(check.opportunity(now: now, steadyMinutes: 20, quiet: 0, lastCalibration: nil))
         }
-        #expect(row(steady()) == "Good now")
+        #expect(row(steady()) == "Good")
 
         var check = steady()
         check.carbs = [.init(at: now.addingTimeInterval(-12 * 60), grams: 6)]
         #expect(row(check) == "Carbs")
         check.sensorStart = now.addingTimeInterval(-9 * 3600)
-        #expect(row(check) == "Carbs +1")
+        #expect(row(check) == "Carbs")
 
-        // A change and its arrow are one reason.
         check = steady()
         check.readings = readings { 150 - $0 * 1.4 }
         let last = check.readings[check.readings.count - 1]
         check.readings[check.readings.count - 1] = .init(at: last.at, mgdl: last.mgdl, direction: "FortyFiveUp")
-        #expect(row(check) == "BG moving")
+        #expect(row(check) == "Moving")
 
         check = steady()
         check.readings = []
-        #expect(row(check) == "No CGM")
+        #expect(row(check) == "No BG")
+        check.readings = readings { _ in 62 }
+        #expect(row(check) == "BG low")
+        check.readings = readings { _ in 262 }
+        #expect(row(check) == "BG high")
+    }
+
+    /// Beside "Calibration" a longer text wraps the row to two lines on an iPhone.
+    @Test(arguments: [
+        "no recent CGM reading", "readings missing", "CGM outside 70-250 mg/dL", "glucose changing", "trend arrow not flat",
+        "readings unstable", "no recent loop", "no insulin activity", "no forecast", "insulin acting strongly",
+        "Trio expects glucose to move", "carbs eaten recently", "exercise", "override in its first 2 hours",
+        "temp target in its first 2 hours", "new sensor",
+    ])
+    func infoRowReasonsAreShort(blocker: String) {
+        let reason = CGMCalibrationOpportunity.shortReason(blocker, glucose: 110)
+        #expect(reason != blocker)
+        #expect(reason.count <= 8)
+    }
+
+    /// Scrubbing the graph checks a past time by the loop kept in the devicestatus history.
+    @Test func pastLoopIsReadAsTheLatestOne() {
+        var sample = DeviceStatusHistorySample(date: now.addingTimeInterval(-120).timeIntervalSince1970)
+        sample.insulinActivity = 0.72 // U/h
+        sample.isf = 100
+        let flat = [Int](repeating: 110, count: 8)
+        let curves: [String: [Int]] = ["IOB": [110, 100], "COB": flat, "ZT": [110, 90]]
+        sample.forecast = DeviceStatusHistorySample.Forecast(start: sample.date, curves: curves)
+        let past = CGMCalibrationInputs.Loop(sample)
+        #expect(past.at == now.addingTimeInterval(-120))
+        #expect(abs((past.activity ?? 0) - 0.012) < 0.000001) // U per minute
+        #expect(past.isf == 100)
+        #expect(past.forecastName == "COB")
+        #expect(past.forecast == [Double](repeating: 110, count: 8))
+
+        var check = steady()
+        check.loop = past
+        #expect(blockers(check) == ["insulin acting strongly"])
+        sample.insulinActivity = 0.18
+        check.loop = CGMCalibrationInputs.Loop(sample)
+        #expect(blockers(check).isEmpty)
+    }
+
+    /// A check of a past time leaves out what came after it.
+    @Test func pastCheckIgnoresWhatCameAfter() {
+        var check = steady()
+        for minutes in [5.0, 10.0, 15.0] {
+            let at = now.addingTimeInterval(minutes * 60)
+            check.readings.append(CGMCalibrationCheck.Reading(at: at, mgdl: 110 + minutes * 4, direction: "SingleUp"))
+        }
+        check.carbs = [.init(at: now.addingTimeInterval(5 * 60), grams: 30)]
+        #expect(blockers(check).isEmpty)
     }
 
     @Test func infoRowUsesTheAlarmsSteadyFor() {
