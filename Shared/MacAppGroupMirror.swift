@@ -1,7 +1,7 @@
 // LoopFollow
 // MacAppGroupMirror.swift
 
-// Fork-only: on a Mac, LoopFollow runs outside the App Sandbox and its BG widget inside it, and macOS
+// Fork-only: on a Mac where LoopFollow runs outside the App Sandbox and its BG widget inside it, macOS
 // keeps the App Group's settings (UserDefaults(suiteName:)) in a different place for each: the app's in
 // ~/Library/Preferences, the widget's in the group container. Files in the group container are shared
 // by both. So the app copies its App Group settings to a file there (the card look, the BG range and

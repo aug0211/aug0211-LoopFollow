@@ -20,6 +20,9 @@
         var pushCalls: Int = 0
         var pushAt: Date?
         var pushKinds: [String] = []
+        /// The last time a widget process ended itself for a newer build (MacWidgetReplaced).
+        var ended: String?
+        var endedAt: Date?
 
         private static let key = "la.mac.widgetDiagnostics"
 
@@ -51,6 +54,8 @@
             if let fetch { values["fetch"] = fetch }
             if let pushAt { values["pushAt"] = iso.string(from: pushAt) }
             if !pushKinds.isEmpty { values["pushKinds"] = pushKinds }
+            if let ended { values["ended"] = ended }
+            if let endedAt { values["endedAt"] = iso.string(from: endedAt) }
             return values
         }
     }

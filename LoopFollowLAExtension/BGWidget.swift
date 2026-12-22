@@ -136,6 +136,14 @@ struct BGWidgetProvider: TimelineProvider {
             state.timelines += 1
             state.timelineAt = Date()
         }
+        #if targetEnvironment(macCatalyst)
+            if MacWidgetReplaced.byAnotherBuild { // a new build is installed: its widget takes over at the next reload
+                let now = Date()
+                completion(Timeline(entries: timeline().entries, policy: .after(now.addingTimeInterval(5))))
+                MacWidgetReplaced.endProcess()
+                return
+            }
+        #endif
         Task {
             await MacWidgetFetch.refresh()
             #if targetEnvironment(macCatalyst)
