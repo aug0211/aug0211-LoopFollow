@@ -50,8 +50,17 @@ struct AnalyticsCalibrationReport: Equatable {
     /// The `length` hours in a row with the most good minutes, by their first hour; nil without any.
     func bestHours(_ length: Int = 4) -> Int? {
         guard minutesByHour.count == 24, minutesByHour.contains(where: { $0 > 0 }) else { return nil }
-        let totals = (0 ..< 24).map { first in (0 ..< length).reduce(0) { $0 + minutesByHour[(first + $1) % 24] } }
-        return totals.indices.max { totals[$0] < totals[$1] }
+        var best = 0
+        var most = 0.0
+        for first in 0 ..< 24 {
+            var total = 0.0
+            for hour in first ..< first + length { total += minutesByHour[hour % 24] }
+            if total > most {
+                best = first
+                most = total
+            }
+        }
+        return best
     }
 
     /// "1–5 AM", "10 PM–2 AM".
@@ -145,15 +154,15 @@ enum AnalyticsCalibration {
             while all[first].at < reading.at.addingTimeInterval(-lookback) { first += 1 }
             while nextLoop < loops.count, loops[nextLoop].at <= now { nextLoop += 1 }
 
+            let carbsFrom = now.addingTimeInterval(-2 * 3600)
+            let carbs = events.carbs.filter { $0.at >= carbsFrom && $0.at <= now }
+            let running = events.presets.filter { $0.preset.start <= now && now < $0.end }
+            let sensorStart = events.sensorStarts.last { $0 <= now }
+            let exercising = events.exercise.contains { $0.start <= now && now < $0.end }
             let check = CGMCalibrationCheck(
-                readings: Array(all[first ... index]),
-                loop: nextLoop > 0 ? loops[nextLoop - 1] : nil,
-                carbs: events.carbs.filter { $0.at <= now && $0.at >= now.addingTimeInterval(-2 * 3600) },
-                presets: events.presets.filter { $0.preset.start <= now && now < $0.end }.map(\.preset),
-                sensorStart: events.sensorStarts.last { $0 <= now },
-                profileISF: profileISF,
-                mmol: false,
-                exerciseTreatment: events.exercise.contains { $0.start <= now && now < $0.end }
+                readings: Array(all[first ... index]), loop: nextLoop > 0 ? loops[nextLoop - 1] : nil,
+                carbs: carbs, presets: running.map(\.preset), sensorStart: sensorStart,
+                profileISF: profileISF, mmol: false, exerciseTreatment: exercising
             )
             let result = check.opportunity(now: now, steadyMinutes: steadyMinutes, quiet: 0, lastCalibration: nil)
             checks += 1
@@ -171,20 +180,31 @@ enum AnalyticsCalibration {
             }
         }
 
-        let days = max(end.timeIntervalSince(start) / 86400, 1)
         let sent = calibrations.filter { $0 >= start && $0 <= end }
-        let sentAtGoodTimes = sent.filter { at in
-            windows.contains { window in
-                at >= window.start.addingTimeInterval(-readingStep) && at <= window.end.addingTimeInterval(readingStep)
-            }
+        var sentAtGoodTimes = 0
+        for at in sent {
+            let after = at.addingTimeInterval(readingStep)
+            let before = at.addingTimeInterval(-readingStep)
+            if windows.contains(where: { $0.start <= after && $0.end >= before }) { sentAtGoodTimes += 1 }
         }
-        let blockers = blocked
-            .map { AnalyticsCalibrationReport.Blocker(name: $0.key, share: Double($0.value) / Double(max(checks, 1))) }
-            .sorted { $0.share == $1.share ? $0.name < $1.name : $0.share > $1.share }
+
+        // Spelled out: as one chain, the compiler gives up on it.
+        let total = Double(max(checks, 1))
+        var blockers: [AnalyticsCalibrationReport.Blocker] = []
+        for (name, count) in blocked {
+            blockers.append(AnalyticsCalibrationReport.Blocker(name: name, share: Double(count) / total))
+        }
+        blockers.sort { a, b in
+            if a.share == b.share { return a.name < b.name }
+            return a.share > b.share
+        }
+
+        let days: Double = max(end.timeIntervalSince(start) / 86400, 1)
+        let minutesByHour: [Double] = goodSeconds.map { seconds in seconds / 60 / days }
         return AnalyticsCalibrationReport(
             start: start, end: end, steadyMinutes: steadyMinutes, checks: checks, hasLoops: !loops.isEmpty, windows: windows,
-            minutesByHour: goodSeconds.map { $0 / 60 / days }, blockers: blockers,
-            calibrations: sent.count, calibrationsAtGoodTimes: sentAtGoodTimes.count, timeZone: timeZone
+            minutesByHour: minutesByHour, blockers: blockers,
+            calibrations: sent.count, calibrationsAtGoodTimes: sentAtGoodTimes, timeZone: timeZone
         )
     }
 }

@@ -50,9 +50,9 @@ struct AnalyticsCalibrationCard: View {
     @ViewBuilder
     private func content(_ report: AnalyticsCalibrationReport) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            stat(report.windowsPerDay.formatted(.number.precision(.fractionLength(report.windowsPerDay < 10 ? 1 : 0))), "a day")
-            stat(report.typicalMinutes.map { "\(Int($0.rounded())) min" } ?? "None", "typical length")
-            stat(report.bestHours().map { AnalyticsCalibrationReport.hoursText(from: $0) } ?? "None", "best hours")
+            stat(Self.perDayText(report), "a day")
+            stat(Self.typicalText(report), "typical length")
+            stat(Self.bestHoursText(report), "best hours")
         }
 
         if !report.windows.isEmpty {
@@ -83,7 +83,7 @@ struct AnalyticsCalibrationCard: View {
                             Text(Self.timeText(window, report.timeZone))
                                 .font(.subheadline)
                             Spacer(minLength: 8)
-                            Text("\(Int(window.minutes.rounded())) min at \(Localizer.toDisplayUnits(String(window.glucose)))")
+                            Text(Self.lengthText(window))
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundColor(.secondary)
                         }
@@ -95,7 +95,7 @@ struct AnalyticsCalibrationCard: View {
 
         if report.calibrations > 0 {
             Label {
-                Text("\(report.calibrations) calibration\(report.calibrations == 1 ? "" : "s") sent from this phone, \(report.calibrationsAtGoodTimes) at a good time")
+                Text(Self.calibrationsText(report))
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -132,12 +132,41 @@ struct AnalyticsCalibrationCard: View {
         }
     }
 
+    private static func perDayText(_ report: AnalyticsCalibrationReport) -> String {
+        let perDay = report.windowsPerDay
+        return String(format: perDay < 10 ? "%.1f" : "%.0f", perDay)
+    }
+
+    private static func typicalText(_ report: AnalyticsCalibrationReport) -> String {
+        guard let minutes = report.typicalMinutes else { return "None" }
+        return "\(Int(minutes.rounded())) min"
+    }
+
+    private static func bestHoursText(_ report: AnalyticsCalibrationReport) -> String {
+        guard let first = report.bestHours() else { return "None" }
+        return AnalyticsCalibrationReport.hoursText(from: first)
+    }
+
+    /// "35 min at 112".
+    private static func lengthText(_ window: AnalyticsCalibrationReport.Window) -> String {
+        let minutes = Int(window.minutes.rounded())
+        let glucose = Localizer.toDisplayUnits(String(window.glucose))
+        return "\(minutes) min at \(glucose)"
+    }
+
+    private static func calibrationsText(_ report: AnalyticsCalibrationReport) -> String {
+        let plural = report.calibrations == 1 ? "" : "s"
+        return "\(report.calibrations) calibration\(plural) sent from this phone, \(report.calibrationsAtGoodTimes) at a good time"
+    }
+
     /// The checks' own words, with a capital, and the range in the units shown.
     static func title(_ blocker: String) -> String {
         if blocker == "CGM outside 70-250 mg/dL" {
-            return "CGM below \(Localizer.toDisplayUnits("70")) or above \(Localizer.toDisplayUnits("250"))"
+            let low = Localizer.toDisplayUnits("70")
+            let high = Localizer.toDisplayUnits("250")
+            return "CGM below \(low) or above \(high)"
         }
-        return blocker.prefix(1).uppercased() + blocker.dropFirst()
+        return blocker.prefix(1).uppercased() + String(blocker.dropFirst())
     }
 
     /// "Tue, Dec 22, 1:05 AM".
@@ -150,14 +179,19 @@ struct AnalyticsCalibrationCard: View {
 
     static func footnote(_ report: AnalyticsCalibrationReport) -> String {
         let days = Int(report.days.rounded())
-        return "The last \(days) day\(days == 1 ? "" : "s") of the period, with glucose steady for \(report.steadyMinutes) minutes as in your Calibration Opportunity alarm. "
-            + "At Most Every, snoozes and the alarm's day and night settings are left out: this is when it was a good time, not when you were alerted."
+        let period = days == 1 ? "The last day" : "The last \(days) days"
+        return "\(period) of the period, with glucose steady for \(report.steadyMinutes) minutes as in your Calibration Opportunity alarm. At Most Every, snoozes and the alarm's day and night settings are left out: this is when it was a good time, not when you were alerted."
     }
 }
 
 private struct AnalyticsCalibrationHours: View {
     /// 24 values, from midnight.
     let minutes: [Double]
+
+    /// "2 min", "0.5 min".
+    private static func minutesText(_ value: Double) -> String {
+        String(format: value == value.rounded() ? "%.0f min" : "%.1f min", value)
+    }
 
     var body: some View {
         Chart(Array(minutes.enumerated()), id: \.offset) { hour, value in
@@ -184,7 +218,7 @@ private struct AnalyticsCalibrationHours: View {
             AxisMarks(values: .automatic(desiredCount: 3)) { mark in
                 AxisGridLine()
                 AxisValueLabel {
-                    if let value = mark.as(Double.self) { Text("\(value.formatted(.number.precision(.fractionLength(0 ... 1)))) min") }
+                    if let value = mark.as(Double.self) { Text(Self.minutesText(value)) }
                 }
             }
         }
@@ -196,6 +230,8 @@ private struct AnalyticsCalibrationBlockerRow: View {
     let share: Double
     /// The most common one's share, which fills the row.
     let longest: Double
+
+    private var filled: CGFloat { CGFloat(share / max(longest, 0.01)) }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -210,7 +246,7 @@ private struct AnalyticsCalibrationBlockerRow: View {
             GeometryReader { geometry in
                 Capsule()
                     .fill(Color.secondary.opacity(0.45))
-                    .frame(width: max(geometry.size.width * CGFloat(share / max(longest, 0.01)), 4))
+                    .frame(width: max(geometry.size.width * filled, 4))
             }
             .frame(height: 5)
         }

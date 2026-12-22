@@ -11,7 +11,8 @@ extension CGMCalibrationOpportunity {
     /// How long glucose must have been steady: the alarm's Steady For, or its default without one.
     static func currentSteadyMinutes(_ alarms: [Alarm] = Storage.shared.alarms.value) -> Int {
         let own = alarms.filter { $0.type == .calibrationOpportunity }
-        return (own.first(where: \.isEnabled) ?? own.first).map(steadyMinutes) ?? defaultSteadyMinutes
+        guard let alarm = own.first(where: { $0.isEnabled }) ?? own.first else { return defaultSteadyMinutes }
+        return steadyMinutes(alarm)
     }
 
     /// The row: "Good now", or what is in the way, the first with how many more: "Carbs +2". The

@@ -138,10 +138,11 @@ final class AnalyticsStore: ObservableObject {
             async let dayBefore = AnalyticsLoader.treatments(from: from.addingTimeInterval(-86400), to: from)
             let loops = try await AnalyticsLoader.calibrationLoops(from: from.addingTimeInterval(-3600), to: end)
             let history = try await treatments + dayBefore
-            let result = await Task.detached(priority: .userInitiated) {
-                AnalyticsCalibration.report(
-                    readings: AnalyticsLoader.deduplicated(readings).filter { $0.date >= from.addingTimeInterval(-6 * 3600) },
-                    loops: loops, events: AnalyticsCalibrationEvents(treatments: history), calibrations: sent,
+            let readingsFrom = from.addingTimeInterval(-6 * 3600)
+            let result = await Task.detached(priority: .userInitiated) { () -> AnalyticsCalibrationReport in
+                let recent = AnalyticsLoader.deduplicated(readings).filter { $0.date >= readingsFrom }
+                return AnalyticsCalibration.report(
+                    readings: recent, loops: loops, events: AnalyticsCalibrationEvents(treatments: history), calibrations: sent,
                     start: from, end: end, steadyMinutes: steadyMinutes, profileISF: profileISF, timeZone: timeZone
                 )
             }.value
