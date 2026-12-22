@@ -166,7 +166,7 @@ struct CalibrationOpportunityTests {
         #expect(CGMCalibrationOpportunity.rowText(result) == expected)
     }
 
-    @Test func infoRowSaysGoodOrTheFirstThingInTheWay() {
+    @Test func infoRowSaysGoodOrTheOneThingInTheWay() {
         func row(_ check: CGMCalibrationCheck) -> String {
             CGMCalibrationOpportunity.rowText(check.opportunity(now: now, steadyMinutes: 20, quiet: 0, lastCalibration: nil))
         }
@@ -183,11 +183,18 @@ struct CalibrationOpportunityTests {
         let last = check.readings[check.readings.count - 1]
         check.readings[check.readings.count - 1] = .init(at: last.at, mgdl: last.mgdl, direction: "FortyFiveUp")
         #expect(row(check) == "Moving")
+        // What makes glucose move says more than that it moves.
+        check.presets = [.init(kind: "Override", name: "Post Low", start: now.addingTimeInterval(-15 * 60))]
+        #expect(row(check) == "Override")
+        check.carbs = [.init(at: now.addingTimeInterval(-12 * 60), grams: 6)]
+        #expect(row(check) == "Carbs")
 
         check = steady()
         check.readings = []
         #expect(row(check) == "No BG")
         check.readings = readings { _ in 62 }
+        #expect(row(check) == "BG low")
+        check.carbs = [.init(at: now.addingTimeInterval(-12 * 60), grams: 6)]
         #expect(row(check) == "BG low")
         check.readings = readings { _ in 262 }
         #expect(row(check) == "BG high")

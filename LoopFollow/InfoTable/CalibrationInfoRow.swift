@@ -17,12 +17,26 @@ extension CGMCalibrationOpportunity {
         return steadyMinutes(alarm)
     }
 
-    /// The row: "Good", or the first thing in the way. The alarm's At Most Every holds back alerts,
-    /// not good times, so it has no part in this.
+    /// The blockers the row names first, in this order: glucose out of range, then what makes glucose
+    /// move, as "Carbs" says more than "Moving". The others follow in the check's own order.
+    private static let namedFirst = [
+        "CGM outside 70-250 mg/dL",
+        "carbs eaten recently",
+        "insulin acting strongly",
+        "exercise",
+        "override in its first 2 hours",
+        "temp target in its first 2 hours",
+        "Trio expects glucose to move",
+    ]
+
+    /// The row: "Good", or the one thing in the way that says most. The alarm's At Most Every holds
+    /// back alerts, not good times, so it has no part in this.
     static func rowText(_ opportunity: CGMCalibrationCheck.Opportunity) -> String {
         guard !opportunity.isOpportunity else { return "Good" }
-        guard let first = opportunity.blockers.first else { return "" }
-        return shortReason(first, glucose: opportunity.glucose)
+        let blockers = opportunity.blockers
+        let named = namedFirst.first { blockers.contains($0) }
+        guard let shown = named ?? blockers.first else { return "" }
+        return shortReason(shown, glucose: opportunity.glucose)
     }
 
     /// Runs when the newest reading gets too old for the row, should no new one update it before.
