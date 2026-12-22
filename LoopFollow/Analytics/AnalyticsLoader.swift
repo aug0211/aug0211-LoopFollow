@@ -237,11 +237,16 @@ enum AnalyticsLoader {
             "find[date][$lt]": String(Int64(to.timeIntervalSince1970 * 1000)),
             "count": "5000",
         ])
-        return entries.compactMap { entry -> AnalyticsReading? in
-            guard let millis = number(entry["date"]), let sgv = number(entry["sgv"]), sgv > 0 else { return nil }
-            return AnalyticsReading(date: Date(timeIntervalSince1970: millis / 1000), sgv: Int(sgv.rounded()),
-                                    raw: number(entry["rawSgv"]).map { Int($0.rounded()) }, direction: entry["direction"] as? String)
-        }
+        return entries.compactMap { reading(from: $0) }
+    }
+
+    /// A reading at its whole second, as the graph and the hub hold it: readings come a few tenths of a
+    /// second off their 5 minutes, enough for the calibration check to see a gap where none is.
+    static func reading(from entry: [String: Any]) -> AnalyticsReading? {
+        guard let millis = number(entry["date"]), let sgv = number(entry["sgv"]), sgv > 0 else { return nil }
+        let seconds = (millis / 1000).rounded(.toNearestOrEven)
+        return AnalyticsReading(date: Date(timeIntervalSince1970: seconds), sgv: Int(sgv.rounded()),
+                                raw: number(entry["rawSgv"]).map { Int($0.rounded()) }, direction: entry["direction"] as? String)
     }
 
     static func treatments(from: Date, to: Date) async throws -> [[String: Any]] {

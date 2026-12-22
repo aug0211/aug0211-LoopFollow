@@ -78,6 +78,19 @@ struct AnalyticsCalibrationTests {
         #expect(report.bestHours() == nil)
     }
 
+    /// Nightscout's times are a few tenths of a second off their 5 minutes, which is no missing reading.
+    @Test func readingTimesALittleOffAreNoGap() {
+        let entries: [[String: Any]] = readings.enumerated().map { index, reading -> [String: Any] in
+            let offset = Double(index % 2) * 0.1 + Double(index) * 0.0001
+            let millis = (reading.date.timeIntervalSince1970 + offset) * 1000
+            return ["date": millis, "sgv": 110, "direction": "Flat"]
+        }
+        let report = analyze(readings: entries.compactMap { AnalyticsLoader.reading(from: $0) })
+        #expect(report.checks == 288)
+        #expect(report.blockers.isEmpty)
+        #expect(report.windows.count == 1)
+    }
+
     @Test func withoutTriosRecordsNothingIsAGoodTime() {
         let report = analyze(loops: [])
         #expect(!report.hasLoops)
