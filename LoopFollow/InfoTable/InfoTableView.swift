@@ -142,6 +142,15 @@ struct InfoTableView: View {
                     .foregroundStyle(row.valueColor ?? .primary)
             }
 
+            // Fork: just too long, as 12:05:23 PM on an iPhone 15 Pro: still one line, a little tighter
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(row.name)
+                Spacer(minLength: 6)
+                Text(displayValue)
+                    .font(.system(size: fontSize * 0.95))
+                    .foregroundStyle(row.valueColor ?? .primary)
+            }
+
             // Fallback when the single line won't fit: label over value
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
