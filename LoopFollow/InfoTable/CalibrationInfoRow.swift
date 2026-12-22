@@ -42,6 +42,8 @@ extension CGMCalibrationOpportunity {
         case "Trio expects glucose to move": return "Forecast"
         case "carbs eaten recently": return "Carbs"
         case "exercise": return "Exercise"
+        case "override in its first 2 hours": return "Override"
+        case "temp target in its first 2 hours": return "Temp target"
         case "new sensor": return "New sensor"
         default: return blocker
         }

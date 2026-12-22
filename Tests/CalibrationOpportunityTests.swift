@@ -95,8 +95,6 @@ struct CalibrationOpportunityTests {
         check = steady()
         check.presets = [.init(kind: "Override", name: "Soccer practice", start: now.addingTimeInterval(-600))]
         #expect(blockers(check).contains("exercise"))
-        check.presets = [.init(kind: "Temp target", name: "Sick day", start: now.addingTimeInterval(-600))]
-        #expect(blockers(check).isEmpty)
         check.presets = []
         check.exerciseTreatment = true
         #expect(blockers(check).contains("exercise"))
@@ -150,6 +148,20 @@ struct CalibrationOpportunityTests {
         #expect(own.first.map { $0.end.timeIntervalSince($0.start) } == 3600)
         #expect(CGMCalibrationCheck.isExercise("⚽️ Soccer"))
         #expect(!CGMCalibrationCheck.isExercise("🍭 Post Low"))
+    }
+
+    /// Less insulin after sugar ("Post Low") moves glucose all its short time; a need on for hours has settled.
+    @Test(arguments: [
+        ("Override", "🍭 Post Low", 15.0, true), ("Override", "🍭 Post Low", 50.0, true),
+        ("Override", "Stuck High", 116.0, true), ("Override", "Stuck High", 121.0, false), ("Override", "Low Need", 220.0, false),
+        ("Temp target", "Sick day", 10.0, true), ("Temp target", "Sick day", 125.0, false),
+    ])
+    func overridesAndTempTargetsBlockForTheirFirstTwoHours(kind: String, name: String, minutes: Double, blocks: Bool) {
+        var check = steady()
+        check.presets = [.init(kind: kind, name: name, start: now.addingTimeInterval(-minutes * 60))]
+        #expect(blockers(check) == (blocks ? ["\(kind.lowercased()) in its first 2 hours"] : []))
+        let result = check.opportunity(now: now, steadyMinutes: 20, quiet: 0, lastCalibration: nil)
+        #expect(CGMCalibrationOpportunity.rowText(result) == (blocks ? kind : "Good now"))
     }
 
     @Test func infoRowSaysGoodNowOrWhatIsInTheWay() {

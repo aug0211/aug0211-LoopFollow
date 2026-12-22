@@ -161,6 +161,9 @@ struct CGMCalibrationCheck {
     static let low = 70
     static let high = 250
     static let newSensor: TimeInterval = 24 * 3600
+    /// How long an override or temp target must have run. A short one ("Post Low": less insulin after
+    /// sugar) moves glucose for all of its time; one on for hours ("Low Need") has settled.
+    static let newPreset: TimeInterval = 2 * 3600
     static let maxAge: TimeInterval = 5 * 60
     static let futureTolerance: TimeInterval = 120
     /// A reading this close to a time is the CGM's reading at that time.
@@ -256,6 +259,13 @@ struct CGMCalibrationCheck {
         if exerciseTreatment {
             flags.append(flag("exercise treatment", "Exercise",
                               "An Exercise treatment is running. Glucose changes faster during and after activity."))
+        }
+
+        // An override or temp target in its first 2 hours.
+        for preset in newPresets(now: now) {
+            let name = preset.name.isEmpty ? "" : " \"\(preset.name)\""
+            flags.append(flag("preset \(preset.kind)", "\(preset.kind) just started",
+                              "\(preset.kind)\(name) began \(minutes(now.timeIntervalSince(preset.start))) ago. Glucose is still settling to it; after 2 hours it usually has."))
         }
 
         // g. Big CGM vs finger-stick gap.
@@ -418,6 +428,12 @@ struct CGMCalibrationCheck {
     /// Sport emoji, by their first scalar, so a skin tone or gender still matches.
     private static let exerciseSymbols: Set<Unicode.Scalar> = Set("🏃⚽🏀🏈⚾🥎🎾🏐🏊🚴🚵🏋⛹🤸🏒🏑🥍⛷🏂🧗🥾🤾🏓🏸🥋🛹⛸💪🚶".unicodeScalars)
 
+    /// The overrides and temp targets in their first 2 hours, besides exercise, which counts for as long
+    /// as it runs.
+    private func newPresets(now: Date) -> [Preset] {
+        presets.filter { !Self.isExercise($0.name) && now.timeIntervalSince($0.start) < Self.newPreset }
+    }
+
     /// An override or temp target named for exercise or activity ("Exercise", "Soccer", "🏃 Run"):
     /// Nightscout does not say what a preset is for, so its name decides.
     static func isExercise(_ name: String) -> Bool {
@@ -466,7 +482,8 @@ extension CGMCalibrationCheck {
     /// fewer than two reversals of 5 mg/dL, over those minutes and the 30 before; a loop at most 15
     /// minutes old, with insulin pulling glucose down at under 1 mg/dL per minute and its forecast
     /// moving less than 15 mg/dL in 30 minutes; no carbs in 45 minutes, nor 15 g or more in 90; no
-    /// exercise; a sensor past its first 24 hours; and no calibration in `quiet`.
+    /// exercise; no override or temp target in its first 2 hours; a sensor past its first 24 hours;
+    /// and no calibration in `quiet`.
     func opportunity(now: Date = Date(), steadyMinutes: Int, quiet: TimeInterval, lastCalibration: Date?) -> Opportunity {
         var blockers: [String] = []
         let recent = self.readings.filter { $0.at <= now.addingTimeInterval(60) }
@@ -526,6 +543,7 @@ extension CGMCalibrationCheck {
 
         if carbsFlag(now: now) != nil { blockers.append("carbs eaten recently") }
         if exerciseTreatment || presets.contains(where: { Self.isExercise($0.name) }) { blockers.append("exercise") }
+        blockers += newPresets(now: now).map { "\($0.kind.lowercased()) in its first 2 hours" }
         if let start = sensorStart, now >= start, now.timeIntervalSince(start) < Self.newSensor { blockers.append("new sensor") }
         if let calibrated = lastCalibration, now.timeIntervalSince(calibrated) < quiet { blockers.append("calibrated recently") }
 

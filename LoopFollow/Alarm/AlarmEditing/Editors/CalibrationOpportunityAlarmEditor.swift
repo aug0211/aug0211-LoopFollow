@@ -11,7 +11,7 @@ struct CalibrationOpportunityAlarmEditor: View {
     var body: some View {
         Group {
             InfoBanner(
-                text: "Alerts when it is a good time to take a finger stick and calibrate the CGM: glucose has been steady and should stay steady, with no recent carbs, strong insulin, exercise or new sensor in the way. Opening the alert opens the finger-stick sheet.",
+                text: "Alerts when it is a good time to take a finger stick and calibrate the CGM: glucose has been steady and should stay steady, with no recent carbs, strong insulin, exercise, new sensor or override in its first 2 hours in the way. Opening the alert opens the finger-stick sheet.",
                 alarmType: alarm.type
             )
 

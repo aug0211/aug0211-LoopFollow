@@ -49,6 +49,14 @@ struct AnalyticsCalibrationTests {
         #expect(report.calibrationsAtGoodTimes == 1)
     }
 
+    @Test func anOverrideBlocksForItsFirstTwoHoursOnly() {
+        var events = AnalyticsCalibrationEvents()
+        events.presets = [.init(preset: .init(kind: "Override", name: "Low Need", start: at(6)), end: at(11))]
+        let report = analyze(events: events)
+        #expect(report.windows.map(\.start) == [at(0), at(8)])
+        #expect(report.blockers.map(\.name) == ["override in its first 2 hours"])
+    }
+
     @Test func oneJumpyReadingBlocksUntilItIsOutOfTheStretch() {
         var jumpy = readings
         let index = jumpy.firstIndex { $0.date == at(6) }!

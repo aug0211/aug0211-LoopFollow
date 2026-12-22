@@ -206,6 +206,17 @@ struct CGMCalibrationTests {
         #expect(ids(check(presets: [soccer])).contains("exercise Override"))
     }
 
+    @Test func overrideFlagsForItsFirstTwoHours() {
+        func postLow(_ minutesAgo: Double) -> CGMCalibrationCheck {
+            check(presets: [.init(kind: "Override", name: "Post Low", start: now.addingTimeInterval(-minutesAgo * 60))])
+        }
+        #expect(ids(postLow(15)) == ["preset Override"])
+        #expect(ids(postLow(125)).isEmpty)
+        let flag = postLow(15).flags(glucose: 112, measuredAt: now, now: now).first
+        #expect(flag?.blocks == false)
+        #expect(flag?.detail.hasPrefix("Override \"Post Low\" began 15 minutes ago.") == true)
+    }
+
     @Test func gapRangeAndNewSensor() {
         // CGM 110: a finger stick of 140 is 21% off it.
         #expect(ids(check(), glucose: 140).contains("gap"))
