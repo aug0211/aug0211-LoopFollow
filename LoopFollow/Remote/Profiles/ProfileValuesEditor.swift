@@ -76,6 +76,8 @@ struct ProfileValuesEditor: View {
     private var isRange: Bool { kind.isRange && !singleTarget }
 
     @State private var expandedID: UUID?
+    /// Fork: the time just added, until its value is chosen. Moved, it takes the value in effect at its new time.
+    @State private var addedID: UUID?
 
     private var unitText: String { kind.unitText(glucoseUnits: units) }
 
@@ -102,6 +104,7 @@ struct ProfileValuesEditor: View {
                     let newSegment = added.first { segment in !segments.contains { $0.id == segment.id } }
                     segments = added
                     expandedID = newSegment?.id
+                    addedID = newSegment?.id // Fork
                 } label: {
                     Label("Add Time", systemImage: "plus.circle")
                 }
@@ -151,7 +154,8 @@ struct ProfileValuesEditor: View {
         HStack(spacing: 0) {
             if index > 0 {
                 Picker("Start Time", selection: startBinding(index)) {
-                    ForEach(ProfileSegmentGrid.allowedStarts(for: index, in: segments, segmentSeconds: limits.segmentSeconds), id: \.self) { seconds in
+                    // Fork: any free time of the day, so a time can go between two that exist.
+                    ForEach(ProfileSegmentGrid.freeStarts(for: index, in: segments, segmentSeconds: limits.segmentSeconds), id: \.self) { seconds in
                         Text(ProfileValueFormat.timeText(seconds)).tag(seconds)
                     }
                 }
@@ -201,7 +205,11 @@ struct ProfileValuesEditor: View {
             get: { segments.indices.contains(index) ? segments[index].seconds : 0 },
             set: { newValue in
                 guard segments.indices.contains(index), index > 0 else { return }
-                segments[index].seconds = newValue
+                // Fork: the row goes to its place in the order of time, and stays open.
+                let id = segments[index].id
+                withAnimation {
+                    segments = ProfileSegmentGrid.move(id, to: newValue, in: segments, takingValue: addedID == id)
+                }
             }
         )
     }
@@ -214,6 +222,7 @@ struct ProfileValuesEditor: View {
             },
             set: { newValue in
                 guard segments.indices.contains(index) else { return }
+                if addedID == segments[index].id { addedID = nil } // Fork: its value is chosen now
                 if high {
                     segments[index].high = newValue
                 } else {

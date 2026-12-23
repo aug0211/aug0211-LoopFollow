@@ -121,4 +121,37 @@ enum ProfileSegmentGrid {
         let first = (lower + segmentSeconds - 1) / segmentSeconds * segmentSeconds
         return Array(stride(from: first, to: upper, by: segmentSeconds))
     }
+
+    /// Start times a segment can take anywhere in the day: every time on the grid that no other segment
+    /// starts at, so a time can be added between two that exist. The first segment stays at midnight. The
+    /// segment's own time is always among them, also when it is off the grid.
+    static func freeStarts(for index: Int, in segments: [EditableSegment], segmentSeconds: Int) -> [Int] {
+        guard index > 0, index < segments.count, segmentSeconds > 0 else { return [0] }
+        let taken = Set(segments.enumerated().filter { $0.offset != index }.map(\.element.seconds))
+        var starts = stride(from: segmentSeconds, to: 86400, by: segmentSeconds).filter { !taken.contains($0) }
+        let current = segments[index].seconds
+        if !starts.contains(current) {
+            starts.append(current)
+            starts.sort()
+        }
+        return starts
+    }
+
+    /// Moves the segment to a new start time and puts the segments back in order of time. Nothing changes
+    /// when the time is midnight or another segment's. With `takingValue`, as for a segment just added whose
+    /// value was not chosen yet, it takes the value in effect at its new time, so that adding a time changes
+    /// no dosing until its value is chosen.
+    static func move(_ id: UUID, to seconds: Int, in segments: [EditableSegment], takingValue: Bool) -> [EditableSegment] {
+        guard seconds > 0, seconds < 86400,
+              let index = segments.firstIndex(where: { $0.id == id }),
+              !segments.contains(where: { $0.id != id && $0.seconds == seconds })
+        else { return segments }
+        var result = segments
+        result[index].seconds = seconds
+        if takingValue, let before = segments.filter({ $0.id != id && $0.seconds < seconds }).max(by: { $0.seconds < $1.seconds }) {
+            result[index].value = before.value
+            result[index].high = before.high
+        }
+        return result.sorted { $0.seconds < $1.seconds }
+    }
 }
