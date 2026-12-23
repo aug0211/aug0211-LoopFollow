@@ -143,6 +143,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let userInfoKeys = userInfo.keys.compactMap { $0 as? String }.sorted()
         LogManager.shared.log(category: .apns, message: "Received remote notification: keys=\(userInfoKeys)")
         RemoteCommandTracker.shared.handleNotification(userInfo: userInfo)
+        Task { @MainActor in _ = MealReminderCenter.shared.handleHubPush(userInfo) } // Fork: LF Hub withdrew a meal reminder; a Mac has no notification service extension for it
 
         // Check if this is a response notification from Loop or Trio
         if let aps = userInfo["aps"] as? [String: Any] {

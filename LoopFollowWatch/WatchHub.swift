@@ -784,6 +784,16 @@ final class WatchHub: ObservableObject {
         return (try? JSONDecoder().decode(List.self, from: answer.0))?.users
     }
 
+    /// Fork: the meal reminders the patient's devices set, as LF Hub shares them, without those
+    /// this watch's iPhone hid or answered; nil when the hub can't be read or shares none.
+    func meals() async -> [SharedMeal]? {
+        guard let joined, let key = WatchHubKeychain.load(),
+              let answer = try? await Self.call("GET", "/v1/meals", hubURL: joined.hubURL, key: key),
+              answer.1 == 200
+        else { return nil }
+        return SharedMeal.list(from: answer.0)
+    }
+
     /// Fork: a user's photo on LF Hub, a JPEG; nil when it can't be read.
     func userPhoto(_ id: String) async -> Data? {
         guard let joined, let key = WatchHubKeychain.load(),

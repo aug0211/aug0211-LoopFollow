@@ -61,7 +61,22 @@ final class NotificationService: UNNotificationServiceExtension {
                     if let note = outcome.note {
                         content.body = content.body.isEmpty ? note : "\(content.body)\n\(note)"
                     }
+                    // Fork: LF Hub shows it on the patient's other devices, also with LoopFollow closed here.
+                    let shared = await MealReminderHubReport.send()
+                    Self.log("meal reminder: \(shared)")
                 }
+                self.deliver(content)
+            }
+            return
+        }
+
+        // Fork: LF Hub says a meal reminder another device set, which this one rings its own alarm
+        // for, is no longer active: the alarm comes off.
+        if let ended = userInfo["lfMealEnded"] as? String {
+            Task {
+                let found = await MealReminderAlarm.withdraw(commandID: ended)
+                let outcome = found ? "its alarm is off" : "none here"
+                Self.log("meal reminder \(ended.prefix(8)) withdrawn by the hub: \(outcome)")
                 self.deliver(content)
             }
             return

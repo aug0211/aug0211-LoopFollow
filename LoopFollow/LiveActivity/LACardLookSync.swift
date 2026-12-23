@@ -61,7 +61,8 @@ extension LACardLook {
             if lookChanged {
                 LogManager.shared.log(category: .hub, message: "BG widget card look taken from the iPhone that claimed this Mac")
             }
-            let mealChanged = MealCountdown.keepForMacCard(meal)
+            // As the Mac's own reminders have it, where the hub has not heard of a change yet.
+            let mealChanged = MealCountdown.keepForMacCard(MealCountdown.shown(meal))
             if lookChanged || mealChanged { WidgetCenter.shared.reloadAllTimelines() }
         }
     #endif

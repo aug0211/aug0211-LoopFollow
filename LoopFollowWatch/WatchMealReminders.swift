@@ -59,7 +59,9 @@ final class WatchMealReminders: ObservableObject {
         }
     }
 
-    /// Cancels the reminder on the watch and on the iPhone, which shows it too.
+    /// Cancels the reminder on the watch and takes it off its iPhone, which shows it too. One Trio
+    /// confirmed goes on showing on the patient's other devices, through LF Hub: each device
+    /// controls only itself.
     func cancel(_ record: MealReminderRecord) {
         if WCSession.default.activationState == .activated {
             WCSession.default.transferUserInfo(["mealReminderCancel": record.commandID])

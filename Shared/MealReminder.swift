@@ -73,11 +73,22 @@ enum MealReminder {
         Array(Set(presets.filter { minutesRange.contains($0) })).sorted().prefix(maxPresets).map { $0 }
     }
 
+    /// The most carbs (g) and insulin (U) a reminder shows. A reminder another device set comes
+    /// through LF Hub: whatever it lists, the numbers drawn stay ones that can be drawn.
+    static let maxShownCarbs = 9999.0
+    static let maxShownBolus = 999.0
+
+    /// Carbs as shown: whole grams, within `maxShownCarbs`.
+    static func shownCarbs(_ carbs: Double) -> Int {
+        guard carbs.isFinite, carbs > 0 else { return 0 }
+        return Int(min(carbs, maxShownCarbs).rounded())
+    }
+
     /// "45 g · 2.40 U", leaving out a part that is zero.
     static func summary(carbs: Double, bolus: Double) -> String {
         var parts: [String] = []
-        if carbs > 0 { parts.append("\(Int(carbs.rounded())) g") }
-        if bolus > 0 { parts.append(String(format: "%.2f U", bolus)) }
+        if shownCarbs(carbs) > 0 { parts.append("\(shownCarbs(carbs)) g") }
+        if bolus.isFinite, bolus > 0 { parts.append(String(format: "%.2f U", min(bolus, maxShownBolus))) }
         return parts.joined(separator: " · ")
     }
 }
@@ -100,6 +111,13 @@ struct MealReminderRecord: Codable, Equatable {
     var ringsAsAlarm: Bool?
     /// When its alarm was stopped on this iPhone: it no longer reads Time to eat.
     var answeredAt: Date?
+    /// The name of whoever set it, on another device, for a reminder LF Hub shares with this one
+    /// (`MealReminderSharing`); nil for one this device, or its watch, set.
+    var setBy: String?
+    /// When it was hidden on this device: it no longer shows here, and the other devices still show it.
+    var hiddenAt: Date?
+    /// Whether this device rings its alarm for it, once that was chosen; nil before (`ringsHere`).
+    var alarmOn: Bool?
 
     var fireDate: Date? {
         confirmedAt.map { $0.addingTimeInterval(TimeInterval(minutes * 60)) }
@@ -116,6 +134,13 @@ struct MealReminderRecord: Codable, Equatable {
 
     /// Whether the watch that sent the command rings this reminder; the iPhone then only shows it.
     var ringsOnWatch: Bool { MealReminder.ringsOnWatch(commandID: commandID) }
+
+    /// Whether another device set it; this one shows it, and rings for it only once asked to.
+    var isShared: Bool { setBy != nil }
+
+    /// Whether this device rings its alarm for it. Until chosen: for one it set itself, unless the
+    /// watch rings it; never for one another device set.
+    var ringsHere: Bool { alarmOn ?? (setBy == nil && !ringsOnWatch) }
 
     /// The identifier of the notification that stands in for the alarm without AlarmKit.
     var notificationID: String { "mealReminder.\(commandID)" }

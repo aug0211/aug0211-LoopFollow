@@ -17,6 +17,9 @@ struct BGChartView: View {
     @Binding var zoomHours: Double
     /// Treatment display: 0 = off, 1 = dots only, 2 = dots + labels
     @AppStorage("treatmentLevel") private var treatmentLevel: Int = 2
+    /// The meal reminder counting down, whichever device set it.
+    @ObservedObject private var sharedMeals = WatchSharedMeals.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     private var treatmentFontSize: CGFloat {
         switch zoomHours {
@@ -113,6 +116,11 @@ struct BGChartView: View {
 
     var body: some View {
         Chart {
+            // The meal reminder's orange area, behind everything else.
+            if let meal = sharedMeals.countdown {
+                mealReminderMarks(meal, due: sharedMeals.due)
+            }
+
             if treatmentLevel >= 1 {
                 // Override ticker tape (purple band at bottom: 0-29 mg/dL)
                 ForEach(visibleOverrides) { entry in
@@ -238,6 +246,10 @@ struct BGChartView: View {
         .chartBackground { proxy in
             sparklineOverlay(proxy: proxy)
         }
+        // Only on a raised wrist, and anew each time it is raised.
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await sharedMeals.follow() }
+        }
         .focusable()
         .focused($chartFocused)
         .digitalCrownRotation($timeOffset, from: -300, through: 22, by: 1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: false)
@@ -280,6 +292,34 @@ struct BGChartView: View {
 
     private func pointColor(bgValue: Int) -> Color {
         return config.bgPointColor(Double(bgValue))
+    }
+
+    /// The meal reminder: an orange area from now to when it rings, with a dashed line there and
+    /// the countdown on a small tag; once it rings, a solid line that reads Eat. Kept within the
+    /// visible window, so a reminder due past its edge still shows its area.
+    @ChartContentBuilder
+    private func mealReminderMarks(_ meal: MealCountdown, due: Bool) -> some ChartContent {
+        let areaStart = max(Date(), visibleStart)
+        let areaEnd = min(meal.dueAt, visibleEnd)
+        if !due, areaEnd > areaStart {
+            RectangleMark(
+                xStart: .value("Meal start", areaStart),
+                xEnd: .value("Meal due", areaEnd),
+                yStart: .value("Low", yDomain.lowerBound),
+                yEnd: .value("High", yDomain.upperBound)
+            )
+            .foregroundStyle(Color.orange.opacity(0.22))
+        }
+        if meal.dueAt >= visibleStart, meal.dueAt <= visibleEnd {
+            RuleMark(x: .value("Meal", meal.dueAt))
+                .foregroundStyle(Color.orange)
+                .lineStyle(due ? StrokeStyle(lineWidth: 2) : StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                .annotation(position: .overlay, alignment: .top, spacing: 1,
+                            overflowResolution: .init(x: .fit(to: .chart), y: .disabled))
+                {
+                    WatchMealTag(meal: meal, due: due)
+                }
+        }
     }
 
     @ChartContentBuilder

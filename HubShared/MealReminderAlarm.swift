@@ -23,6 +23,10 @@ import UserNotifications
 /// (`MealCountdown.onBGCard`), so the alarm is a plain one at the time, with no card of its own.
 /// Otherwise it is AlarmKit's countdown timer, whose card shows the countdown on the Lock
 /// Screen and in the Dynamic Island. Stopping either marks the reminder answered.
+///
+/// With LF Hub a reminder another device set shows here too (`MealReminderSharing`), without an
+/// alarm until this device turns its own on (`setAlarm`). Each device controls only itself: one
+/// hides a reminder (`dismiss`) or answers it, and the others go on showing it.
 enum MealReminderAlarm {
     /// What a reply did, for the log, and a line for the reply's own notification.
     struct Outcome: Sendable {
@@ -47,20 +51,112 @@ enum MealReminderAlarm {
         }
     }
 
-    /// Cancels the reminder of `commandID`: stops its alarm and ends it. One without a record
-    /// yet (the watch cancelled it before its record or reply arrived) is kept ended.
-    static func cancel(commandID: String) async {
+    // The app and its notification service extension both write the reminders, each a whole list
+    // at a time. So the functions below make their system calls (stopping or setting an alarm)
+    // first, and only then read the list, change it and save it at once.
+
+    /// Takes the reminder of `commandID` off this device and stops its alarm here. One still
+    /// waiting for Trio is cancelled: it never starts. One Trio confirmed is hidden: it no longer
+    /// shows on this device, and the others go on showing it. One without a record yet (the watch
+    /// cancelled it before its record or reply arrived) is kept ended.
+    static func dismiss(commandID: String) async {
         await queue.run {
+            if let found = MealReminderStore.load().first(where: { $0.commandID == commandID }) {
+                stop(found)
+            }
             var records = MealReminderStore.load()
             let now = Date()
             if let index = records.firstIndex(where: { $0.commandID == commandID }) {
-                stop(records[index])
-                records[index].endedAt = now
+                if records[index].confirmedAt == nil {
+                    records[index].endedAt = now
+                } else if records[index].hiddenAt == nil {
+                    records[index].hiddenAt = now
+                    records[index].alarmOn = false
+                }
             } else {
                 records.append(.cancelled(commandID: commandID, at: now))
             }
             MealReminderStore.save(records)
         }
+    }
+
+    /// Turns this device's own alarm for the reminder on or off. The reminder shows either way.
+    /// Not for one that ended or was hidden here.
+    static func setAlarm(commandID: String, on: Bool) async {
+        await queue.run {
+            let found = MealReminderStore.load().first { $0.commandID == commandID }
+            guard var record = found, record.endedAt == nil, record.hiddenAt == nil else { return }
+            stop(record)
+            if on, let fireDate = record.fireDate, fireDate.timeIntervalSinceNow >= 1 {
+                record.ringsAsAlarm = await schedule(record, fireDate: fireDate, onBGCard: MealCountdown.onBGCard, anew: true)
+            }
+            var records = MealReminderStore.load()
+            guard let index = records.firstIndex(where: { $0.commandID == commandID }),
+                  records[index].endedAt == nil, records[index].hiddenAt == nil
+            else {
+                // Ended or hidden while its alarm was being set.
+                stop(record)
+                return
+            }
+            records[index].alarmOn = on
+            records[index].ringsAsAlarm = record.ringsAsAlarm
+            MealReminderStore.save(records)
+        }
+    }
+
+    /// Takes LF Hub's list of the reminders the patient's devices set: those other devices set
+    /// show here from now on, and one withdrawn before its time ends here too, with its alarm.
+    static func take(shared: [SharedMeal]) async {
+        await queue.run {
+            let now = Date()
+            var preview = MealReminderStore.load()
+            for record in MealReminderSharing.merge(shared, into: &preview, now: now) {
+                stop(record)
+            }
+            var records = MealReminderStore.load()
+            let before = records
+            _ = MealReminderSharing.merge(shared, into: &records, now: now)
+            if records != before { MealReminderStore.save(records) }
+        }
+    }
+
+    /// LF Hub's list is no longer followed: the reminders other devices set go from this device,
+    /// with any alarm turned on for them. They are forgotten, not ended, so a BG widget that
+    /// still gets one from the hub goes on showing it; one hidden or answered here is kept, and
+    /// stays off this device.
+    static func forgetShared() async {
+        await queue.run {
+            for record in MealReminderStore.load() where forgets(record) && record.endedAt == nil {
+                stop(record)
+            }
+            var records = MealReminderStore.load()
+            let before = records.count
+            records.removeAll(where: forgets)
+            if records.count != before { MealReminderStore.save(records) }
+        }
+    }
+
+    private static func forgets(_ record: MealReminderRecord) -> Bool {
+        record.setBy != nil && record.hiddenAt == nil && record.answeredAt == nil
+    }
+
+    /// LF Hub says a reminder another device set is no longer active: its alarm comes off this
+    /// device and it ends here. Whether there was such a reminder.
+    static func withdraw(commandID: String) async -> Bool {
+        let result = FlagBox()
+        await queue.run {
+            let found = MealReminderStore.load().first { $0.commandID == commandID && $0.setBy != nil && $0.endedAt == nil }
+            guard let found else { return }
+            stop(found)
+            result.value = true
+            var records = MealReminderStore.load()
+            // Unless the app ended it meanwhile, from the hub's list.
+            guard let index = records.firstIndex(where: { $0.commandID == commandID && $0.setBy != nil && $0.endedAt == nil })
+            else { return }
+            records[index].endedAt = Date()
+            MealReminderStore.save(records)
+        }
+        return result.value
     }
 
     private static func apply(_ reply: MealReminderReplyInfo, receivedAt: Date) async -> Outcome? {
@@ -75,12 +171,16 @@ enum MealReminderAlarm {
                 MealReminderStore.save(records)
                 return Outcome(log: "\(record.minutes) min reminder for the \(record.commandType) not started: the reply came too late", note: nil)
             }
-            // One reminder counts down at a time on each device: a newer meal replaces an older one.
+            // One reminder a device set counts down at a time: its newer meal replaces its older one,
+            // for every device. Those other devices set are theirs to replace.
+            var replaced: Set<String> = []
             for index in records.indices where records[index].commandID != record.commandID
+                && records[index].setBy == nil
                 && records[index].ringsOnWatch == record.ringsOnWatch && records[index].isCountingDown(at: now)
             {
                 stop(records[index])
                 records[index].endedAt = now
+                replaced.insert(records[index].commandID)
             }
             if record.ringsOnWatch {
                 // The watch that sent the command rings it; this iPhone only shows the countdown.
@@ -94,8 +194,25 @@ enum MealReminderAlarm {
             let onBGCard = MealCountdown.onBGCard
             let ringsAsAlarm = await schedule(record, fireDate: fireDate, onBGCard: onBGCard)
             record.ringsAsAlarm = ringsAsAlarm
-            MealReminderStore.upsert(record, into: &records)
-            MealReminderStore.save(records)
+            // Setting the alarm takes a moment, in which the app may have written, as with LF Hub's
+            // list of the other devices' reminders: the changes go onto the reminders as stored now.
+            var stored = MealReminderStore.load()
+            for index in stored.indices where replaced.contains(stored[index].commandID) && stored[index].endedAt == nil {
+                stored[index].endedAt = now
+            }
+            if let index = stored.firstIndex(where: { $0.commandID == record.commandID }) {
+                guard stored[index].endedAt == nil else {
+                    // Cancelled while its alarm was being set.
+                    stop(record)
+                    MealReminderStore.save(stored)
+                    return Outcome(log: "\(record.minutes) min reminder for the \(record.commandType) not started: it was cancelled meanwhile", note: nil)
+                }
+                stored[index].confirmedAt = record.confirmedAt
+                stored[index].ringsAsAlarm = ringsAsAlarm
+            } else {
+                stored.append(record)
+            }
+            MealReminderStore.save(stored)
             let rings = !ringsAsAlarm ? "a notification"
                 : onBGCard ? "an alarm, counting down on the BG card" : "an alarm with its own countdown card"
             return Outcome(
@@ -118,11 +235,13 @@ enum MealReminderAlarm {
 
     /// Rings `record` at `fireDate`, as an alarm when AlarmKit allows it. Whether it rings as one.
     /// `onBGCard`: the BG card counts it down, so the alarm has no countdown card of its own.
-    private static func schedule(_ record: MealReminderRecord, fireDate: Date, onBGCard: Bool) async -> Bool {
+    /// `anew`: the alarm was just taken off and is set again, so one the system may still list
+    /// is not taken for set.
+    private static func schedule(_ record: MealReminderRecord, fireDate: Date, onBGCard: Bool, anew: Bool = false) async -> Bool {
         let duration = max(fireDate.timeIntervalSinceNow, 1)
         #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
             if #available(iOS 26, *),
-               await scheduleAlarm(record, fireDate: Date().addingTimeInterval(duration), countdownCard: !onBGCard)
+               await scheduleAlarm(record, fireDate: Date().addingTimeInterval(duration), countdownCard: !onBGCard, anew: anew)
             {
                 return true
             }
@@ -176,14 +295,14 @@ enum MealReminderAlarm {
         /// `countdownCard`: AlarmKit's countdown timer, with its own card. Without it a plain
         /// alarm at `fireDate`, which shows nothing until it rings.
         @available(iOS 26, *)
-        private static func scheduleAlarm(_ record: MealReminderRecord, fireDate: Date, countdownCard: Bool) async -> Bool {
+        private static func scheduleAlarm(_ record: MealReminderRecord, fireDate: Date, countdownCard: Bool, anew: Bool) async -> Bool {
             // An extension can read notDetermined after the app was allowed, so only a
             // denial skips the attempt.
             guard AlarmKit.AlarmManager.shared.authorizationState != .denied,
                   let alarmID = MealReminder.alarmID(forCommandID: record.commandID)
             else { return false }
             // Another handler of the same reply set it already.
-            if ((try? AlarmKit.AlarmManager.shared.alarms) ?? []).contains(where: { $0.id == alarmID }) { return true }
+            if !anew, ((try? AlarmKit.AlarmManager.shared.alarms) ?? []).contains(where: { $0.id == alarmID }) { return true }
             let metadata = MealReminderMetadata(carbs: record.carbs, bolus: record.bolus)
             let answer = AnswerMealReminderIntent(commandID: record.commandID)
             let configuration: AlarmKit.AlarmManager.AlarmConfiguration<MealReminderMetadata>
@@ -261,6 +380,10 @@ enum MealReminderAlarm {
     private final class OutcomeBox: @unchecked Sendable {
         var outcome: Outcome?
     }
+
+    private final class FlagBox: @unchecked Sendable {
+        var value = false
+    }
 }
 
 #if canImport(AlarmKit) && !targetEnvironment(macCatalyst)
@@ -281,6 +404,8 @@ enum MealReminderAlarm {
 
         func perform() async throws -> some IntentResult {
             await MealReminderAlarm.answered(commandID: commandID)
+            // LF Hub's own card for this device stops reading Time to eat too, also with the app not on screen.
+            _ = await MealReminderHubReport.send()
             return .result()
         }
     }

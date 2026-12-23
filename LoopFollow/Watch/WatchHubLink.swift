@@ -71,6 +71,11 @@ enum WatchHubLink {
         settings[clientSettingKey] = nil
         settings[criticalAlarmsKey] = nil
         settings[HubCriticalAlerts.allowedKey] = nil
+        // The meal reminders are the iPhone's to tell the hub of: a copy on the watch would go stale.
+        settings[MealCountdown.clientSettingKey] = nil
+        settings[MealReminderSharing.setKey] = nil
+        settings[MealReminderSharing.hiddenKey] = nil
+        settings[MealReminderSharing.alarmsKey] = nil
         if JSONSerialization.isValidJSONObject(settings), let data = try? JSONSerialization.data(withJSONObject: settings) {
             config["hubClientSettings"] = data
         }

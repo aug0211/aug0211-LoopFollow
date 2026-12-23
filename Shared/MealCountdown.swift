@@ -40,9 +40,11 @@ struct MealCountdown: Codable, Hashable {
         self.bolus = bolus
     }
 
-    /// The countdown of a confirmed reminder that was not cancelled, failed or answered.
+    /// The countdown of a confirmed reminder that did not end and was not hidden or answered here.
     init?(record: MealReminderRecord) {
-        guard record.endedAt == nil, record.answeredAt == nil, let dueAt = record.fireDate else { return nil }
+        guard record.endedAt == nil, record.answeredAt == nil, record.hiddenAt == nil,
+              let dueAt = record.fireDate
+        else { return nil }
         self.init(id: record.commandID, dueAt: dueAt, carbs: record.carbs, bolus: record.bolus)
     }
 
@@ -67,9 +69,15 @@ struct MealCountdown: Codable, Hashable {
     /// The reminder to show of `records`: the soonest of those counting down, so a new meal's
     /// countdown is not hidden behind an older Time to eat; else the newest that has rung.
     static func current(records: [MealReminderRecord], now: Date = Date()) -> MealCountdown? {
-        let showing = records.compactMap(MealCountdown.init(record:))
-        return showing.filter { $0.phase(at: now) == .counting }.min { $0.dueAt < $1.dueAt }
-            ?? showing.filter { $0.phase(at: now) == .due }.max { $0.dueAt < $1.dueAt }
+        current(of: records.compactMap(MealCountdown.init(record:)), now: now)
+    }
+
+    /// The one to show of several, by the same rule.
+    static func current(of showing: [MealCountdown], now: Date = Date()) -> MealCountdown? {
+        let counting = showing.filter { $0.phase(at: now) == .counting }
+        if let soonest = counting.min(by: { $0.dueAt < $1.dueAt }) { return soonest }
+        let due = showing.filter { $0.phase(at: now) == .due }
+        return due.max { $0.dueAt < $1.dueAt }
     }
 
     /// The reminder to show, from the reminders in the App Group.
@@ -77,17 +85,32 @@ struct MealCountdown: Codable, Hashable {
         current(records: MealReminderStore.load(now: now), now: now)
     }
 
-    /// What a Live Activity shows for the `meal` its update carries. The reminders in the App
-    /// Group come first, since the app and its notification service extension both keep them:
-    /// a reminder the extension started while the app was not running shows with the next
-    /// update, and one this iPhone knows was cancelled or answered does not show. The update's
-    /// own `meal` stands in when the App Group has no word of it.
+    /// What a Live Activity shows for the `meal` its update carries; the soonest of these shows.
+    ///
+    /// What this device set counts as the App Group has it, since the app and its notification
+    /// service extension both keep it there: a reminder the extension started while the app was
+    /// not running shows with the next update.
+    ///
+    /// What another device set counts only as the update carries it. LF Hub knows when such a
+    /// reminder was withdrawn; this device may not have heard, with LoopFollow closed, and would
+    /// go on counting it down from the App Group.
+    ///
+    /// Either way, one this device knows ended, or hid or answered, does not show.
     static func shown(_ carried: MealCountdown?, now: Date = Date()) -> MealCountdown? {
-        let records = MealReminderStore.load(now: now)
-        if let local = current(records: records, now: now) { return local }
-        guard let carried, carried.phase(at: now) != nil else { return nil }
-        if records.contains(where: { $0.commandID == carried.id }) { return nil }
-        return carried
+        shown(carried, records: MealReminderStore.load(now: now), now: now)
+    }
+
+    static func shown(_ carried: MealCountdown?, records: [MealReminderRecord], now: Date) -> MealCountdown? {
+        var showing = records.filter { !$0.isShared }.compactMap(MealCountdown.init(record:))
+        if let carried {
+            if let known = records.first(where: { $0.commandID == carried.id }) {
+                // Another device's, not hidden, answered or ended here. This device's own is counted above.
+                if known.isShared, MealCountdown(record: known) != nil { showing.append(carried) }
+            } else {
+                showing.append(carried)
+            }
+        }
+        return current(of: showing, now: now)
     }
 
     // MARK: - LF Hub

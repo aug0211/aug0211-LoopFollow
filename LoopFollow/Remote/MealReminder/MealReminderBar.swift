@@ -18,32 +18,38 @@ extension View {
     }
 }
 
-/// The bar above the tabs while a meal reminder counts down: the fork and knife, the amounts
-/// and the countdown; tapping it opens the reminder's card with Cancel. Once it rings it turns
-/// orange and reads Time to eat, with OK.
+/// The bar above the tabs while a meal reminder counts down, whichever of the patient's devices
+/// set it: the fork and knife, the amounts, who set it when another device did, and the
+/// countdown. Tapping it opens the reminder's card, with this device's alarm switch. Once it
+/// rings it turns orange and reads Time to eat, with OK.
 struct MealReminderBar: View {
     @ObservedObject private var center = MealReminderCenter.shared
     @State private var showCard = false
 
     var body: some View {
-        if let meal = center.countdown {
-            Group {
-                if center.countdownDue {
-                    dueBar(meal)
-                } else {
-                    countingBar(meal)
+        // The card's sheet hangs on a view that stays while the bar comes and goes with the
+        // reminders, so the card closes itself when its reminder is gone, and stays closed for
+        // the next one.
+        ZStack {
+            if let meal = center.countdown {
+                Group {
+                    if center.countdownDue {
+                        dueBar(meal)
+                    } else {
+                        countingBar(meal)
+                    }
                 }
+                .padding(.horizontal, 12)
+                // The content above ends with its own margin and the tab bar starts right below, so
+                // the bar sits higher in its slot: as far from the content as from the tab bar.
+                .padding(.top, 2)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .padding(.horizontal, 12)
-            // The content above ends with its own margin and the tab bar starts right below, so
-            // the bar sits higher in its slot: as far from the content as from the tab bar.
-            .padding(.top, 2)
-            .padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .sheet(isPresented: $showCard) {
-                MealReminderCardSheet()
-                    .presentationDetents([.height(220)])
-            }
+        }
+        .sheet(isPresented: $showCard) {
+            MealReminderCardSheet()
+                .presentationDetents([.height(380), .large])
         }
     }
 
@@ -59,10 +65,11 @@ struct MealReminderBar: View {
                     Text("Meal reminder")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    if !meal.summary.isEmpty {
-                        Text(meal.summary)
+                    if !caption(meal).isEmpty {
+                        Text(caption(meal))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -83,7 +90,15 @@ struct MealReminderBar: View {
             .overlay(MealBarOutline())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Meal reminder \(meal.summary). Opens the reminder with Cancel.")
+        .accessibilityLabel("Meal reminder \(caption(meal)). Opens the reminder.")
+    }
+
+    /// "45 g · 2.40 U · Dad": the amounts, and who set it when another device did.
+    private func caption(_ meal: MealCountdown) -> String {
+        var parts: [String] = []
+        if !meal.summary.isEmpty { parts.append(meal.summary) }
+        if let setBy = center.shown?.setBy, !setBy.isEmpty { parts.append(setBy) }
+        return parts.joined(separator: " · ")
     }
 
     private func dueBar(_ meal: MealCountdown) -> some View {
@@ -148,18 +163,18 @@ private struct MealBarOutline: View {
     }
 }
 
-/// The reminder's card from the Remote screen, with Cancel; it closes once the reminder is gone.
+/// The reminder's card from the Remote screen, with this device's alarm switch; it closes once
+/// the reminder is gone from this device.
 private struct MealReminderCardSheet: View {
     @ObservedObject private var center = MealReminderCenter.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            VStack {
-                MealReminderBanner()
-                Spacer(minLength: 0)
+            ScrollView {
+                MealReminderBanner(showsAlarm: true)
+                    .padding()
             }
-            .padding()
             .navigationTitle("Meal reminder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -214,8 +229,8 @@ private struct MealGraphLabel: View {
             } else {
                 Text(timerInterval: Date() ... max(Date(), meal.dueAt), countsDown: true)
                     .monospacedDigit()
-                if meal.carbs > 0 {
-                    Text("· \(Int(meal.carbs.rounded())) g")
+                if MealReminder.shownCarbs(meal.carbs) > 0 {
+                    Text("· \(MealReminder.shownCarbs(meal.carbs)) g")
                 }
             }
         }

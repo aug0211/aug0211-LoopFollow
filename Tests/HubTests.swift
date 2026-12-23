@@ -128,6 +128,7 @@ struct HubModeTests {
         #expect(settings["decimalSeparator"] is String)
         #expect(settings["timeFormat"] is String)
         for key in settings.keys where !["timeZone", "decimalSeparator", "timeFormat"].contains(key) {
+            if key.hasPrefix("lf") || key == "laCard" { continue } // Fork: the fork's own keys, which are no stored settings
             #expect(HubClient.clientSettingKeys.contains(key))
         }
     }

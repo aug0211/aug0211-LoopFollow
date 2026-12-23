@@ -1008,6 +1008,7 @@ final class HubClient {
         HubCriticalAlerts.addClientSettings(to: &settings) // Fork: the alarms the hub sends as critical alerts.
         PagerBadge.addClientSetting(to: &settings) // Fork: whether the hub's badge shows BG or unread pages.
         MealCountdown.addClientSetting(to: &settings) // Fork: the meal reminder the BG card counts down.
+        MealReminderSharing.addClientSettings(to: &settings) // Fork: the meal reminders this device set, hid and rings for.
         CGMCalibrationOpportunity.addClientSetting(to: &settings) // Fork: the newest calibration, for the hub's alarm.
         LACardLook.addClientSetting(to: &settings) // Fork: the Live Activity card's look, for a Mac's BG widget.
         MacWidgetHub.addPushClientSetting(to: &settings) // Fork: a Mac's BG widget's push token.
@@ -1410,6 +1411,7 @@ final class HubClient {
             uploadSoon { try await $0.pushHubSettings() }
         }
         await HubPeople.refresh() // Fork: users' names on Pager's buttons, and their photos, across the app.
+        await keepMealToken() // Fork: for the notification service extension to share a meal reminder.
     }
 
     /// The hub answered 401 to this phone's key: another phone replaced it, an admin
@@ -1962,6 +1964,34 @@ extension HubClient {
         case 304: return nil
         default: throw Self.httpError(code, data)
         }
+    }
+
+    /// Fork: the hub and device key this device's meal token was taken for; nil until it is, each launch.
+    private static var mealTokenFor: String?
+
+    /// Fork: keeps this device's meal token in the App Group, taken once a launch and again for
+    /// another hub (MealReminderHubReport). With it the notification service extension, which
+    /// cannot read the device key, tells LF Hub of a meal reminder Trio confirms while LoopFollow
+    /// is closed. The token reports this device's meal reminders and nothing else. Not on a Mac,
+    /// which has no such extension, nor from a hub that shares no meal reminders.
+    func keepMealToken() async {
+        #if !targetEnvironment(macCatalyst)
+            let base = Storage.shared.hubURL.value
+            guard isConnected, !base.isEmpty, offers("meals") else { return }
+            // The token follows the device key: a phone that joined again takes a new one.
+            let owner = "\(base)#\(deviceKey.value.hashValue)"
+            guard Self.mealTokenFor != owner || !MealReminderHubReport.hasToken(for: base) else { return }
+            struct Token: Decodable { let token: String }
+            do {
+                guard let data = try await optionalData("/v1/device/mealtoken") else { return }
+                let token = try JSONDecoder().decode(Token.self, from: data).token
+                MealReminderHubReport.keep(token: token, hubURL: base)
+                Self.mealTokenFor = owner
+                LogManager.shared.log(category: .hub, message: "Meal reminders are shared through LF Hub also with LoopFollow closed")
+            } catch {
+                LogManager.shared.log(category: .hub, message: "Meal token not fetched: \(error.localizedDescription)", isDebug: true)
+            }
+        #endif
     }
 
     /// The client setting with which a Mac tells the hub it is one.

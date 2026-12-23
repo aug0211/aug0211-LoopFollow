@@ -92,6 +92,7 @@ struct MealReminderSettingsSection: View {
         var text = "Adds \"Remind Me to Eat\" to the Meal screen and to the watch's bolus confirmation. "
             + "The reminder starts when Trio confirms the meal or bolus. One sent from this iPhone rings here and shows on its "
             + "Apple Watch; one sent from the watch rings only on the watch, even when this iPhone isn't with it."
+        text += " With LF Hub, every device on the hub shows the countdown, and each can turn on its own alarm for it."
         guard enabled.value else { return text }
         text += " " + permission.note
         if !MealReminderAlarmPermission.trioCanReply { text += "\n\n" + MealReminderAlarmPermission.noReplyNote }

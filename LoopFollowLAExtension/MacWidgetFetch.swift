@@ -47,7 +47,9 @@ enum MacWidgetFetch {
         }
         if let readings = body.readings { LARecentReadings.merge(readings) }
         _ = body.card?.apply()
-        _ = MealCountdown.keepForMacCard(body.meal)
+        // As the Mac's own reminders have it: one set, hidden or answered here a moment ago may
+        // not have reached the hub yet (MealCountdown.shown).
+        _ = MealCountdown.keepForMacCard(MealCountdown.shown(body.meal))
     }
 
     /// How the fetch ended, for the widget's report (MacWidgetDiagnostics).
