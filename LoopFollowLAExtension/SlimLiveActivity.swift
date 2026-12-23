@@ -1478,7 +1478,9 @@ extension EnvironmentValues {
 
 /// Whether the card is drawn in one color, as a Mac's desktop draws its widgets while another
 /// app is in front: every view then turns white and keeps only how see-through it is. A solid
-/// fill would cover what is on it, so each fill goes or turns faint. Set by `MacStandardCard`.
+/// fill would cover what is on it, so each fill goes or turns faint. Set by `MacStandardCard`,
+/// and by BGWidgetView for the iPhone's Home Screen widget, which the tinted and clear Home
+/// Screen draw the same way.
 private struct LAMonochromeKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -1502,6 +1504,10 @@ extension EnvironmentValues {
 /// system-updated date ranges; the Graph setting turns the graph off.
 struct SmallActivityView: View {
     let snapshot: GlucoseSnapshot
+    /// As the iPhone's Home Screen widget drawn in one color (`laMonochrome`, which BGWidgetView
+    /// sets), the card's solid fill would be a white slab over its own text: the card then draws
+    /// no fill, and shows on the glass the system puts under the widget.
+    @Environment(\.laMonochrome) private var monochrome
 
     var body: some View {
         let s = snapshot
@@ -1529,15 +1535,17 @@ struct SmallActivityView: View {
         .background {
             ZStack {
                 // Out to the edges of the system's card, past any margin it keeps.
-                Group {
-                    SmallMetrics.base
-                    if cardColor {
-                        Rectangle().fill(LACardColor.fullWash(for: s))
+                if !monochrome {
+                    Group {
+                        SmallMetrics.base
+                        if cardColor {
+                            Rectangle().fill(LACardColor.fullWash(for: s))
+                        }
+                        Rectangle().fill(SmallMetrics.sheen)
+                        Rectangle().fill(SmallMetrics.gloss)
                     }
-                    Rectangle().fill(SmallMetrics.sheen)
-                    Rectangle().fill(SmallMetrics.gloss)
+                    .padding(-SmallMetrics.bleed)
                 }
-                .padding(-SmallMetrics.bleed)
 
                 if let readings {
                     // The lower half, under the top row.
@@ -1705,6 +1713,9 @@ private struct SmallSizes {
 private struct SmallGraph: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
+    /// In one color (`laMonochrome`) the fill and the glow are as white as the line over them:
+    /// they are drawn fainter, so the line stands out.
+    @Environment(\.laMonochrome) private var monochrome
 
     private static let window: TimeInterval = 3 * 3600
 
@@ -1715,6 +1726,8 @@ private struct SmallGraph: View {
             let colors = shown.map { LACardColor.loopFollowColor($0.mgdl, unit: unit) }
             let newest = colors[colors.count - 1]
             let points = plot.points
+            // The fill and the glow at their full strength, or fainter in one color.
+            let soft: Double = monochrome ? SmallMetrics.monochromeFill : 1
             ZStack {
                 SmallGuidesShape(low: graphValue(plot.low, unit), high: graphValue(plot.high, unit), unit: unit)
                     .stroke(SmallMetrics.guideColor, style: StrokeStyle(lineWidth: 0.5, dash: [1, 3]))
@@ -1725,11 +1738,11 @@ private struct SmallGraph: View {
                 // only, which CarPlay draws.
                 ZStack {
                     SmallCurveShape(points: points, part: .area)
-                        .fill(Self.along(points, colors) { 0.16 * Self.fade($0) })
+                        .fill(Self.along(points, colors) { 0.16 * soft * Self.fade($0) })
                     SmallCurveShape(points: points, part: .band(SmallMetrics.fillBand))
-                        .fill(Self.along(points, colors) { 0.2 * Self.fade($0) })
+                        .fill(Self.along(points, colors) { 0.2 * soft * Self.fade($0) })
                     SmallCurveShape(points: points, part: .line)
-                        .stroke(Self.along(points, colors) { SmallMetrics.glowOpacity * Self.fade($0) },
+                        .stroke(Self.along(points, colors) { SmallMetrics.glowOpacity * soft * Self.fade($0) },
                                 style: StrokeStyle(lineWidth: SmallMetrics.glowLineWidth, lineCap: .round, lineJoin: .round))
                     SmallCurveShape(points: points, part: .line)
                         .stroke(Self.along(points, colors) { 0.15 + 0.85 * Self.fade($0) },
@@ -1929,6 +1942,9 @@ private enum SmallMetrics {
     static let glowOpacity: Double = 0.2
     /// How deep under the line its fill is stronger.
     static let fillBand: CGFloat = 10
+    /// How much of the graph's fill and glow is left in one color (`laMonochrome`): what the
+    /// lock screen graph's fill keeps on a Mac.
+    static let monochromeFill: Double = 0.35
     /// The dot on the newest reading.
     static let haloRadius: CGFloat = 6.5
     static let dotRadius: CGFloat = 3.4
@@ -1966,11 +1982,16 @@ private enum SmallMetrics {
 /// and a brighter hairline edge. Plain colors, since a real glass effect needs a live blur.
 private struct SmallGlass: View {
     var tint: Color?
+    /// In one color (`laMonochrome`) a tint would be a near solid pill over its own text, and
+    /// the shine only thickens the fill: the pill keeps its faint fill and its edge.
+    @Environment(\.laMonochrome) private var monochrome
 
     var body: some View {
         ZStack {
-            Capsule().fill(tint ?? SmallMetrics.glassFill)
-            Capsule().fill(SmallMetrics.glassShine)
+            Capsule().fill(monochrome ? SmallMetrics.glassFill : (tint ?? SmallMetrics.glassFill))
+            if !monochrome {
+                Capsule().fill(SmallMetrics.glassShine)
+            }
             Capsule().strokeBorder(SmallMetrics.glassEdge, lineWidth: SmallMetrics.glassEdgeWidth)
         }
     }

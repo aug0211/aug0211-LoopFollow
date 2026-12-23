@@ -182,6 +182,9 @@ struct BGWidgetView: View {
     let entry: BGWidgetEntry
 
     @Environment(\.widgetFamily) private var family
+    /// Fork: the tinted and clear Home Screen draw the widget in one color, as a Mac's desktop
+    /// does: the card then goes without its fills (`laMonochrome`).
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         if BGWidgetSnapshot.onMac {
@@ -222,7 +225,9 @@ struct BGWidgetView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(entry.isOld ? 0.5 : 1)
             default:
+                // Set here, not in the card: CarPlay and the watch Smart Stack show it as it is.
                 SmallActivityView(snapshot: s)
+                    .environment(\.laMonochrome, renderingMode != .fullColor)
                     .opacity(entry.isOld ? 0.55 : 1)
             }
         } else {
