@@ -71,6 +71,9 @@ struct MealCountdownPill: View {
 
     let meal: MealCountdown
     var fit: Fit = .full
+    /// On a Mac's desktop drawn in one color (`laMonochrome`) a filled pill would cover its own
+    /// text: it keeps its outline and goes without the fill.
+    @Environment(\.laMonochrome) private var monochrome
 
     var body: some View {
         let due = meal.phase() == .due
@@ -86,14 +89,18 @@ struct MealCountdownPill: View {
             }
         }
         .font(.system(size: fit.fontSize, weight: due ? .bold : .semibold))
-        .foregroundStyle(due ? Color.black : MealCountdownLA.lightOrange)
+        .foregroundStyle(due && !monochrome ? Color.black : MealCountdownLA.lightOrange)
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(due ? MealCountdownLA.orange : MealCountdownLA.pillFill))
+        .background {
+            if !monochrome {
+                Capsule().fill(due ? MealCountdownLA.orange : MealCountdownLA.pillFill)
+            }
+        }
         .overlay {
-            if !due {
+            if !due || monochrome {
                 Capsule().strokeBorder(MealCountdownLA.orange, lineWidth: 1.5)
             }
         }

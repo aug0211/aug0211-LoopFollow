@@ -437,16 +437,17 @@ private struct SlimCompactLeadingView: View {
                 .font(.system(size: 14))
         } else {
             let slot = LAAppGroupSettings.slimDynamicIslandSlots()[0]
-            let limit = SlimIslandFit.leadingLimit()
-            let form = SlimCompactForm.all(arrow: LAAppGroupSettings.slimCompactArrow()).first {
-                SlimIslandFit.width(slimCompactLeadingString(snapshot, slot, $0, reduced: reduced, stale: stale)) <= limit
-            } ?? .glucoseOnly
-            // iOS widens the island rather than offer less room, so the measured form
-            // goes first. The BG alone backs it up should iOS ever offer less.
-            ViewThatFits(in: .horizontal) {
-                text(slot, form)
-                text(slot, .glucoseOnly)
+            let forms = SlimCompactForm.all(arrow: LAAppGroupSettings.slimCompactArrow())
+            let fit = SlimIslandFit.choose(from: forms, limit: SlimIslandFit.leadingLimit()) {
+                SlimIslandFit.width(slimCompactLeadingString(snapshot, slot, $0, reduced: reduced, stale: stale))
             }
+            // One text at its own width, as the right side has, which iOS sizes the island to.
+            // With a second, narrower text to fall back on (ViewThatFits) the island had two
+            // widths to choose from, and a screenshot had it showing the BG alone, cut at the
+            // island's own edge. The gap keeps the text clear of the camera.
+            text(slot, fit.form)
+                .fixedSize()
+                .padding(.trailing, fit.gap)
         }
     }
 
@@ -455,7 +456,7 @@ private struct SlimCompactLeadingView: View {
         let text = slimCompactLeadingText(snapshot, slot, form, reduced: reduced, stale: stale)
         Group {
             if form.value, slot.ticks {
-                // Sized by a stand-in so ViewThatFits measures the real width.
+                // Sized by a stand-in, so the island gets the real width.
                 SizedByTemplate(text: text,
                                 template: slimCompactLeadingText(snapshot, slot, form, reduced: reduced, template: true,
                                                                  stale: stale),
@@ -492,7 +493,8 @@ private struct SlimCompactTrailingView: View {
 #endif
 
 /// One way to write the compact island's left side. Text never shrinks: when it
-/// doesn't fit, the arrow goes first, then the parentheses, then the value.
+/// doesn't fit, the arrow goes first, then the parentheses, then the gap kept
+/// before the camera (`SlimIslandFit.cameraGap`), then the value.
 private struct SlimCompactForm {
     var arrow = false
     var value = true
@@ -554,8 +556,31 @@ private func islandDelta(_ s: GlucoseSnapshot) -> (text: Text, string: String) {
 /// and an island reaching about 4 pt further left hid it. The limit follows the
 /// clock's width ("12:00" is wider than "2:20"), gains half of any extra screen
 /// width and keeps half a point to spare.
+///
+/// Later screenshots of that iPhone had the left side's last character cut at the
+/// camera, with the clock in view and the island wide enough for the text: iOS drew
+/// the text 2 to 3 pt further right than the room it had sized for it ("151 (+2)",
+/// "70 (-9)" and "170 -15" alike), which left that much more at the island's outer
+/// end than the right side has. So the text keeps `cameraGap` free at its camera end.
 private enum SlimIslandFit {
     private static let clockFont = UIFont.systemFont(ofSize: 17, weight: .semibold)
+
+    /// Kept free between the left side's text and the camera, and counted in its width.
+    static let cameraGap: CGFloat = 4
+
+    /// The widest of `forms` (widest first) that fits in `limit` with `cameraGap`, and the gap
+    /// it keeps. Where no form with the value does, the narrowest of them that fits without the
+    /// whole gap is kept, with what is left of it: a character shaved at the camera says more
+    /// than no value. Else the BG alone. Text and gap together never pass `limit`.
+    static func choose(from forms: [SlimCompactForm], limit: CGFloat,
+                       width: (SlimCompactForm) -> CGFloat) -> (form: SlimCompactForm, gap: CGFloat)
+    {
+        if let roomy = forms.first(where: { $0.value && width($0) + cameraGap <= limit }) {
+            return (roomy, cameraGap)
+        }
+        let tight = forms.last(where: { $0.value && width($0) <= limit }) ?? .glucoseOnly
+        return (tight, min(cameraGap, max(limit - width(tight), 0)))
+    }
 
     static func width(_ string: String, _ font: UIFont = SlimMetrics.islandUIFont) -> CGFloat {
         (string as NSString).size(withAttributes: [.font: font]).width
@@ -712,12 +737,14 @@ private struct SlimExpandedBottomView: View {
 /// Full-width sparkline under the Standard card's top row, when Graph is on.
 struct StandardGraphRow: View {
     let snapshot: GlucoseSnapshot
+    /// In the Mac's BG widget, which keeps its own heights.
+    var onMac = false
 
     var body: some View {
         if LAAppGroupSettings.lockScreenGraph() {
             LoopFollowSparkline(readings: slimGraphReadings(snapshot), unit: snapshot.unit)
                 .frame(maxWidth: .infinity)
-                .frame(height: StandardMetrics.graphHeight(snapshot))
+                .frame(height: StandardMetrics.graphHeight(snapshot, onMac: onMac))
         }
     }
 }
@@ -786,6 +813,8 @@ private func graphValue(_ mgdl: Double, _ unit: GlucoseSnapshot.Unit) -> Double 
 private struct LoopFollowSparkline: View {
     let readings: [LARecentReadings.Reading]
     let unit: GlucoseSnapshot.Unit
+    /// In one color the fill under the line is as white as the line: it is drawn fainter.
+    @Environment(\.laMonochrome) private var monochrome
 
     private static let window: TimeInterval = 3 * 3600
     private static let topInset: CGFloat = 7
@@ -868,6 +897,7 @@ private struct LoopFollowSparkline: View {
                     Self.area(screen, bottom: Self.topInset + chartH)
                         .fill(fill)
                         .mask(LinearGradient(colors: [.white, .white.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                        .opacity(monochrome ? 0.35 : 1)
                     curve.stroke(glow, style: StrokeStyle(lineWidth: 8.5, lineCap: .round, lineJoin: .round))
                     curve.stroke(thin, style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round))
                     curve.stroke(bold, style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
@@ -1174,10 +1204,22 @@ private enum SlimFormat {
 
 // MARK: - Standard style
 
-/// The Standard card's measurements. It may be at most 160 pt tall: 8 top, 75 for the grid
-/// (the BG and the time under it take less), 6, the graph and 8 bottom leave 63 for the graph.
+/// The Standard card's measurements. It may be at most 160 pt tall: 11 top, 75 for the grid
+/// (the BG and the time under it take less), 6, the graph and 8 bottom leave 60 for the graph.
 enum StandardMetrics {
-    static let topPadding: CGFloat = 8
+    /// Above the top row on the lock screen: its labels then start about as far from the card's
+    /// top edge as its text does from the sides (13 pt and 14 pt). At 8 they were 10 pt from it.
+    static let topPadding: CGFloat = 11
+    /// The Mac's BG widget is shorter than the lock screen's card, and keeps its top row higher.
+    static let macTopPadding: CGFloat = 8
+    /// The graph's height with nothing under it: on the lock screen 2 pt under what is left
+    /// for it. The Mac's widget keeps its 60.
+    static let graphFull: CGFloat = 58
+    static let macGraphFull: CGFloat = 60
+    /// The graph's least height, with the CGM line and the override strip both under it. The
+    /// lock screen's is 3 less than the Mac's, as much as its top padding is more.
+    static let graphLeast: CGFloat = 17
+    static let macGraphLeast: CGFloat = 20
     static let gridRowSpacing: CGFloat = 4
     /// Between the grid's columns, each as wide as its widest value.
     static let gridColumnSpacing: CGFloat = 12
@@ -1219,13 +1261,13 @@ enum StandardMetrics {
         return bounds.isEmpty || !bounds.minX.isFinite ? 0 : bounds.minX
     }
 
-    /// 60 pt, a little to spare; 27 less while the override strip shows, and 22 less while
-    /// the CGM line shows.
-    static func graphHeight(_ s: GlucoseSnapshot) -> CGFloat {
-        var height: CGFloat = 60
+    /// The graph's full height; 27 less while the override strip shows, and 22 less while the
+    /// CGM line shows, down to its least.
+    static func graphHeight(_ s: GlucoseSnapshot, onMac: Bool = false) -> CGFloat {
+        var height = onMac ? macGraphFull : graphFull
         if SlimAdjustments(snapshot: s).isActive { height -= 27 }
         if s.cgmSensorState != nil { height -= 22 }
-        return max(height, 20)
+        return max(height, onMac ? macGraphLeast : graphLeast)
     }
 }
 
@@ -1367,6 +1409,8 @@ struct StandardDeltaText: View {
 /// while an override is on. The time since the reading is under the BG (StandardTimer).
 struct StandardFooter: View {
     let snapshot: GlucoseSnapshot
+    /// In one color the purple would be a solid bar over its own text.
+    @Environment(\.laMonochrome) private var monochrome
 
     static func isShown(_ s: GlucoseSnapshot) -> Bool {
         SlimAdjustments(snapshot: s).isActive
@@ -1386,7 +1430,7 @@ struct StandardFooter: View {
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: SlimMetrics.stripCornerRadius, style: .continuous)
-                .fill(adjustments.overrideName != nil ? SlimMetrics.overrideFill : SlimMetrics.barFill)
+                .fill(adjustments.overrideName != nil && !monochrome ? SlimMetrics.overrideFill : SlimMetrics.barFill)
         )
     }
 }
@@ -1429,6 +1473,20 @@ extension EnvironmentValues {
     var laActivityStale: Bool {
         get { self[LAActivityStaleKey.self] }
         set { self[LAActivityStaleKey.self] = newValue }
+    }
+}
+
+/// Whether the card is drawn in one color, as a Mac's desktop draws its widgets while another
+/// app is in front: every view then turns white and keeps only how see-through it is. A solid
+/// fill would cover what is on it, so each fill goes or turns faint. Set by `MacStandardCard`.
+private struct LAMonochromeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var laMonochrome: Bool {
+        get { self[LAMonochromeKey.self] }
+        set { self[LAMonochromeKey.self] = newValue }
     }
 }
 
@@ -2026,16 +2084,44 @@ private func laDynamicColor(_ bg: Double) -> Color {
 /// the reading with the meal countdown beside it, the grid, the graph, the CGM state, the override
 /// and temp target strip, and Not Looping. A widget has no activity background tint, so the card
 /// draws its own, as the CarPlay and Smart Stack card does.
+///
+/// While another app is in front, and always with the monochrome widget style, the desktop draws
+/// its widgets in one color on its own glass: every view turns white and keeps only how
+/// see-through it is. The card's solid fill would then be a white slab over all of it, so in
+/// that mode the card draws no fill of its own and its parts go without theirs
+/// (`laMonochrome`); the text and the graph show on the desktop's glass, as Apple's widgets do.
 struct MacStandardCard: View {
     let snapshot: GlucoseSnapshot
     let meal: MealCountdown?
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
+        let monochrome = renderingMode != .fullColor
+        card
+            // In one color Not Looping has no red to cover the card with, so the card makes way for it.
+            .opacity(monochrome && snapshot.isNotLooping ? 0 : 1)
+            .background {
+                if !monochrome { cardFill }
+            }
+            .overlay {
+                if !monochrome {
+                    ContainerRelativeShape().stroke(Color.white.opacity(0.20), lineWidth: 1)
+                }
+            }
+            .overlay {
+                if snapshot.isNotLooping { notLooping(filled: !monochrome) }
+            }
+            .environment(\.laMonochrome, monochrome)
+    }
+
+    /// The card's rows, as on the lock screen.
+    private var card: some View {
         let s = snapshot
-        VStack(spacing: 6) {
+        return VStack(spacing: 6) {
             StandardTopRow(snapshot: s, slots: LAAppGroupSettings.slots(), meal: s.isNotLooping ? nil : meal)
 
-            StandardGraphRow(snapshot: s)
+            StandardGraphRow(snapshot: s, onMac: true)
 
             if let sensorState = s.cgmSensorState {
                 Text("CGM: \(sensorState)")
@@ -2053,44 +2139,47 @@ struct MacStandardCard: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, 14)
-        .padding(.top, StandardMetrics.topPadding)
+        .padding(.top, StandardMetrics.macTopPadding)
         .padding(.bottom, 8)
-        .background {
-            Group {
-                SmallMetrics.base
-                if LAAppGroupSettings.cardColor() {
-                    Rectangle().fill(LACardColor.fullWash(for: s))
-                }
-                Rectangle().fill(SmallMetrics.sheen)
-                Rectangle().fill(SmallMetrics.gloss)
+    }
+
+    /// The card's own colors, in place of an activity's background tint.
+    private var cardFill: some View {
+        Group {
+            SmallMetrics.base
+            if LAAppGroupSettings.cardColor() {
+                Rectangle().fill(LACardColor.fullWash(for: snapshot))
             }
-            .padding(-SmallMetrics.bleed)
+            Rectangle().fill(SmallMetrics.sheen)
+            Rectangle().fill(SmallMetrics.gloss)
         }
-        .overlay(ContainerRelativeShape().stroke(Color.white.opacity(0.20), lineWidth: 1))
-        .overlay {
-            if s.isNotLooping {
-                ZStack {
-                    ContainerRelativeShape()
-                        .fill(Color(uiColor: UIColor.systemRed).opacity(0.85))
+        .padding(-SmallMetrics.bleed)
+    }
 
-                    VStack(spacing: 4) {
-                        Text("Not Looping")
-                            .font(.system(size: 20, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .tracking(1.5)
+    /// Not Looping over the card: on red, or alone where the card is drawn in one color.
+    private func notLooping(filled: Bool) -> some View {
+        ZStack {
+            if filled {
+                ContainerRelativeShape()
+                    .fill(Color(uiColor: UIColor.systemRed).opacity(0.85))
+            }
 
-                        if let sensorState = s.cgmSensorState {
-                            Text("CGM: \(sensorState)")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.8)
-                                .multilineTextAlignment(.center)
-                        }
-                    }
-                    .padding(.horizontal, 12)
+            VStack(spacing: 4) {
+                Text("Not Looping")
+                    .font(.system(size: 20, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .tracking(1.5)
+
+                if let sensorState = snapshot.cgmSensorState {
+                    Text("CGM: \(sensorState)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
                 }
             }
+            .padding(.horizontal, 12)
         }
     }
 }
