@@ -60,6 +60,25 @@ struct CGMCalibrationSharingTests {
         #expect(CGMCalibrationSharing.records(from: Data("{\"calibrations\":[]}".utf8), mmol: false) == [])
     }
 
+    @Test("status changes and the sender's warnings travel with a calibration")
+    func historyAndWarnings() throws {
+        var mine = own("a", minutesAgo: 50)
+        mine.flags = [CGMCalibrationFlag(id: "changing", title: "BG is changing", detail: "It moved 12 in 15 min.", blocks: false)]
+        mine.events[2] = CGMCalibrationEvent(status: .accepted, at: mine.events[2].at, reason: "taken", local: false)
+        var listed = CGMCalibrationSharing.list(records: [mine], now: now)
+        #expect((listed[0]["events"] as? [[String: Any]])?.count == 3)
+        #expect((listed[0]["flags"] as? [[String: Any]])?.first?["title"] as? String == "BG is changing")
+        listed[0]["by"] = "Mom"
+        let data = try JSONSerialization.data(withJSONObject: ["calibrations": listed])
+        let back = try #require(CGMCalibrationSharing.records(from: data, mmol: false)?.first)
+        #expect(back.events == mine.events)
+        #expect(back.flags == mine.flags)
+        #expect(back.status == .accepted)
+        #expect(back.reason == "taken")
+        #expect(back.queuedAt == mine.queuedAt)
+        #expect(back.sentBy == "Mom")
+    }
+
     @Test("a device's own record leads; the others' join it in order of time")
     func joined() throws {
         let mine = own("a", minutesAgo: 50)
