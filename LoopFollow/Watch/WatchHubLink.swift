@@ -76,6 +76,7 @@ enum WatchHubLink {
         settings[MealReminderSharing.setKey] = nil
         settings[MealReminderSharing.hiddenKey] = nil
         settings[MealReminderSharing.alarmsKey] = nil
+        settings[CGMCalibrationSharing.key] = nil
         if JSONSerialization.isValidJSONObject(settings), let data = try? JSONSerialization.data(withJSONObject: settings) {
             config["hubClientSettings"] = data
         }

@@ -1010,6 +1010,7 @@ final class HubClient {
         MealCountdown.addClientSetting(to: &settings) // Fork: the meal reminder the BG card counts down.
         MealReminderSharing.addClientSettings(to: &settings) // Fork: the meal reminders this device set, hid and rings for.
         CGMCalibrationOpportunity.addClientSetting(to: &settings) // Fork: the newest calibration, for the hub's alarm.
+        CGMCalibrationSharing.addClientSetting(to: &settings) // Fork: this device's calibrations, for the other devices.
         LACardLook.addClientSetting(to: &settings) // Fork: the Live Activity card's look, for a Mac's BG widget.
         MacWidgetHub.addPushClientSetting(to: &settings) // Fork: a Mac's BG widget's push token.
         addPlatform(to: &settings) // Fork: a Mac says so.

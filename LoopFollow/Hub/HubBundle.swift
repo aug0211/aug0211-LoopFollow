@@ -26,6 +26,7 @@ final class HubBundle {
         case pager // Fork: Pager's conversations changed; the open app reads them again at once.
         case people // Fork: a user's name or photo changed; the open app reads the users again at once.
         case meals // Fork: the meal reminders the patient's devices set, for every device to show.
+        case calibrations // Fork: the CGM calibrations the patient's devices sent, for every device to show.
 
         /// The task whose fetch reads this part.
         var task: TaskID? {
@@ -35,7 +36,7 @@ final class HubBundle {
             case .devicestatus: return .deviceStatus
             case .treatments, .sage, .cage, .iage: return .treatments
             case .dbsize: return .dbSize
-            case .pager, .people, .meals: return nil // Fork
+            case .pager, .people, .meals, .calibrations: return nil // Fork
             }
         }
     }
@@ -162,6 +163,7 @@ final class HubBundle {
             if changed.contains(.pager) { Task { @MainActor in PhonePagerInbox.shared.load() } } // Fork
             if changed.contains(.people) { Task { @MainActor in await HubPeople.refresh(now: true); PhonePagerInbox.shared.load() } } // Fork
             if changed.contains(.meals), let meals = stored(.meals) { MealReminderCenter.takeShared(meals) } // Fork
+            if changed.contains(.calibrations), let listed = stored(.calibrations) { CGMCalibrationCenter.takeShared(listed) } // Fork
             return changed
         } catch is CancellationError {
             return nil

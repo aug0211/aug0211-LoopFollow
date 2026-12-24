@@ -47,7 +47,7 @@ final class ManualGlucoseEntries {
         abs(entry.date.timeIntervalSince(record.measuredAt)) <= 60 && abs(entry.mgdl - record.glucose) <= 1
     }
 
-    /// The finger sticks to draw as BG checks: those no calibration of this phone made, and that no
+    /// The finger sticks to draw as BG checks: those no calibration made, and that no
     /// BG Check treatment already shows.
     func dots(besides bgChecks: [ShareGlucoseData], calibrations: [CGMCalibrationRecord]) -> [ShareGlucoseData] {
         entries
@@ -95,8 +95,10 @@ enum CGMCalibrationRecords {
 final class CGMCalibrationCenter: ObservableObject {
     static let shared = CGMCalibrationCenter()
 
-    /// Every calibration kept, oldest first.
+    /// Every calibration this device sent that is kept, oldest first.
     @Published private(set) var records: [CGMCalibrationRecord] = []
+    /// The calibrations LF Hub lists that other devices sent.
+    @Published private(set) var others: [CGMCalibrationRecord] = []
 
     /// Replies still in Notification Center this recent are read again when the app opens.
     private static let replyLookback: TimeInterval = 2 * 3600
@@ -211,9 +213,8 @@ final class CGMCalibrationCenter: ObservableObject {
         }
         if stored != records {
             records = stored
-            CGMCalibrationRecords.current = stored
-            MainViewController.shared?.chartModel.rebuild()
-            // HubClient uploads the client settings, with the newest calibration, when they differ from the last it sent.
+            publish()
+            // HubClient uploads the client settings, with this device's calibrations, when they differ from the last it sent.
             NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
         }
         overdueTimer?.invalidate()
@@ -225,7 +226,28 @@ final class CGMCalibrationCenter: ObservableObject {
         }
     }
 
+    /// This device's calibrations and the others', for the graph, the alarm and the details page.
+    private func publish() {
+        let all = CGMCalibrationSharing.joined(own: records, others: others)
+        guard all != CGMCalibrationRecords.current else { return }
+        CGMCalibrationRecords.current = all
+        MainViewController.shared?.chartModel.rebuild()
+    }
+
+    /// LF Hub's list of the calibrations the patient's devices sent, from its bundle: those other
+    /// devices sent show here as calibrations too.
+    nonisolated static func takeShared(_ data: Data) {
+        Task { @MainActor in
+            let center = CGMCalibrationCenter.shared
+            guard let listed = CGMCalibrationSharing.records(from: data, mmol: Storage.shared.units.value != "mg/dL"),
+                  listed != center.others
+            else { return }
+            center.others = listed
+            center.publish()
+        }
+    }
+
     func record(_ commandID: String) -> CGMCalibrationRecord? {
-        records.first { $0.commandID == commandID }
+        records.first { $0.commandID == commandID } ?? others.first { $0.commandID == commandID }
     }
 }
