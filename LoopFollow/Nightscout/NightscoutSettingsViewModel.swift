@@ -441,6 +441,11 @@ class NightscoutSettingsViewModel: ObservableObject {
     }
 
     private func updateWebSocketStatus() {
+        // Fork: in LF Hub mode the hub follows Nightscout and sends the updates; no socket is opened.
+        if HubClient.shared.isHubMode {
+            webSocketStatus = "Not used with LF Hub"
+            return
+        }
         switch NightscoutSocketManager.shared.connectionState {
         case .disconnected: webSocketStatus = "Disconnected"
         case .connecting: webSocketStatus = "Connecting..."

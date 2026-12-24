@@ -191,14 +191,12 @@ struct BGReadingDetailView: View {
 /// Dexcom Share's copy included) and keeps it out of LoopFollow's own readings.
 enum BGReadingDeletion {
     enum Failure: LocalizedError {
-        case notInNightscout
         case notAllowed
         case stillThere
         case failed(Int)
 
         var errorDescription: String? {
             switch self {
-            case .notInNightscout: "Nightscout has no reading at that time. A reading only Dexcom has can't be deleted."
             case .notAllowed: "This Nightscout token can't delete readings. It needs a role that may delete entries, such as admin."
             case .stillThere: "Nightscout still has the reading."
             case let .failed(code): "Nightscout answered \(code)."
@@ -236,17 +234,29 @@ enum BGReadingDeletion {
     static func delete(at date: Date) async throws {
         let jwt = try await NightscoutUtils.retrieveJWTToken()
         let ids = try await entryIDs(near: date, jwt: jwt)
-        guard !ids.isEmpty else { throw Failure.notInNightscout }
+        // With none there, Nightscout no longer has it (an earlier try deleted it) or never did
+        // (Dexcom only): it still comes off this device and, through LF Hub, off the others.
         for id in ids {
             let code = try await send("DELETE", path: "/api/v1/entries/\(id)", jwt: jwt).code
             if code == 401 || code == 403 { throw Failure.notAllowed }
             guard (200 ..< 300).contains(code) else { throw Failure.failed(code) }
         }
-        guard try await entryIDs(near: date, jwt: jwt).isEmpty else { throw Failure.stillThere }
+        if !ids.isEmpty {
+            // Nightscout can go on listing an entry for a moment after it took the delete, so
+            // it is asked a few times before the delete counts as failed.
+            var gone = false
+            for attempt in 0 ..< 5 where !gone {
+                if attempt > 0 { try await Task.sleep(nanoseconds: 1_500_000_000) }
+                gone = try await entryIDs(near: date, jwt: jwt).isEmpty
+            }
+            guard gone else { throw Failure.stillThere }
+        }
 
         DeletedReadings.add(date)
         LogManager.shared.log(category: .nightscout,
-                              message: "BG reading at \(date) deleted from Nightscout (\(ids.count) entr\(ids.count == 1 ? "y" : "ies"))")
+                              message: ids.isEmpty
+                                  ? "BG reading at \(date): Nightscout has none there; kept off this device"
+                                  : "BG reading at \(date) deleted from Nightscout (\(ids.count) entr\(ids.count == 1 ? "y" : "ies"))")
         if HubClient.shared.isConnected {
             do {
                 try await HubClient.shared.readingDeleted(at: date)
