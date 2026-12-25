@@ -40,6 +40,7 @@ struct TrioRemoteControlView: View {
                 CommandButtonView(command: "Profiles", iconName: "arrow.triangle.2.circlepath", destination: TherapyProfilesView(remote: .trio), color: RemoteCommandColor.profiles, compact: true)
                     .padding(.horizontal)
             }
+            SensorSwapBar() // Fork: CGM Sensors, when Trio accepts swap_sensor and names the Dexcom G6 sensors it reads
         }
         .padding(.bottom, 16)
         .ignoresSafeArea(.keyboard) // Fork: a keyboard in Pager's sheet must not shrink Pager away, closing the sheet

@@ -18,12 +18,13 @@ enum TRCCommandType: String, Encodable {
     case saveScheduledSwitches = "save_scheduled_switches"
     case calibrate // Fork: remote CGM calibration
     case setSmoothing = "set_smoothing" // Fork: Trio's glucose smoothing on or off
+    case swapSensor = "swap_sensor" // Fork: loop from the backup Dexcom G6 sensor
 
     /// One collapse id per command.
     var usesCommandIDAsCollapseID: Bool {
         switch self {
         case .editMeal, .deleteMeal, .switchProfile, .saveProfile, .deleteProfile, .saveScheduledSwitches: return true
-        case .calibrate, .setSmoothing: return true // Fork
+        case .calibrate, .setSmoothing, .swapSensor: return true // Fork
         default: return false
         }
     }
@@ -44,6 +45,7 @@ enum TRCCommandType: String, Encodable {
         case .saveScheduledSwitches: return "Save Scheduled Switches"
         case .calibrate: return "CGM Calibration" // Fork
         case .setSmoothing: return "Smooth Glucose" // Fork
+        case .swapSensor: return "CGM Sensor Swap" // Fork
         }
     }
 }

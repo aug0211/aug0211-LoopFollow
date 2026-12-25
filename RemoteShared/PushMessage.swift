@@ -61,6 +61,8 @@ struct CommandPayload: Encodable {
     var measuredAt: TimeInterval?
     /// Fork: `set_smoothing`: whether Trio smooths glucose.
     var enabled: Bool?
+    /// Fork: `swap_sensor`: the transmitter to end up looping from, so a repeat changes nothing.
+    var transmitter: String?
 
     var apnsCollapseID: String {
         if commandType.usesCommandIDAsCollapseID, let commandID {
@@ -94,5 +96,6 @@ struct CommandPayload: Encodable {
         case calibrationGlucose = "calibration_glucose" // Fork
         case measuredAt = "measured_at" // Fork
         case enabled // Fork
+        case transmitter // Fork
     }
 }

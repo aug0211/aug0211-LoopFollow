@@ -1,0 +1,136 @@
+// LoopFollow
+// TrioSensors.swift
+
+// Fork-only: the Dexcom G6 sensors Trio reads. With two transmitters Trio loops from one and keeps the
+// other as a backup. Its devicestatus says which is which (openaps.cgmSensors), the swap_sensor command
+// changes them over, and Trio's reply to it carries the two sensors after the command. Trio writes the
+// Nightscout note for a swap itself.
+
+import Foundation
+
+/// openaps.cgmSensors of a Trio devicestatus. Trio leaves the object out for any CGM but a Dexcom G6 it
+/// reads itself: without it the swap is not available.
+struct TrioSensors: Codable, Equatable {
+    /// Transmitter ID of the sensor Trio loops from.
+    let active: String
+    /// When it took over from the other sensor; nil when it never did.
+    var activeSince: Date?
+    /// Transmitter ID of the second sensor; nil when Trio reads one sensor.
+    var backup: String?
+    /// Whether the backup has a current reading. Trio refuses the swap without one.
+    var backupReady = false
+    /// The backup's last reading, in mg/dL, and its time; nil without a current reading.
+    var backupGlucose: Int?
+    var backupDate: Date?
+}
+
+extension TrioSensors {
+    /// Reads the object as Trio uploads it; nil when it is absent or names no transmitter to loop from.
+    init?(json: Any?) {
+        guard let object = json as? [String: Any], let active = Self.transmitterID(object["active"]) else { return nil }
+        // A backup that is the active transmitter is none.
+        guard let backup = Self.transmitterID(object["backup"]), !Self.same(backup, active) else {
+            self.init(active: active, activeSince: Self.date(object["activeSince"]))
+            return
+        }
+        var glucose: Int?
+        if let value = object["backupGlucose"] as? Double, value > 0 { glucose = Int(value.rounded()) }
+        self.init(
+            active: active,
+            activeSince: Self.date(object["activeSince"]),
+            backup: backup,
+            backupReady: object["backupReady"] as? Bool ?? false,
+            backupGlucose: glucose,
+            backupDate: Self.date(object["backupDate"])
+        )
+    }
+
+    /// A transmitter ID as written, without the space around it; nil when there is none.
+    static func transmitterID(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// Transmitter IDs are the same whatever their case, as Trio compares them.
+    static func same(_ one: String?, _ other: String?) -> Bool {
+        guard let one, let other else { return one == nil && other == nil }
+        return one.caseInsensitiveCompare(other) == .orderedSame
+    }
+
+    /// An ISO 8601 date as Trio and Nightscout write it, with or without fractions of a second.
+    static func date(_ value: Any?) -> Date? {
+        guard let text = value as? String else { return nil }
+        return fractionalFormatter.date(from: text) ?? plainFormatter.date(from: text)
+    }
+
+    private static let fractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let plainFormatter = ISO8601DateFormatter()
+}
+
+/// What the latest Trio devicestatus says about its sensors, and when Trio uploaded it. Kept across
+/// launches, so the CGM Sensors screen has the last known state before the first devicestatus is read.
+struct TrioSensorsReport: Codable, Equatable {
+    /// Nil when the devicestatus has no cgmSensors: another CGM, or a Trio that does not say.
+    let sensors: TrioSensors?
+    /// When the devicestatus was uploaded; nil when its time is unreadable.
+    let at: Date?
+}
+
+/// Trio's reply to a swap_sensor command: `sensors` is how things stand after it, on a success and on a
+/// refusal alike, and `message` says in Trio's words what it did or why it refused.
+struct SensorSwapReply: Equatable {
+    /// The two sensors after the command.
+    struct Sensors: Equatable {
+        let active: String
+        /// Nil when Trio reads one sensor.
+        let backup: String?
+        /// Whether this command changed the sensor Trio loops from.
+        let swapped: Bool
+    }
+
+    let commandID: String
+    let success: Bool
+    let message: String?
+    let sensors: Sensors?
+    /// When Trio sent the reply, by its own clock; nil when the reply does not say.
+    var at: Date?
+}
+
+extension SensorSwapReply.Sensors {
+    init?(json: Any?) {
+        guard let object = json as? [String: Any], let active = TrioSensors.transmitterID(object["active"]) else { return nil }
+        let backup = TrioSensors.transmitterID(object["backup"])
+        self.init(
+            active: active,
+            backup: TrioSensors.same(backup, active) ? nil : backup,
+            swapped: object["swapped"] as? Bool ?? false
+        )
+    }
+}
+
+extension SensorSwapReply {
+    /// Trio's reply push to a swap_sensor command; nil for any other push.
+    init?(userInfo: [AnyHashable: Any]) {
+        guard userInfo["command_type"] as? String == TRCCommandType.swapSensor.rawValue,
+              let commandID = userInfo["command_id"] as? String, !commandID.isEmpty,
+              let status = userInfo["command_status"] as? String
+        else { return nil }
+        let alert = (userInfo["aps"] as? [String: Any])?["alert"]
+        let text = (alert as? [String: Any])?["body"] as? String ?? alert as? String
+        let body = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sentAt: Date?
+        if let seconds = userInfo["timestamp"] as? Double, seconds > 0 { sentAt = Date(timeIntervalSince1970: seconds) }
+        self.init(
+            commandID: commandID,
+            success: status == "success",
+            message: body?.isEmpty == false ? body : nil,
+            sensors: Sensors(json: userInfo["sensors"]),
+            at: sentAt
+        )
+    }
+}

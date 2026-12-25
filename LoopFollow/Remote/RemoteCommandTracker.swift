@@ -111,6 +111,7 @@ final class RemoteCommandTracker: ObservableObject {
     @discardableResult
     func handleNotification(userInfo: [AnyHashable: Any]) -> Bool {
         SmoothingRemote.shared.noteReply(userInfo) // Fork: the Smooth Glucose reply carries Trio's setting
+        SensorSwapRemote.shared.noteReply(userInfo) // Fork: the sensor swap reply carries Trio's two sensors
         guard let resolution = trioAcks.resolution(for: userInfo)
             ?? LoopCarbAckAdapter.resolution(for: userInfo)
             ?? LoopProfileAckAdapter.resolution(for: userInfo, pendingKeys: pendingKeys)

@@ -290,6 +290,37 @@ class PushNotificationManager {
         sendEncryptedCommand(payload: payload, completion: completion)
     }
 
+    /// Fork: makes the backup Dexcom G6 sensor the one Trio loops from. Trio replies with its two sensors
+    /// after the command.
+    func sendSensorSwapPushNotification(transmitter: String, commandID: String, completion: @escaping (Bool, String?) -> Void) {
+        guard let returnNotification = ReturnNotificationInfo.loopFollow() else {
+            completion(false, "Swapping sensors needs LoopFollow's own APNS credentials so Trio can report the result. Configure them in App Settings → APN.")
+            return
+        }
+        let payload = Self.sensorSwapPayload(user: user, transmitter: transmitter, commandID: commandID, returnNotification: returnNotification)
+        sendEncryptedCommand(payload: payload, completion: completion)
+    }
+
+    /// Fork: a swap_sensor command. It names the transmitter to end up looping from, so Trio changes
+    /// nothing when the command arrives twice or Trio already loops from it.
+    static func sensorSwapPayload(
+        user: String,
+        transmitter: String,
+        commandID: String,
+        returnNotification: ReturnNotificationInfo?,
+        now: Date = Date()
+    ) -> CommandPayload {
+        var payload = CommandPayload(
+            user: user,
+            commandType: .swapSensor,
+            timestamp: now.timeIntervalSince1970,
+            commandID: commandID,
+            returnNotification: returnNotification
+        )
+        payload.transmitter = transmitter
+        return payload
+    }
+
     private static let returnNotificationRequiredMessage = "Editing or deleting a meal needs LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
     private static let profileReturnNotificationRequiredMessage = "Profile commands need LoopFollow's own APNS credentials so Trio can confirm the result. Configure them in App Settings → APN."
 
