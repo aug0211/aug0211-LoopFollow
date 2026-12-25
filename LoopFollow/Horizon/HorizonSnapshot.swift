@@ -62,6 +62,11 @@ struct HorizonSnapshot {
     var marks: [Mark] = []
     var lookAhead: Double = 180
     var lookBack: Double = 30
+    /// The tunnel stands at a past time: the road ahead is the loop's path as it was then.
+    var rewind = false
+
+    /// The name of the line of readings that followed a past time.
+    static let actualName = "ACTUAL"
 
     /// The newest reading.
     var current: Double? { past.last?.v }
@@ -126,9 +131,34 @@ struct HorizonSnapshot {
     }
 }
 
+/// What the tunnel needs to stand at a past time: the forecast the loop made on that reading,
+/// and the real now, up to which the readings that followed are known.
+struct HorizonHistory {
+    /// The loop's curves by name: `main` for Loop; `ZT`, `IOB`, `COB` and `UAM` for OpenAPS and Trio.
+    var curves: [String: [HorizonSnapshot.Sample]] = [:]
+    var liveNow: Date
+
+    /// The forecast stored for the loop cycle that ran on the reading at `date`.
+    static func stored(at date: Date, liveNow: Date) -> HorizonHistory {
+        var history = HorizonHistory(liveNow: liveNow)
+        guard let forecast = DeviceStatusHistory.shared.cycle(forReadingAt: date)?.forecast else { return history }
+        let step = DeviceStatusHistorySample.Forecast.step
+        for (name, values) in forecast.curves {
+            var samples: [HorizonSnapshot.Sample] = []
+            for (index, value) in values.enumerated() {
+                let t = (forecast.start + Double(index) * step - date.timeIntervalSince1970) / 60
+                samples.append(HorizonSnapshot.Sample(t: t, v: Double(value)))
+            }
+            history.curves[name] = samples
+        }
+        return history
+    }
+}
+
 extension HorizonSnapshot {
     /// Reads the chart model. `rearMinutes` of history are kept for the rear view; the tunnel
-    /// itself shows `lookBack`.
+    /// itself shows `lookBack`. With a `history`, `now` is a past time: the road ahead is the
+    /// loop's path as it was then, with what happened after as a line of its own.
     static func make(
         model: BGChartModel,
         meal: MealCountdown?,
@@ -136,10 +166,12 @@ extension HorizonSnapshot {
         mealColor: Color,
         now: Date,
         lookAhead: Double,
-        rearMinutes: Double = 180
+        rearMinutes: Double = 180,
+        history: HorizonHistory? = nil
     ) -> HorizonSnapshot {
         var snap = HorizonSnapshot()
         snap.lookAhead = lookAhead
+        snap.rewind = history != nil
         snap.low = model.lowLine
         snap.high = max(model.highLine, model.lowLine + 20)
 
@@ -170,24 +202,54 @@ extension HorizonSnapshot {
             out.sort { $0.t < $1.t }
             return out
         }
-        snap.plan = future(model.prediction)
         let palette = HorizonPalette.day
-        let alternatives: [(String, Color, [BGChartModel.BGPoint])] = [
-            ("IOB", palette.insulin, model.iobPrediction),
-            ("COB", palette.carb, model.cobPrediction),
-            ("UAM", palette.uam, model.uamPrediction),
-            ("ZT", palette.zt, model.ztPrediction),
-        ]
-        for (name, color, points) in alternatives {
-            let samples = future(points)
-            if samples.count >= 2 {
-                snap.alts.append(Alt(color: color, name: name, samples: samples))
+        let colors: [(String, Color)] = [("IOB", palette.insulin), ("COB", palette.carb), ("UAM", palette.uam), ("ZT", palette.zt)]
+        if let history {
+            func then(_ name: String) -> [Sample] {
+                (history.curves[name] ?? []).filter { $0.t > 0 && $0.t <= lookAhead + 30 }
+            }
+            snap.plan = then(DeviceStatusHistorySample.Forecast.loopCurve)
+            for (name, color) in colors {
+                let samples = then(name)
+                if samples.count >= 2 {
+                    snap.alts.append(Alt(color: color, name: name, samples: samples))
+                }
+            }
+        } else {
+            snap.plan = future(model.prediction)
+            let live: [String: [BGChartModel.BGPoint]] = [
+                "IOB": model.iobPrediction,
+                "COB": model.cobPrediction,
+                "UAM": model.uamPrediction,
+                "ZT": model.ztPrediction,
+            ]
+            for (name, color) in colors {
+                let samples = future(live[name] ?? [])
+                if samples.count >= 2 {
+                    snap.alts.append(Alt(color: color, name: name, samples: samples))
+                }
             }
         }
         // Without a main prediction the first alternative is the road, so there is always one
         // when the loop predicts anything.
         if snap.plan.isEmpty, let first = snap.alts.first {
             snap.plan = first.samples
+        }
+        if let history {
+            // What happened after the time shown, up to the real now.
+            var actual: [Sample] = []
+            for point in model.bg where point.date > now && point.date <= history.liveNow {
+                let t = minutes(point.date)
+                if t > lookAhead + 30 { continue }
+                actual.append(Sample(t: t, v: point.value))
+            }
+            actual.sort { $0.t < $1.t }
+            if snap.plan.isEmpty {
+                // No forecast was stored for this reading: the road is what happened.
+                snap.plan = actual
+            } else if actual.count >= 2 {
+                snap.alts.append(Alt(color: palette.text, name: HorizonSnapshot.actualName, samples: actual))
+            }
         }
 
         // The profile's target now.

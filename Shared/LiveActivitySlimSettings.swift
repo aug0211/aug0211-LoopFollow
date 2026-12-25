@@ -19,12 +19,20 @@
         case standard
         /// One row: BG, arrow and a small value on the left; a time and a detail line on the right.
         case slim
+        /// Standard, with the road of the Horizon Home in the graph's place.
+        case horizon
 
         var displayName: String {
             switch self {
             case .standard: "Standard"
             case .slim: "Slim"
+            case .horizon: "Horizon"
             }
+        }
+
+        /// The Standard card: Standard itself, and Horizon, which is that card with the road.
+        var usesStandardCard: Bool {
+            self != .slim
         }
     }
 

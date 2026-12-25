@@ -13,7 +13,7 @@ enum MealCountdownLA {
     /// card counts the reminder down in place of AlarmKit's own card (`MealCountdown.onBGCard`);
     /// the Slim style keeps that card and is left as it is. Not while Not Looping shows.
     static func shown(_ state: GlucoseLiveActivityAttributes.ContentState) -> MealCountdown? {
-        guard LAAppGroupSettings.style() == .standard, !state.snapshot.isNotLooping else { return nil }
+        guard LAAppGroupSettings.style().usesStandardCard, !state.snapshot.isNotLooping else { return nil }
         return MealCountdown.shown(state.meal)
     }
     #endif

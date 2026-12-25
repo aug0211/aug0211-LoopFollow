@@ -213,7 +213,11 @@ private struct LockScreenLiveActivityView: View {
             // Fork: BG, arrow and delta; the divider midway; the grid against the right edge.
             StandardTopRow(snapshot: s, slots: slotConfig, meal: MealCountdownLA.shown(state))
 
-            StandardGraphRow(snapshot: s)
+            if LAAppGroupSettings.style() == .horizon { // Fork: the Horizon style's road, HorizonLiveActivity.swift
+                HorizonRoadRow(snapshot: s, meal: MealCountdownLA.shown(state))
+            } else {
+                StandardGraphRow(snapshot: s)
+            }
             // Fork: the override and temp target are in the bottom strip (StandardFooter).
 
             if let sensorState = s.cgmSensorState {

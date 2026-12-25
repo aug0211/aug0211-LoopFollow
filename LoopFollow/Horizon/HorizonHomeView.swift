@@ -19,6 +19,11 @@ struct HorizonHomeView: View {
 
     @State private var showGarage = false
     @State private var showNight = false
+    /// Looking back: hold on the tunnel, then slide.
+    @StateObject private var rewind = HorizonRewind()
+    /// True while a finger is on the tunnel; falls back when the touch ends or is taken away.
+    @GestureState private var pressing = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private let palette = HorizonPalette.day
 
@@ -28,7 +33,7 @@ struct HorizonHomeView: View {
                 VStack(spacing: 0) {
                     HorizonHeader(palette: palette)
                     HorizonRuleTape(model: chartModel)
-                    scene
+                    scene(width: geo.size.width)
                         .frame(height: sceneHeight(available: geo.size.height))
                     HorizonButtonRow(palette: palette, showGarage: $showGarage, showNight: $showNight)
                         .padding(.horizontal, 12)
@@ -53,7 +58,13 @@ struct HorizonHomeView: View {
                 }
             }
             .refreshable { onRefresh?() }
+            // The page stays put while the finger moves through time.
+            .scrollDisabled(rewind.isHeld)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { rewind.end() }
+        }
+        .onDisappear { rewind.end() }
         .background(palette.ground.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showGarage) {
@@ -69,9 +80,9 @@ struct HorizonHomeView: View {
         min(max(available * 0.56, 300), 480)
     }
 
-    private var scene: some View {
+    private func scene(width: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            HorizonSceneView(model: chartModel, palette: palette)
+            HorizonSceneView(model: chartModel, palette: palette, rewind: rewind.date)
             // The reading stays readable over the far end of the tunnel.
             LinearGradient(
                 colors: [palette.ground, palette.ground.opacity(0.85), palette.ground.opacity(0)],
@@ -83,27 +94,52 @@ struct HorizonHomeView: View {
             HStack(alignment: .top, spacing: 8) {
                 HorizonReading(palette: palette)
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 3) {
-                    HorizonRearView(model: chartModel, palette: palette)
-                        .frame(width: 108, height: 44)
-                        .padding(4)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(palette.flag.opacity(0.85)))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.rule, lineWidth: 1))
-                    Text("REAR VIEW · 3 H")
-                        .font(HorizonFont.mono(9))
-                        .foregroundColor(palette.dim)
+                if !rewind.isHeld {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        HorizonRearView(model: chartModel, palette: palette)
+                            .frame(width: 108, height: 44)
+                            .padding(4)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(palette.flag.opacity(0.85)))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.rule, lineWidth: 1))
+                        Text("REAR VIEW · 3 H")
+                            .font(HorizonFont.mono(9))
+                            .foregroundColor(palette.dim)
+                        Text("HOLD TO REWIND")
+                            .font(HorizonFont.mono(8))
+                            .foregroundColor(palette.dim.opacity(0.8))
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 2)
             VStack {
                 Spacer()
-                HorizonLegend(model: chartModel, palette: palette)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
+                if rewind.isHeld {
+                    HorizonRewindStrip(rewind: rewind, model: chartModel, palette: palette)
+                        .padding(.bottom, 6)
+                } else {
+                    HorizonLegend(model: chartModel, palette: palette)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 6)
+                }
             }
         }
         .clipped()
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    rewind.touch(x: value.location.x, moved: value.translation, width: width, model: chartModel)
+                }
+                .onEnded { _ in rewind.end() }
+                .updating($pressing) { _, state, _ in state = true }
+        )
+        .onChange(of: pressing) { _, down in
+            if !down { rewind.end() }
+        }
+        .accessibilityAction(named: "Back five minutes") { rewind.step(-1, model: chartModel) }
+        .accessibilityAction(named: "Forward five minutes") { rewind.step(1, model: chartModel) }
+        .accessibilityAction(named: "Back to now") { rewind.end() }
     }
 }
 
@@ -112,6 +148,7 @@ private struct HorizonHeader: View {
     let palette: HorizonPalette
     @ObservedObject private var serverText = Observable.shared.serverText
     @ObservedObject private var minAgoText = Observable.shared.minAgoText
+    @ObservedObject private var retro = RetroSelection.shared
 
     var body: some View {
         HStack(spacing: 6) {
@@ -120,8 +157,13 @@ private struct HorizonHeader: View {
             Text(serverText.value.uppercased())
                 .foregroundColor(palette.text)
             Spacer()
-            Text(minAgoText.value.uppercased())
-                .foregroundColor(palette.dim)
+            if let past = retro.snapshot {
+                Text("LOOKING BACK · " + past.timeText.uppercased())
+                    .foregroundColor(palette.text)
+            } else {
+                Text(minAgoText.value.uppercased())
+                    .foregroundColor(palette.dim)
+            }
         }
         .font(HorizonFont.mono(10))
         .lineLimit(1)
@@ -145,20 +187,23 @@ private struct HorizonReading: View {
     @ObservedObject private var predictionColor = Observable.shared.predictionColor
     @ObservedObject private var isNotLooping = Observable.shared.isNotLooping
     @ObservedObject private var cgmSensorState = Observable.shared.cgmSensorState
+    /// The values at a past time while looking back, as the Classic Home shows them.
+    @ObservedObject private var retro = RetroSelection.shared
 
     var body: some View {
+        let past = retro.snapshot
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(bgText.value)
+                Text(past?.bgText ?? bgText.value)
                     .font(.system(size: 74, weight: .light, design: .rounded))
-                    .foregroundColor(bgTextColor.value)
-                    .strikethrough(bgStale.value, color: .red)
+                    .foregroundColor(past?.bgColor ?? bgTextColor.value)
+                    .strikethrough(past == nil && bgStale.value, color: .red)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                Text(directionText.value)
+                Text(past?.directionText ?? directionText.value)
                     .font(.system(size: 30, weight: .regular))
                     .foregroundColor(palette.text)
-                Text(deltaText.value)
+                Text(past?.deltaText ?? deltaText.value)
                     .font(.system(size: 24, weight: .regular, design: .rounded))
                     .foregroundColor(palette.text)
             }
@@ -168,11 +213,21 @@ private struct HorizonReading: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { BGCheckEntryPresenter.shared.trendBottom = $0 }
 
             HStack(spacing: 6) {
-                Text(loopStatusText.value)
-                    .foregroundColor(loopStatusColor.value)
-                if !isNotLooping.value {
-                    Text(predictionText.value)
-                        .foregroundColor(predictionColor.value)
+                if let past {
+                    Text(past.timeText.uppercased())
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(palette.text))
+                    Text(past.predictionText)
+                        .foregroundColor(past.predictionColor)
+                } else {
+                    Text(loopStatusText.value)
+                        .foregroundColor(loopStatusColor.value)
+                    if !isNotLooping.value {
+                        Text(predictionText.value)
+                            .foregroundColor(predictionColor.value)
+                    }
                 }
             }
             .font(HorizonFont.mono(11, .medium))
@@ -314,17 +369,27 @@ private struct HorizonButtonRow: View {
 private struct HorizonInfoGrid: View {
     @ObservedObject var infoManager: InfoManager
     let palette: HorizonPalette
+    @ObservedObject private var retro = RetroSelection.shared
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    /// A row's value: at the time looked at while looking back, and a dash where none is known.
+    private func value(_ row: InfoData) -> String {
+        if let past = retro.snapshot {
+            return InfoType(rawValue: row.id).flatMap { past.rows[$0] }?.value ?? ""
+        }
+        return row.value
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
             ForEach(infoManager.visibleRows) { row in
+                let shown = value(row)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.name.uppercased())
                         .font(HorizonFont.mono(9))
                         .foregroundColor(palette.dim)
-                    Text(row.value.isEmpty ? "–" : row.value)
+                    Text(shown.isEmpty ? "–" : shown)
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(palette.text)
                         .lineLimit(1)

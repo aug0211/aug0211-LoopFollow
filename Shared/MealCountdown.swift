@@ -162,7 +162,7 @@ struct MealCountdown: Codable, Hashable {
         /// Then the reminder rings as a plain alarm at its time, without AlarmKit's own countdown
         /// card. The Slim style keeps that card.
         static var onBGCard: Bool {
-            LAAppGroupSettings.slimStore?.bool(forKey: liveActivityOnKey) == true && LAAppGroupSettings.style() == .standard
+            LAAppGroupSettings.slimStore?.bool(forKey: liveActivityOnKey) == true && LAAppGroupSettings.style().usesStandardCard
         }
     }
 #endif

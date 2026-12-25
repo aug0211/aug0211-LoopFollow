@@ -26,13 +26,23 @@
         private let slimLockScreenLabels = ["Next to arrow", "Far right, large", "Right, small top", "Right, small bottom"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
 
+        private var styleNote: String {
+            switch style {
+            case .standard:
+                "Large BG with a grid of four values."
+            case .slim:
+                "One row on the lock screen. Pick the data for each spot below."
+            case .horizon:
+                "Standard, with the road of the Horizon Home in the graph's place: the last three hours behind the marker, "
+                    + "and a dashed line ahead that points at the eventual BG. The road shows whether Graph is on or off."
+            }
+        }
+
         var body: some View {
             Section(
                 header: Text("Style"),
-                footer: Text((style == .slim
-                        ? "One row on the lock screen. Pick the data for each spot below."
-                        : "Large BG with a grid of four values.")
-                    + " The Dynamic Island, CarPlay and the watch Smart Stack are the same with either style.")
+                footer: Text(styleNote
+                    + " The Dynamic Island, CarPlay and the watch Smart Stack are the same with any style.")
             ) {
                 Picker("Style", selection: $style) {
                     ForEach(LiveActivityStyle.allCases, id: \.self) { option in
@@ -101,7 +111,7 @@
 
             Section(
                 header: Text("CarPlay and Watch"),
-                footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with either style:"
+                footer: Text("Shown on the CarPlay Dashboard and in the watch Smart Stack, the same with any style:"
                     + " BG, arrow and the Next to arrow slot on top, the other slots under them, as large as"
                     + " the space allows, in the card color. The slots are set in "
                     + (style == .slim ? "Slim Slots - Lock Screen." : "Slots - Expanded Dynamic Island.")
@@ -167,7 +177,7 @@
 
         @ViewBuilder
         func body(content: Content) -> some View {
-            if style == .standard {
+            if style.usesStandardCard {
                 content
             }
         }

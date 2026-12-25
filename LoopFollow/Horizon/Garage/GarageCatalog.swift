@@ -111,13 +111,13 @@ enum GarageCatalog {
 
     static let cars: [GarageCar] = [
         GarageCar(
-            id: "taurus", make: "Ford", name: "Taurus", year: "1996", tag: "Sleeper",
-            note: "Modelled as the 1996 sedan. No wagon of this generation is available yet.",
-            file: "garage-taurus", length: 5.017, upIsZ: true, frontIsNegativeZ: false,
-            paintKeys: ["carpaint"], paintExclude: commonExclude, glassKeys: ["windowglass"], rimKeys: ["chrome"], caliperKeys: [],
-            wheels: GarageWheels(frontZ: 1.43, rearZ: -1.35, frontX: 0.76, rearX: 0.76, frontRadius: 0.31, rearRadius: 0.31, frontWidth: 0.20, rearWidth: 0.20),
-            anchors: GarageAnchors(halfWidth: 0.91, deckY: 0.95, noseZ: 2.51, tailZ: -2.51, noseY: 0.25, tailBottomY: 0.28, sillY: 0.22),
-            credit: GarageCredit(title: "Ford Taurus (Mk3) 1996", author: "Nieve5677 (niev)", license: ccBy, url: "https://sketchfab.com/3d-models/ford-taurus-mk3-1996-3a10e46a1dc14d0eabe58c979a1d287e")
+            id: "taurus", make: "Ford", name: "Taurus Wagon", year: "1998", tag: "Sleeper",
+            note: "The wagon body of 1996 to 1999. This model keeps its factory wheel covers in its own colors; the wheel styles replace them.",
+            file: "garage-taurus", length: 5.07, upIsZ: false, frontIsNegativeZ: false,
+            paintKeys: ["carpaint"], paintExclude: commonExclude, glassKeys: ["windowglass"], rimKeys: [], caliperKeys: [],
+            wheels: GarageWheels(frontZ: 1.34, rearZ: -1.295, frontX: 0.73, rearX: 0.73, frontRadius: 0.33, rearRadius: 0.33, frontWidth: 0.24, rearWidth: 0.24),
+            anchors: GarageAnchors(halfWidth: 0.95, deckY: 1.28, noseZ: 2.53, tailZ: -2.53, noseY: 0.24, tailBottomY: 0.31, sillY: 0.29),
+            credit: GarageCredit(title: "1997 Ford Taurus Wagon", author: "teenlin3", license: ccBy, url: "https://sketchfab.com/3d-models/1997-ford-taurus-wagon-718d899b4d304660b690b4f509aa42ba")
         ),
         GarageCar(
             id: "rsx", make: "Acura", name: "RSX Type-S", year: "2004", tag: "Sport compact",
