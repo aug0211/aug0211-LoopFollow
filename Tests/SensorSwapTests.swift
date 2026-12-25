@@ -24,7 +24,7 @@ struct SensorSwapTests {
         let payload = PushNotificationManager.sensorSwapPayload(
             user: "Dad", transmitter: "8L4CWX", commandID: "CMD", returnNotification: nil, now: now
         )
-        let sent = try json(String(decoding: try JSONEncoder().encode(payload), as: UTF8.self))
+        let sent = try json(String(decoding: JSONEncoder().encode(payload), as: UTF8.self))
         #expect(sent["command_type"] as? String == "swap_sensor")
         #expect(sent["transmitter"] as? String == "8L4CWX")
         #expect(sent["command_id"] as? String == "CMD")
@@ -39,7 +39,7 @@ struct SensorSwapTests {
     @Test("other commands carry no transmitter")
     func otherCommandsCarryNoTransmitter() throws {
         let payload = CommandPayload(user: "u", commandType: .bolus, timestamp: 0, bolusAmount: 1)
-        let sent = try json(String(decoding: try JSONEncoder().encode(payload), as: UTF8.self))
+        let sent = try json(String(decoding: JSONEncoder().encode(payload), as: UTF8.self))
         #expect(sent["transmitter"] == nil)
     }
 
@@ -60,7 +60,7 @@ struct SensorSwapTests {
 
     @Test("reads the two sensors of a devicestatus")
     func readsTwoSensors() throws {
-        let sensors = try #require(TrioSensors(json: try json("""
+        let sensors = try #require(try TrioSensors(json: json("""
         {"active":"8LW6JL","activeSince":"2023-11-14T22:13:20.500Z","backup":"8L4CWX","backupReady":true,
          "backupGlucose":104,"backupDate":"2023-11-14T22:13:20Z"}
         """)))
@@ -75,7 +75,7 @@ struct SensorSwapTests {
 
     @Test("one sensor: no backup, never swapped, nothing to swap to")
     func readsOneSensor() throws {
-        let sensors = try #require(TrioSensors(json: try json(#"{"active":"8LW6JL","backupReady":false}"#)))
+        let sensors = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backupReady":false}"#)))
         #expect(sensors == TrioSensors(active: "8LW6JL"))
         #expect(sensors.backup == nil)
         #expect(sensors.activeSince == nil)
@@ -84,12 +84,12 @@ struct SensorSwapTests {
 
     @Test("a backup without a current reading is not ready, also when the status does not say")
     func readsABackupWithoutAReading() throws {
-        let warmingUp = try #require(TrioSensors(json: try json(#"{"active":"8LW6JL","backup":"8L4CWX","backupReady":false}"#)))
+        let warmingUp = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8L4CWX","backupReady":false}"#)))
         #expect(warmingUp.backup == "8L4CWX")
         #expect(!warmingUp.backupReady)
         #expect(warmingUp.backupGlucose == nil)
         #expect(warmingUp.backupDate == nil)
-        let unsaid = try #require(TrioSensors(json: try json(#"{"active":"8LW6JL","backup":"8L4CWX"}"#)))
+        let unsaid = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8L4CWX"}"#)))
         #expect(!unsaid.backupReady)
     }
 
@@ -98,17 +98,17 @@ struct SensorSwapTests {
         #expect(TrioSensors(json: nil) == nil)
         #expect(TrioSensors(json: NSNull()) == nil)
         #expect(TrioSensors(json: "8LW6JL") == nil)
-        #expect(TrioSensors(json: try json(#"{"backup":"8L4CWX","backupReady":true}"#)) == nil)
-        #expect(TrioSensors(json: try json(#"{"active":"  "}"#)) == nil)
+        #expect(try TrioSensors(json: json(#"{"backup":"8L4CWX","backupReady":true}"#)) == nil)
+        #expect(try TrioSensors(json: json(#"{"active":"  "}"#)) == nil)
     }
 
     @Test("a backup that is the active transmitter is none, and a fractional reading is rounded")
     func readsOddValues() throws {
-        let same = try #require(TrioSensors(json: try json(#"{"active":"8LW6JL","backup":"8lw6jl","backupReady":true,"backupGlucose":99}"#)))
+        let same = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8lw6jl","backupReady":true,"backupGlucose":99}"#)))
         #expect(same == TrioSensors(active: "8LW6JL"))
-        let rounded = try #require(TrioSensors(json: try json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":103.6}"#)))
+        let rounded = try #require(try TrioSensors(json: json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":103.6}"#)))
         #expect(rounded.backupGlucose == 104)
-        let unreadable = try #require(TrioSensors(json: try json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":0,"backupDate":"soon"}"#)))
+        let unreadable = try #require(try TrioSensors(json: json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":0,"backupDate":"soon"}"#)))
         #expect(unreadable.backupGlucose == nil)
         #expect(unreadable.backupDate == nil)
     }
