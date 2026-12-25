@@ -150,7 +150,7 @@ struct SensorSwapTests {
 
     @Test("a success carries the two sensors after the swap")
     func readsASuccessfulReply() throws {
-        let body = "Trio now loops from the sensor on transmitter 8L4CWX. Looping pauses until it gives two readings. Transmitter 8LW6JL is the backup."
+        let body = "Trio now loops from the sensor on transmitter 8L4CWX. Looping pauses until it gives two readings. Transmitter 8LW6JL is the secondary sensor."
         let read = try #require(SensorSwapReply(userInfo: reply("CMD", body: body, sensors: swapped)))
         #expect(read.commandID == "CMD")
         #expect(read.success)
@@ -206,7 +206,7 @@ struct SensorSwapTests {
     func screenWithAReadyBackup() {
         let screen = screen(.status(two, at: now.addingTimeInterval(-120)))
         #expect(screen.activeLine == "Looping from 8LW6JL")
-        #expect(screen.backupLine == "Backup: 8L4CWX · 104 at -3 min")
+        #expect(screen.secondaryLine == "Secondary Sensor: 8L4CWX · 104 at -3 min")
         #expect(screen.sourceLine == "As of Trio's status at -2 min.")
         #expect(screen.sinceLine == nil)
         #expect(screen.buttonTitle == "Loop from 8L4CWX")
@@ -226,7 +226,7 @@ struct SensorSwapTests {
     func screenWithABackupThatIsNotReady() {
         let warmingUp = TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false)
         let screen = screen(.status(warmingUp, at: now.addingTimeInterval(-60)))
-        #expect(screen.backupLine == "Backup: 8L4CWX · no current reading")
+        #expect(screen.secondaryLine == "Secondary Sensor: 8L4CWX · no current reading")
         #expect(screen.buttonTitle == "Loop from 8L4CWX")
         #expect(screen.target == nil)
         #expect(screen.note == "The sensor on 8L4CWX has no current reading, so Trio would refuse the swap.")
@@ -236,7 +236,7 @@ struct SensorSwapTests {
     func screenWithOneSensor() {
         let screen = screen(.status(TrioSensors(active: "8LW6JL"), at: now))
         #expect(screen.activeLine == "Looping from 8LW6JL")
-        #expect(screen.backupLine == "Backup: none")
+        #expect(screen.secondaryLine == "Secondary Sensor: none")
         #expect(screen.buttonTitle == "Swap Sensors")
         #expect(screen.target == nil)
         #expect(screen.note == SensorSwapText.oneSensor)
@@ -248,7 +248,7 @@ struct SensorSwapTests {
         let ready = screen(.status(two, at: old))
         #expect(ready.sourceLine == "Trio's last status is 25 min old (-25 min). The sensors may have changed since.")
         #expect(ready.target == "8L4CWX")
-        #expect(ready.note == "Trio's status is old, so the backup's reading is not known. Trio refuses the swap when the backup has no current reading.")
+        #expect(ready.note == "Trio's status is old, so the secondary sensor's reading is not known. Trio refuses the swap when the secondary sensor has no current reading.")
 
         // What an old status said about the backup's reading is no reason to refuse here.
         let notReadyThen = screen(.status(TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false), at: old))
@@ -273,13 +273,13 @@ struct SensorSwapTests {
         let sensors = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
         let screen = screen(.reply(sensors, at: now.addingTimeInterval(-60)))
         #expect(screen.activeLine == "Looping from 8L4CWX")
-        #expect(screen.backupLine == "Backup: 8LW6JL")
-        #expect(screen.sourceLine == "As Trio replied at -1 min. Its next status adds the backup's reading.")
+        #expect(screen.secondaryLine == "Secondary Sensor: 8LW6JL")
+        #expect(screen.sourceLine == "As Trio replied at -1 min. Its next status adds the secondary sensor's reading.")
         #expect(screen.target == "8LW6JL")
-        #expect(screen.note == "Trio's status has not caught up with its reply yet. Trio refuses the swap when the backup has no current reading.")
+        #expect(screen.note == "Trio's status has not caught up with its reply yet. Trio refuses the swap when the secondary sensor has no current reading.")
 
         let alone = self.screen(.reply(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false), at: now))
-        #expect(alone.backupLine == "Backup: none")
+        #expect(alone.secondaryLine == "Secondary Sensor: none")
         #expect(alone.target == nil)
         #expect(alone.note == SensorSwapText.oneSensor)
     }
@@ -287,26 +287,55 @@ struct SensorSwapTests {
     @Test("the result names both transmitters")
     func resultText() {
         let swapped = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
-        #expect(SensorSwapText.result(swapped) == "Looping from 8L4CWX. Backup: 8LW6JL.")
-        #expect(SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)) == "Looping from 8LW6JL. Backup: none.")
+        #expect(SensorSwapText.result(swapped) == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
+        #expect(SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)) == "Looping from 8LW6JL. Secondary Sensor: none.")
 
         let done = SensorSwapRemote.Outcome(success: true, message: "Trio now loops from the sensor on transmitter 8L4CWX.", sensors: swapped)
-        #expect(done.headline == "Looping from 8L4CWX. Backup: 8LW6JL.")
+        #expect(done.headline == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
         #expect(done.detail == SensorSwapText.swappedNote)
 
         let already = SensorSwapRemote.Outcome(success: true, message: "Trio already loops from the sensor on transmitter 8L4CWX.",
                                                sensors: SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: false))
-        #expect(already.headline == "Looping from 8L4CWX. Backup: 8LW6JL.")
+        #expect(already.headline == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
         #expect(already.detail == SensorSwapText.unchangedNote)
 
         let refused = SensorSwapRemote.Outcome(success: false, message: "Sensor not changed: Trio reads one sensor only.",
                                                sensors: SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false))
         #expect(refused.headline == "Sensor not changed: Trio reads one sensor only.")
-        #expect(refused.detail == "Looping from 8LW6JL. Backup: none.")
+        #expect(refused.detail == "Looping from 8LW6JL. Secondary Sensor: none.")
 
         let silent = SensorSwapRemote.Outcome(success: false, message: SensorSwapRemote.noReplyMessage, sensors: nil)
         #expect(silent.headline == SensorSwapRemote.noReplyMessage)
         #expect(silent.detail == nil)
+    }
+
+    @Test("no text for the user says backup: the second sensor is the Secondary Sensor, as in Trio")
+    func noTextSaysBackup() {
+        let old = now.addingTimeInterval(-25 * 60)
+        let notReady = TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false)
+        let states: [SensorSwapRemote.Shown] = [
+            .status(two, at: now), .status(two, at: old), .status(two, at: nil),
+            .status(notReady, at: now), .status(notReady, at: old),
+            .status(TrioSensors(active: "8LW6JL"), at: now),
+            .reply(SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true), at: now),
+            .reply(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false), at: now),
+        ]
+        var texts = [
+            SensorSwapText.pauseNote, SensorSwapText.swappedNote, SensorSwapText.unchangedNote, SensorSwapText.oneSensor,
+            SensorSwapText.refusesWithoutReading, SensorSwapRemote.noReplyMessage, SensorSwapRemote.seenMessage,
+            SensorSwapText.confirmation(target: "8L4CWX", active: "8LW6JL"),
+            SensorSwapText.result(SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)),
+            SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)),
+        ]
+        for state in states {
+            let shown = screen(state)
+            texts += [shown.activeLine, shown.secondaryLine, shown.sourceLine, shown.buttonTitle, shown.sinceLine ?? "", shown.note ?? ""]
+        }
+        for text in texts {
+            #expect(!text.lowercased().contains("backup"), "\(text)")
+        }
+        #expect(screen(.status(two, at: now)).secondaryLine.hasPrefix("Secondary Sensor: "))
+        #expect(screen(.status(TrioSensors(active: "8LW6JL"), at: now)).secondaryLine == "Secondary Sensor: none")
     }
 
     @Test("ages read in minutes, hours and days")

@@ -2,7 +2,7 @@
 // SensorSwapView.swift
 
 // Fork-only: Remote > CGM Sensors for Trio. The screen says which Dexcom G6 transmitter Trio loops from
-// and which is the backup before anything is sent, names both in the confirmation, and shows the
+// and which is the secondary one before anything is sent, names both in the confirmation, and shows the
 // sensors of Trio's reply at once. None of it is on the main screens. What it says is worked out in
 // SensorSwapScreen.swift. TrioRemoteControlView.swift only calls in here.
 
@@ -79,7 +79,7 @@ struct SensorSwapView: View {
         }
     }
 
-    /// Always there before a swap is sent: the sensor Trio loops from, and the backup.
+    /// Always there before a swap is sent: the sensor Trio loops from, and the secondary one.
     private func sensorsSection(_ screen: SensorSwapScreen) -> some View {
         Section(header: Text("Sensors"), footer: Text(screen.sourceLine)) {
             VStack(alignment: .leading, spacing: 2) {
@@ -90,7 +90,7 @@ struct SensorSwapView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            Text(screen.backupLine)
+            Text(screen.secondaryLine)
         }
     }
 
