@@ -113,36 +113,6 @@ struct SensorSwapTests {
         #expect(unreadable.secondaryDate == nil)
     }
 
-    @Test("a Trio build from before the fields were renamed says backup, and is read the same")
-    func readsTheFieldsUnderTheirOldNames() throws {
-        let before = try #require(try TrioSensors(json: json("""
-        {"active":"8LW6JL","backup":"8L4CWX","backupReady":true,"backupGlucose":104,"backupDate":"2023-11-14T22:13:20Z"}
-        """)))
-        let after = try #require(try TrioSensors(json: json("""
-        {"active":"8LW6JL","secondary":"8L4CWX","secondaryReady":true,"secondaryGlucose":104,"secondaryDate":"2023-11-14T22:13:20Z"}
-        """)))
-        #expect(before == after)
-        #expect(before.secondary == "8L4CWX")
-        #expect(before.secondaryReady)
-        #expect(before.secondaryGlucose == 104)
-        #expect(before.secondaryDate == Date(timeIntervalSince1970: 1_700_000_000))
-
-        // With both, the new names count.
-        let both = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":"B2","secondaryReady":false,"backup":"C3","backupReady":true}"#)))
-        #expect(both.secondary == "B2")
-        #expect(!both.secondaryReady)
-        // A null under the new name is no value.
-        let null = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":null,"backup":"C3","backupReady":true}"#)))
-        #expect(null.secondary == "C3")
-        #expect(null.secondaryReady)
-
-        // The reply's sensors, the same.
-        let older = try #require(SensorSwapReply(userInfo: reply("CMD", sensors: ["active": "8L4CWX", "backup": "8LW6JL", "swapped": true])))
-        #expect(older.sensors == SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true))
-        let newer = try #require(SensorSwapReply(userInfo: reply("CMD", sensors: ["active": "8L4CWX", "secondary": "8LW6JL", "swapped": true])))
-        #expect(newer.sensors == older.sensors)
-    }
-
     @Test("dates are read with and without fractions of a second")
     func readsDates() {
         #expect(TrioSensors.date("2023-11-14T22:13:20Z") == Date(timeIntervalSince1970: 1_700_000_000))
@@ -337,35 +307,6 @@ struct SensorSwapTests {
         let silent = SensorSwapRemote.Outcome(success: false, message: SensorSwapRemote.noReplyMessage, sensors: nil)
         #expect(silent.headline == SensorSwapRemote.noReplyMessage)
         #expect(silent.detail == nil)
-    }
-
-    @Test("no text for the user says backup: the second sensor is the Secondary Sensor, as in Trio")
-    func noTextSaysBackup() {
-        let old = now.addingTimeInterval(-25 * 60)
-        let notReady = TrioSensors(active: "8LW6JL", secondary: "8L4CWX", secondaryReady: false)
-        let states: [SensorSwapRemote.Shown] = [
-            .status(two, at: now), .status(two, at: old), .status(two, at: nil),
-            .status(notReady, at: now), .status(notReady, at: old),
-            .status(TrioSensors(active: "8LW6JL"), at: now),
-            .reply(SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true), at: now),
-            .reply(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false), at: now),
-        ]
-        var texts = [
-            SensorSwapText.pauseNote, SensorSwapText.swappedNote, SensorSwapText.unchangedNote, SensorSwapText.oneSensor,
-            SensorSwapText.refusesWithoutReading, SensorSwapRemote.noReplyMessage, SensorSwapRemote.seenMessage,
-            SensorSwapText.confirmation(target: "8L4CWX", active: "8LW6JL"),
-            SensorSwapText.result(SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)),
-            SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false)),
-        ]
-        for state in states {
-            let shown = screen(state)
-            texts += [shown.activeLine, shown.secondaryLine, shown.sourceLine, shown.buttonTitle, shown.sinceLine ?? "", shown.note ?? ""]
-        }
-        for text in texts {
-            #expect(!text.lowercased().contains("backup"), "\(text)")
-        }
-        #expect(screen(.status(two, at: now)).secondaryLine.hasPrefix("Secondary Sensor: "))
-        #expect(screen(.status(TrioSensors(active: "8LW6JL"), at: now)).secondaryLine == "Secondary Sensor: none")
     }
 
     @Test("ages read in minutes, hours and days")

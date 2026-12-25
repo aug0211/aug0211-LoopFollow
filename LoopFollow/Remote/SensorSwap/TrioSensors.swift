@@ -5,10 +5,6 @@
 // other as its secondary sensor. Its devicestatus says which is which (openaps.cgmSensors), the
 // swap_sensor command changes them over, and Trio's reply to it carries the two sensors after the
 // command. Trio writes the Nightscout note for a swap itself.
-//
-// The secondary sensor's fields are secondary, secondaryReady, secondaryGlucose and secondaryDate. A
-// Trio build from before they were renamed says backup, backupReady, backupGlucose and backupDate:
-// those are still read, so either build can be on the looping phone.
 
 import Foundation
 
@@ -38,9 +34,7 @@ extension TrioSensors {
     init?(json: Any?) {
         guard let object = json as? [String: Any], let active = Self.transmitterID(object["active"]) else { return nil }
         // A secondary sensor that is the active transmitter is none.
-        guard let secondary = Self.transmitterID(Self.field(object, "secondary", before: "backup")),
-              !Self.same(secondary, active)
-        else {
+        guard let secondary = Self.transmitterID(object["secondary"]), !Self.same(secondary, active) else {
             self.init(
                 active: active,
                 activeSince: Self.date(object["activeSince"]),
@@ -49,24 +43,16 @@ extension TrioSensors {
             return
         }
         var glucose: Int?
-        if let value = Self.field(object, "secondaryGlucose", before: "backupGlucose") as? Double, value > 0 {
-            glucose = Int(value.rounded())
-        }
+        if let value = object["secondaryGlucose"] as? Double, value > 0 { glucose = Int(value.rounded()) }
         self.init(
             active: active,
             activeSince: Self.date(object["activeSince"]),
             activeSessionStart: Self.date(object["activeSessionStart"]),
             secondary: secondary,
-            secondaryReady: Self.field(object, "secondaryReady", before: "backupReady") as? Bool ?? false,
+            secondaryReady: object["secondaryReady"] as? Bool ?? false,
             secondaryGlucose: glucose,
-            secondaryDate: Self.date(Self.field(object, "secondaryDate", before: "backupDate"))
+            secondaryDate: Self.date(object["secondaryDate"])
         )
-    }
-
-    /// The value of the field `name`, or of the field it was called `before` in an older Trio build.
-    static func field(_ object: [String: Any], _ name: String, before: String) -> Any? {
-        if let value = object[name], !(value is NSNull) { return value }
-        return object[before]
     }
 
     /// A transmitter ID as written, without the space around it; nil when there is none.
@@ -119,7 +105,7 @@ struct SensorSwapReply: Equatable {
 extension SensorSwapReply.Sensors {
     init?(json: Any?) {
         guard let object = json as? [String: Any], let active = TrioSensors.transmitterID(object["active"]) else { return nil }
-        let secondary = TrioSensors.transmitterID(TrioSensors.field(object, "secondary", before: "backup"))
+        let secondary = TrioSensors.transmitterID(object["secondary"])
         self.init(
             active: active,
             secondary: TrioSensors.same(secondary, active) ? nil : secondary,

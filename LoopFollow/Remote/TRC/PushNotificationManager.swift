@@ -290,7 +290,7 @@ class PushNotificationManager {
         sendEncryptedCommand(payload: payload, completion: completion)
     }
 
-    /// Fork: makes the backup Dexcom G6 sensor the one Trio loops from. Trio replies with its two sensors
+    /// Fork: makes the secondary Dexcom G6 sensor the one Trio loops from. Trio replies with its two sensors
     /// after the command.
     func sendSensorSwapPushNotification(transmitter: String, commandID: String, completion: @escaping (Bool, String?) -> Void) {
         guard let returnNotification = ReturnNotificationInfo.loopFollow() else {

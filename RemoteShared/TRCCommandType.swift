@@ -18,7 +18,7 @@ enum TRCCommandType: String, Encodable {
     case saveScheduledSwitches = "save_scheduled_switches"
     case calibrate // Fork: remote CGM calibration
     case setSmoothing = "set_smoothing" // Fork: Trio's glucose smoothing on or off
-    case swapSensor = "swap_sensor" // Fork: loop from the backup Dexcom G6 sensor
+    case swapSensor = "swap_sensor" // Fork: loop from the secondary Dexcom G6 sensor
 
     /// One collapse id per command.
     var usesCommandIDAsCollapseID: Bool {

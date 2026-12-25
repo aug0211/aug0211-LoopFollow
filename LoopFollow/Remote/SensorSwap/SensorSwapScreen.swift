@@ -4,7 +4,7 @@
 // Fork-only: what the CGM Sensors screen says and offers, worked out from the sensors as they are
 // known, so that it can be checked without the screen. SensorSwapView.swift shows it. The sensor Trio
 // reads besides the one it loops from is the Secondary Sensor, on screen and in Trio's data, as in
-// Trio itself: no text for the user says backup.
+// Trio itself.
 
 import Foundation
 
