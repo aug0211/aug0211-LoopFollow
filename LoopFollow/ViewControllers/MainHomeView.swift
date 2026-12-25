@@ -19,6 +19,7 @@ struct MainHomeView: View {
     @ObservedObject var url = Storage.shared.url
     @ObservedObject var graphTimeZoneEnabled = Storage.shared.graphTimeZoneEnabled
     @ObservedObject var graphTimeZoneIdentifier = Storage.shared.graphTimeZoneIdentifier
+    @ObservedObject var homeStyle = HorizonSettings.homeStyle // Fork: Classic or the Horizon Home
 
     var onRefresh: (() -> Void)?
     var onStatsTap: (() -> Void)?
@@ -42,7 +43,11 @@ struct MainHomeView: View {
         VStack(spacing: 0) {
             HubStatusBanner { onHubBannerTap?() }
 
-            homeContent
+            if homeStyle.value == .horizon { // Fork: the Horizon Home, everything of it in LoopFollow/Horizon
+                HorizonHomeView(chartModel: chartModel, infoManager: infoManager, statsModel: statsModel, onRefresh: onRefresh, onStatsTap: onStatsTap)
+            } else {
+                homeContent
+            }
         }
         .modifier(BGCheckEntryHost()) // Fork: the fingerstick sheet, from a double-tap on the BG
     }

@@ -35,6 +35,8 @@ struct GraphSettingsView: View {
 
     var body: some View {
         Form {
+            HorizonSettingsSection() // Fork: Classic or the Horizon Home
+
             // ── Graph Display ────────────────────────────────────────────
             Section("Graph Display") {
                 Toggle("Display Dots", isOn: $showDots.value)
