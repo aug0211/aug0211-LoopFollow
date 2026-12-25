@@ -124,6 +124,8 @@ extension MainViewController {
             if index > 0 {
                 let delta = reading.sgv - bgData[index - 1].sgv
                 deltaText = (delta < 0 ? "" : "+") + Localizer.toDisplayUnits(String(delta))
+                // Fork: none from one of Trio's sensors to the other
+                if SensorSwapRemote.isAcrossSensors(bgData[index - 1].date, reading.date) { deltaText = SensorChange.noDeltaText }
             }
         }
 

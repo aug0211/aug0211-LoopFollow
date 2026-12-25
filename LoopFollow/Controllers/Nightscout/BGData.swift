@@ -302,6 +302,8 @@ extension MainViewController {
             let priorBG = entries[latestEntryIndex - 1].sgv
             let deltaBG = latestBG - priorBG
             let lastBGTime = entries[latestEntryIndex].date
+            // Fork: the step from one of Trio's sensors to the other is no change in glucose
+            let acrossSensors = SensorSwapRemote.isAcrossSensors(entries[latestEntryIndex - 1].date, lastBGTime)
 
             self.updateServerText(with: sourceName)
 
@@ -325,7 +327,9 @@ extension MainViewController {
             }
 
             // Delta handling
-            if deltaBG < 0 {
+            if acrossSensors { // Fork: none to show
+                Observable.shared.deltaText.value = SensorChange.noDeltaText
+            } else if deltaBG < 0 {
                 Observable.shared.deltaText.value = Localizer.toDisplayUnits(String(deltaBG))
             } else {
                 Observable.shared.deltaText.value = "+" + Localizer.toDisplayUnits(String(deltaBG))
@@ -333,10 +337,10 @@ extension MainViewController {
 
             // Live Activity storage
             Storage.shared.lastBgReadingTimeSeconds.value = lastBGTime
-            Storage.shared.lastDeltaMgdl.value = Double(deltaBG)
+            Storage.shared.lastDeltaMgdl.value = acrossSensors ? nil : Double(deltaBG) // Fork: none across a change of sensor
             Storage.shared.lastTrendCode.value = entries[latestEntryIndex].direction
             // Fork: shown at once on the next launch (LiveActivityOpenReading).
-            self.rememberShownReading(HeldReading(mgdl: latestBG, delta: deltaBG,
+            self.rememberShownReading(HeldReading(mgdl: latestBG, delta: acrossSensors ? nil : deltaBG,
                                                   direction: entries[latestEntryIndex].direction, at: lastBGTime))
             self.keepLiveActivityReading() // Fork: the Live Activity's reading while it is newer
 

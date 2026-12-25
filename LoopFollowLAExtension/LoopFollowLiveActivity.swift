@@ -644,6 +644,7 @@ enum LAFormat {
     }
 
     static func delta(_ s: GlucoseSnapshot) -> String {
+        if s.noDelta { return "—" } // Fork: none across a change of sensor
         switch s.unit {
         case .mgdl:
             let v = Int(round(s.delta))

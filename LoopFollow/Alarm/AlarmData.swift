@@ -36,6 +36,16 @@ struct AlarmData: Codable {
     /// Fork: Trio smooths glucose (SmoothedGlucose.isActive). With it on and the newest reading's raw
     /// value unknown, the Urgent Low rule raises its limit. Nil, as in older test data, is off.
     var smoothingOn: Bool?
+    /// Fork: when Trio last changed the sensor it loops from (SensorChange); nil when it never did.
+    /// The step from a reading before it to one after it is no change in glucose.
+    var sensorChangedAt: Date?
+}
+
+extension AlarmData {
+    /// Fork: whether the step from `previous` to `newest` goes from one of Trio's sensors to the other.
+    func isAcrossSensors(_ previous: GlucoseValue, _ newest: GlucoseValue) -> Bool {
+        SensorChange.isBetween(previous.date, newest.date, changedAt: sensorChangedAt)
+    }
 }
 
 extension AlarmData {

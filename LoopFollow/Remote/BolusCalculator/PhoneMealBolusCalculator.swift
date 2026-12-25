@@ -221,6 +221,9 @@ final class PhoneMealCalculationState {
     var bgHistory: [BGReading] = []
     var loopStatus: LoopStatus?
     var deviceStatusTimestamp: Date?
+    /// Fork: when Trio last changed the sensor it loops from, as the devicestatus says (SensorChange).
+    /// The step from one sensor to the other is no change in glucose, so no delta is taken across it.
+    var sensorChangedAt: Date?
     var pendingCarbs: Double = 0
     var pendingInsulin: Double = 0
     /// When the last bolus was sent. Pending insulin clears only once a
@@ -294,7 +297,13 @@ final class PhoneMealCalculationState {
             let target15m = currentTS.addingTimeInterval(-15 * 60)
             var closest: BGReading?
             var closestDiff = Double.greatestFiniteMagnitude
-            for reading in bgHistory {
+            // Fork: after a change of sensor, only the new sensor's readings make a trend, and the
+            // newest reading's own delta counts only when the reading before it is the same sensor's.
+            let sameSensor = SensorChange.currentSensorReadings(bgHistory, changedAt: sensorChangedAt) { $0.timestamp }
+            let before = bgHistory.filter { $0.timestamp < currentTS }.max { $0.timestamp < $1.timestamp }
+            let firstOfSensor = before.map { SensorChange.isBetween($0.timestamp, currentTS, changedAt: sensorChangedAt) } ?? false
+            let lastStep = firstOfSensor ? nil : currentBG?.delta
+            for reading in sameSensor {
                 let diff = abs(reading.timestamp.timeIntervalSince(target15m))
                 if diff < closestDiff {
                     closestDiff = diff
@@ -305,7 +314,7 @@ final class PhoneMealCalculationState {
             if let prior = closest, closestDiff < 7.5 * 60 {
                 return Double(bg - prior.bgValue)
             }
-            return Double(currentBG?.delta ?? 0)
+            return Double(lastStep ?? 0) // Fork: none for the first reading of another sensor
         }()
 
         // Floor-round division results to 0.01 (safety rounding — always rounds down)
@@ -382,8 +391,10 @@ final class PhoneMealCalculationState {
             if let cobData = loopRecord["cob"] as? [String: Any],
                let cobValue = cobData["cob"] as? Double { cob = cobValue }
             loopStatus = LoopStatus(iob: iob, cob: cob, recommendedBolus: loopRecord["recommendedBolus"] as? Double, isf: nil, carbRatio: nil, currentTarget: nil)
+            sensorChangedAt = nil // Fork
             deviceStatusTimestamp = Self.diagnosticTimestamp(loopRecord["timestamp"])
         } else if let openapsRecord = lastEntry["openaps"] as? [String: Any] {
+            sensorChangedAt = SensorChange.date(openaps: openapsRecord) // Fork
             var iob: Double?
             var cob: Double?
             var carbRatio: Double?

@@ -178,6 +178,7 @@ enum GlucoseSnapshotBuilder {
             isNotLooping: provider.isNotLooping,
             cgmSensorState: provider.cgmSensorState,
             showRenewalOverlay: provider.showRenewalOverlay,
+            noDelta: provider.deltaMgdl == nil, // Fork: the first reading after Trio changed sensors has none
         )
     }
 }

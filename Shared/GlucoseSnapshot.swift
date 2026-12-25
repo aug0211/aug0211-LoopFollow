@@ -30,6 +30,10 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
     /// Delta in mg/dL. May be 0.0 if unchanged.
     let delta: Double
 
+    /// Fork: there is no delta to show. The reading is the first after Trio changed the sensor it
+    /// loops from, and the step from one sensor to the other is no change in glucose.
+    let noDelta: Bool
+
     /// Trend direction (mapped from LoopFollow state).
     let trend: Trend
 
@@ -174,6 +178,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
         isNotLooping: Bool,
         cgmSensorState: String? = nil,
         showRenewalOverlay: Bool = false,
+        noDelta: Bool = false, // Fork
     ) {
         self.glucose = glucose
         self.delta = delta
@@ -208,6 +213,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
         self.isNotLooping = isNotLooping
         self.cgmSensorState = cgmSensorState
         self.showRenewalOverlay = showRenewalOverlay
+        self.noDelta = noDelta // Fork
     }
 
     // MARK: - Derived Convenience
@@ -255,6 +261,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
             isNotLooping: isNotLooping,
             cgmSensorState: cgmSensorState,
             showRenewalOverlay: value,
+            noDelta: noDelta, // Fork
         )
     }
 
@@ -295,6 +302,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
         try container.encode(isNotLooping, forKey: .isNotLooping)
         try container.encodeIfPresent(cgmSensorState, forKey: .cgmSensorState)
         try container.encode(showRenewalOverlay, forKey: .showRenewalOverlay)
+        if noDelta { try container.encode(true, forKey: .noDelta) } // Fork
     }
 
     init(from decoder: Decoder) throws {
@@ -332,6 +340,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
         isNotLooping = try container.decodeIfPresent(Bool.self, forKey: .isNotLooping) ?? false
         cgmSensorState = try container.decodeIfPresent(String.self, forKey: .cgmSensorState)
         showRenewalOverlay = try container.decodeIfPresent(Bool.self, forKey: .showRenewalOverlay) ?? false
+        noDelta = try container.decodeIfPresent(Bool.self, forKey: .noDelta) ?? false // Fork
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -342,6 +351,7 @@ struct GlucoseSnapshot: Codable, Equatable, Hashable {
         case autosens, tdd, targetLowMgdl, targetHighMgdl, isfMgdlPerU, carbRatio, carbsToday
         case profileName, sageInsertTime, cageInsertTime, iageInsertTime, minBgMgdl, maxBgMgdl
         case unit, isNotLooping, cgmSensorState, showRenewalOverlay
+        case noDelta // Fork
     }
 }
 

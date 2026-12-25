@@ -75,6 +75,9 @@ class BGFetcher: ObservableObject {
 
     @Published var currentBG: BGReading?
     @Published var bgHistory: [BGReading] = []
+    /// Fork: when Trio last changed the sensor it loops from, as its devicestatus says (SensorChange).
+    /// The step from one sensor to the other is no change in glucose: no delta is taken across it.
+    private var sensorChangedAt: Date?
     @Published var loopStatus: LoopStatus?
     @Published var overridePresets: [OverridePreset] = []
     @Published var scheduledBasal: Double?
@@ -354,6 +357,7 @@ class BGFetcher: ObservableObject {
             }
 
             DispatchQueue.main.async {
+                let readings = self.withoutDeltaAcrossSensors(readings) // Fork
                 self.bgHistory = readings
                 self.currentBG = readings.first
                 self.isReloading = false
@@ -632,6 +636,7 @@ class BGFetcher: ObservableObject {
 
         let statusDate = Self.sourceDate(loopRecord["timestamp"])
         DispatchQueue.main.async {
+            if !historical { self.noteSensorChange(nil) } // Fork: Loop has none
             self.applyStatus(status, statusDate: statusDate, historical: historical)
         }
     }
@@ -801,9 +806,38 @@ class BGFetcher: ObservableObject {
             (openapsRecord["enacted"] as? [String: Any])?["timestamp"],
             (openapsRecord["suggested"] as? [String: Any])?["deliverAt"],
         ].compactMap { Self.sourceDate($0) }.max()
+        let sensorChange = SensorChange.date(openaps: openapsRecord) // Fork
         DispatchQueue.main.async {
+            if !historical { self.noteSensorChange(sensorChange) } // Fork: before the dose is worked out again
             self.applyStatus(status, statusDate: statusDate, historical: historical)
         }
+    }
+
+    // MARK: - Change of sensor (Fork)
+
+    /// A live devicestatus's word on when Trio last changed the sensor it loops from. The readings on
+    /// screen lose a delta that goes from one sensor to the other. Main thread.
+    private func noteSensorChange(_ changedAt: Date?) {
+        guard changedAt != sensorChangedAt else { return }
+        sensorChangedAt = changedAt
+        let readings = withoutDeltaAcrossSensors(bgHistory)
+        guard readings.map(\.delta) != bgHistory.map(\.delta) else { return }
+        bgHistory = readings
+        currentBG = readings.first
+        updateWidgetData()
+    }
+
+    /// The readings, newest first, without a delta from one of Trio's sensors to the other.
+    private func withoutDeltaAcrossSensors(_ readings: [BGReading]) -> [BGReading] {
+        guard let changedAt = sensorChangedAt, readings.count >= 2 else { return readings }
+        var result = readings
+        for index in 0 ..< result.count - 1 where result[index].delta != nil {
+            let reading = result[index]
+            if SensorChange.isBetween(result[index + 1].timestamp, reading.timestamp, changedAt: changedAt) {
+                result[index] = BGReading(bgValue: reading.bgValue, direction: reading.direction, timestamp: reading.timestamp, delta: nil)
+            }
+        }
+        return result
     }
 
     // MARK: - Nightscout Profile (Override Presets)
@@ -937,7 +971,13 @@ class BGFetcher: ObservableObject {
             let target15m = currentTS.addingTimeInterval(-15 * 60)
             var closest: BGReading?
             var closestDiff = Double.greatestFiniteMagnitude
-            for reading in bgHistory {
+            // Fork: after a change of sensor, only the new sensor's readings make a trend, and the
+            // newest reading's own delta counts only when the reading before it is the same sensor's.
+            let sameSensor = SensorChange.currentSensorReadings(bgHistory, changedAt: sensorChangedAt) { $0.timestamp }
+            let before = bgHistory.filter { $0.timestamp < currentTS }.max { $0.timestamp < $1.timestamp }
+            let firstOfSensor = before.map { SensorChange.isBetween($0.timestamp, currentTS, changedAt: sensorChangedAt) } ?? false
+            let lastStep = firstOfSensor ? nil : currentBG?.delta
+            for reading in sameSensor {
                 let diff = abs(reading.timestamp.timeIntervalSince(target15m))
                 if diff < closestDiff {
                     closestDiff = diff
@@ -948,7 +988,7 @@ class BGFetcher: ObservableObject {
             if let prior = closest, closestDiff < 7.5 * 60 {
                 return Double(bg - prior.bgValue)
             }
-            return Double(currentBG?.delta ?? 0)
+            return Double(lastStep ?? 0) // Fork: none for the first reading of another sensor
         }()
 
         // Floor-round division results to 0.01 (safety rounding — always rounds down)
@@ -1597,6 +1637,7 @@ class BGFetcher: ObservableObject {
         }
 
         DispatchQueue.main.async {
+            let readings = self.withoutDeltaAcrossSensors(readings) // Fork
             self.bgHistory = readings
             self.currentBG = readings.first
             self.isReloading = false

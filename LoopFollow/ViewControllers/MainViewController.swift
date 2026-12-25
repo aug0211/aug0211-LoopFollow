@@ -1095,6 +1095,10 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
         } else {
             deltaString = "+" + Localizer.toDisplayUnits(String(deltaBG))
         }
+        // Fork: none from one of Trio's sensors to the other
+        if bgData.count > 1, SensorSwapRemote.isAcrossSensors(bgData[bgData.count - 2].date, bgData[bgData.count - 1].date) {
+            deltaString = SensorChange.noDeltaText
+        }
         let direction = bgDirectionGraphic(bgData[bgData.count - 1].direction ?? "")
 
         let eventStartDate = Date(timeIntervalSince1970: bgData[bgData.count - 1].date)

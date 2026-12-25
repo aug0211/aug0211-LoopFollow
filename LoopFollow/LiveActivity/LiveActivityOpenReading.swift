@@ -12,7 +12,8 @@ import SwiftUI
 /// A reading shown in place of the app's own older one, or before the app has one.
 struct HeldReading: Codable, Equatable {
     let mgdl: Int
-    let delta: Int
+    /// The change from the reading before; nil for the first reading after Trio changed sensors.
+    let delta: Int?
     /// The Nightscout direction, e.g. "Flat"; nil for none.
     let direction: String?
     /// When it was read, Unix seconds.
@@ -112,7 +113,7 @@ extension MainViewController {
                 .map(\.content.state.snapshot)
                 .max { $0.updatedAt < $1.updatedAt }
                 .map { snapshot in
-                    HeldReading(mgdl: Int(snapshot.glucose.rounded()), delta: Int(snapshot.delta.rounded()),
+                    HeldReading(mgdl: Int(snapshot.glucose.rounded()), delta: snapshot.noDelta ? nil : Int(snapshot.delta.rounded()),
                                 direction: MainViewController.directionCode(snapshot.trend),
                                 at: snapshot.updatedAt.timeIntervalSince1970)
                 }
@@ -133,7 +134,7 @@ extension MainViewController {
         }
         Observable.shared.bg.value = bg
         Observable.shared.directionText.value = reading.direction.map { bgDirectionGraphic($0) } ?? ""
-        Observable.shared.deltaText.value = (delta < 0 ? "" : "+") + Localizer.toDisplayUnits(String(delta))
+        Observable.shared.deltaText.value = Self.deltaText(delta)
 
         // The colors of updateBGTextAppearance.
         if Storage.shared.colorBGText.value {
@@ -153,7 +154,7 @@ extension MainViewController {
         // The newest reading as the app stores it, so a Live Activity refresh from the
         // app carries this one and not the older one.
         Storage.shared.lastBgReadingTimeSeconds.value = reading.at
-        Storage.shared.lastDeltaMgdl.value = Double(delta)
+        Storage.shared.lastDeltaMgdl.value = delta.map { Double($0) }
         Storage.shared.lastTrendCode.value = reading.direction
         rememberShownReading(reading)
 

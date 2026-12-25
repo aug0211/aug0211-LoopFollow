@@ -244,6 +244,7 @@ class APNSClient {
         snapshotDict["isNotLooping"] = snapshot.isNotLooping
         if let cgmSensorState = snapshot.cgmSensorState { snapshotDict["cgmSensorState"] = cgmSensorState }
         snapshotDict["showRenewalOverlay"] = snapshot.showRenewalOverlay
+        if snapshot.noDelta { snapshotDict["noDelta"] = true } // Fork: no delta across a change of sensor
         if let iob = snapshot.iob { snapshotDict["iob"] = iob }
         if let cob = snapshot.cob { snapshotDict["cob"] = cob }
         if let projected = snapshot.projected { snapshotDict["projected"] = projected }

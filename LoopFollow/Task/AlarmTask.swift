@@ -59,7 +59,8 @@ extension MainViewController {
                 batteryHistory: self.deviceBatteryData,
                 recentCarbs: recentCarbs,
                 dbSizePercentage: Observable.shared.dbSizePercentage.value,
-                smoothingOn: smoothingOn // Fork
+                smoothingOn: smoothingOn, // Fork
+                sensorChangedAt: SensorSwapRemote.sensorChangedAt // Fork: no drop or rise from one sensor to the other
             )
 
             let finalAlarmData: AlarmData

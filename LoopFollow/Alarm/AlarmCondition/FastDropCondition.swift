@@ -30,6 +30,7 @@ struct FastDropCondition: AlarmCondition {
         let readings = Array(recent)
 
         for i in 1 ... dropsNeeded {
+            if data.isAcrossSensors(readings[i - 1], readings[i]) { return false } // Fork: a step between two sensors is no drop
             let delta = normalize(Double(readings[i - 1].sgv - readings[i].sgv))
             if delta < dropLimit { return false }
         }

@@ -13,8 +13,12 @@ import Foundation
 struct TrioSensors: Codable, Equatable {
     /// Transmitter ID of the sensor Trio loops from.
     let active: String
-    /// When it took over from the other sensor; nil when it never did.
+    /// When it took over from the other sensor; nil when it never did. Every reading before it is the
+    /// other sensor's.
     var activeSince: Date?
+    /// When its sensor session started, for the sensor's age; nil with no session. Nightscout's newest
+    /// Sensor Start is the other sensor's after a swap back.
+    var activeSessionStart: Date?
     /// Transmitter ID of the second sensor; nil when Trio reads one sensor.
     var backup: String?
     /// Whether the backup has a current reading. Trio refuses the swap without one.
@@ -30,7 +34,11 @@ extension TrioSensors {
         guard let object = json as? [String: Any], let active = Self.transmitterID(object["active"]) else { return nil }
         // A backup that is the active transmitter is none.
         guard let backup = Self.transmitterID(object["backup"]), !Self.same(backup, active) else {
-            self.init(active: active, activeSince: Self.date(object["activeSince"]))
+            self.init(
+                active: active,
+                activeSince: Self.date(object["activeSince"]),
+                activeSessionStart: Self.date(object["activeSessionStart"])
+            )
             return
         }
         var glucose: Int?
@@ -38,6 +46,7 @@ extension TrioSensors {
         self.init(
             active: active,
             activeSince: Self.date(object["activeSince"]),
+            activeSessionStart: Self.date(object["activeSessionStart"]),
             backup: backup,
             backupReady: object["backupReady"] as? Bool ?? false,
             backupGlucose: glucose,
@@ -59,17 +68,8 @@ extension TrioSensors {
 
     /// An ISO 8601 date as Trio and Nightscout write it, with or without fractions of a second.
     static func date(_ value: Any?) -> Date? {
-        guard let text = value as? String else { return nil }
-        return fractionalFormatter.date(from: text) ?? plainFormatter.date(from: text)
+        SensorChange.isoDate(value)
     }
-
-    private static let fractionalFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-
-    private static let plainFormatter = ISO8601DateFormatter()
 }
 
 /// What the latest Trio devicestatus says about its sensors, and when Trio uploaded it. Kept across

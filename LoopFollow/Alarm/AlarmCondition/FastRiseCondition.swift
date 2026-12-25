@@ -22,6 +22,9 @@ struct FastRiseCondition: AlarmCondition {
         // so a rise that displays as the picked rate counts
         let normalize = data.toDisplayPrecision
         let riseLimit = normalize(rise)
+        // Fork: a step between two sensors is no rise
+        let window = Array(data.bgReadings.suffix(streak + 1))
+        if zip(window, window.dropFirst()).contains(where: { data.isAcrossSensors($0, $1) }) { return false }
         return zip(recent.dropFirst(), recent).allSatisfy {
             normalize(Double($0 - $1)) >= riseLimit
         }

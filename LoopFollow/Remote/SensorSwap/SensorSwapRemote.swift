@@ -3,8 +3,10 @@
 
 // Fork-only: sends swap_sensor to Trio and follows it. Trio's reply carries the two sensors after the
 // command and shows at once; the devicestatus Trio uploads right after a swap then takes over, and it
-// confirms the swap when the reply does not reach this device. DeviceStatusOpenAPS.swift,
-// RemoteCommandTracker.swift and SensorSwapView.swift only call in here.
+// confirms the swap when the reply does not reach this device. It also keeps what that devicestatus
+// says about the sensor in use, for the sensor's age and the delta. SensorChangeFollowUp.swift,
+// RemoteCommandTracker.swift, SensorSwapView.swift, SAge.swift, BGData.swift and AlarmTask.swift only
+// call in here.
 
 import Combine
 import Foundation
@@ -115,6 +117,34 @@ final class SensorSwapRemote: ObservableObject {
         if let replied { return .reply(replied.sensors, at: replied.at) }
         guard let report, let sensors = report.sensors else { return nil }
         return .status(sensors, at: report.at)
+    }
+
+    // MARK: The sensor in use
+
+    /// Trio's sensors as its latest devicestatus names them. Nil when another app loops, or Trio reads
+    /// another CGM: the sensor's age and the delta are Nightscout's own then.
+    static var trioSensors: TrioSensors? {
+        guard Storage.shared.device.value == "Trio" else { return nil }
+        return report.value?.sensors
+    }
+
+    /// When Trio last changed the sensor it loops from; nil when it never did. No delta is worked out
+    /// from a reading before it to one after it (SensorChange).
+    static var sensorChangedAt: Date? {
+        trioSensors?.activeSince
+    }
+
+    /// Whether the step from the reading at `previous` to the one at `newest`, in seconds since 1970,
+    /// goes from one of Trio's sensors to the other: there is no delta for it.
+    static func isAcrossSensors(_ previous: TimeInterval, _ newest: TimeInterval) -> Bool {
+        SensorChange.isBetween(previous, newest, changedAt: sensorChangedAt?.timeIntervalSince1970)
+    }
+
+    /// When the session of the sensor Trio loops from started, written as Nightscout writes a Sensor
+    /// Start's `created_at`; nil when Trio does not say. Nightscout's newest Sensor Start is the other
+    /// sensor's after a swap back.
+    static var sensorSessionStartText: String? {
+        trioSensors?.activeSessionStart.map(SensorChange.isoText)
     }
 
     // MARK: Devicestatus

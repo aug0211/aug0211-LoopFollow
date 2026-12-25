@@ -32,11 +32,14 @@ extension MainViewController {
     func updateSage(data: [sageData]) {
         infoManager.clearInfoData(type: .sage)
 
-        if data.count == 0 {
+        // Fork: the session of the sensor Trio loops from, when its devicestatus says it. Nightscout's
+        // newest Sensor Start is the other sensor's after a swap back.
+        let trioSensorStart = SensorSwapRemote.sensorSessionStartText
+        if data.count == 0, trioSensorStart == nil {
             return
         }
-        currentSage = data[0]
-        let lastSageString = data[0].created_at
+        if data.count > 0 { currentSage = data[0] }
+        let lastSageString = trioSensorStart ?? data[0].created_at
 
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate,
