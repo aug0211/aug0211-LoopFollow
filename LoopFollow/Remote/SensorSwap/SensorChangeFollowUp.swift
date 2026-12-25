@@ -15,7 +15,10 @@ extension MainViewController {
         let before = SensorSwapRemote.trioSensors
         SensorSwapRemote.note(openaps: openaps, createdAt: createdAt)
         let after = SensorSwapRemote.trioSensors
-        if before?.activeSessionStart != after?.activeSessionStart { processSage(entries: []) }
+        // The sensor's age shows only while treatments are downloaded, as before.
+        if before?.activeSessionStart != after?.activeSessionStart, Storage.shared.downloadTreatments.value {
+            processSage(entries: [])
+        }
         if before?.activeSince != after?.activeSince { showDeltaAfterSensorChange() }
     }
 
