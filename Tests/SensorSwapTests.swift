@@ -61,36 +61,36 @@ struct SensorSwapTests {
     @Test("reads the two sensors of a devicestatus")
     func readsTwoSensors() throws {
         let sensors = try #require(try TrioSensors(json: json("""
-        {"active":"8LW6JL","activeSince":"2023-11-14T22:13:20.500Z","backup":"8L4CWX","backupReady":true,
-         "backupGlucose":104,"backupDate":"2023-11-14T22:13:20Z"}
+        {"active":"8LW6JL","activeSince":"2023-11-14T22:13:20.500Z","secondary":"8L4CWX","secondaryReady":true,
+         "secondaryGlucose":104,"secondaryDate":"2023-11-14T22:13:20Z"}
         """)))
         #expect(sensors.active == "8LW6JL")
-        #expect(sensors.backup == "8L4CWX")
-        #expect(sensors.backupReady)
-        #expect(sensors.backupGlucose == 104)
-        #expect(sensors.backupDate == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(sensors.secondary == "8L4CWX")
+        #expect(sensors.secondaryReady)
+        #expect(sensors.secondaryGlucose == 104)
+        #expect(sensors.secondaryDate == Date(timeIntervalSince1970: 1_700_000_000))
         let since = try #require(sensors.activeSince)
         #expect(abs(since.timeIntervalSince1970 - 1_700_000_000.5) < 0.01)
     }
 
-    @Test("one sensor: no backup, never swapped, nothing to swap to")
+    @Test("one sensor: no secondary sensor, never swapped, nothing to swap to")
     func readsOneSensor() throws {
-        let sensors = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backupReady":false}"#)))
+        let sensors = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","secondaryReady":false}"#)))
         #expect(sensors == TrioSensors(active: "8LW6JL"))
-        #expect(sensors.backup == nil)
+        #expect(sensors.secondary == nil)
         #expect(sensors.activeSince == nil)
-        #expect(!sensors.backupReady)
+        #expect(!sensors.secondaryReady)
     }
 
-    @Test("a backup without a current reading is not ready, also when the status does not say")
-    func readsABackupWithoutAReading() throws {
-        let warmingUp = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8L4CWX","backupReady":false}"#)))
-        #expect(warmingUp.backup == "8L4CWX")
-        #expect(!warmingUp.backupReady)
-        #expect(warmingUp.backupGlucose == nil)
-        #expect(warmingUp.backupDate == nil)
-        let unsaid = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8L4CWX"}"#)))
-        #expect(!unsaid.backupReady)
+    @Test("a secondary sensor without a current reading is not ready, also when the status does not say")
+    func readsASecondarySensorWithoutAReading() throws {
+        let warmingUp = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","secondary":"8L4CWX","secondaryReady":false}"#)))
+        #expect(warmingUp.secondary == "8L4CWX")
+        #expect(!warmingUp.secondaryReady)
+        #expect(warmingUp.secondaryGlucose == nil)
+        #expect(warmingUp.secondaryDate == nil)
+        let unsaid = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","secondary":"8L4CWX"}"#)))
+        #expect(!unsaid.secondaryReady)
     }
 
     @Test("no object, or none that names a transmitter, means the swap is not available")
@@ -98,19 +98,49 @@ struct SensorSwapTests {
         #expect(TrioSensors(json: nil) == nil)
         #expect(TrioSensors(json: NSNull()) == nil)
         #expect(TrioSensors(json: "8LW6JL") == nil)
-        #expect(try TrioSensors(json: json(#"{"backup":"8L4CWX","backupReady":true}"#)) == nil)
+        #expect(try TrioSensors(json: json(#"{"secondary":"8L4CWX","secondaryReady":true}"#)) == nil)
         #expect(try TrioSensors(json: json(#"{"active":"  "}"#)) == nil)
     }
 
-    @Test("a backup that is the active transmitter is none, and a fractional reading is rounded")
+    @Test("a secondary sensor that is the active transmitter is none, and a fractional reading is rounded")
     func readsOddValues() throws {
-        let same = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","backup":"8lw6jl","backupReady":true,"backupGlucose":99}"#)))
+        let same = try #require(try TrioSensors(json: json(#"{"active":"8LW6JL","secondary":"8lw6jl","secondaryReady":true,"secondaryGlucose":99}"#)))
         #expect(same == TrioSensors(active: "8LW6JL"))
-        let rounded = try #require(try TrioSensors(json: json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":103.6}"#)))
-        #expect(rounded.backupGlucose == 104)
-        let unreadable = try #require(try TrioSensors(json: json(#"{"active":"A1","backup":"B2","backupReady":true,"backupGlucose":0,"backupDate":"soon"}"#)))
-        #expect(unreadable.backupGlucose == nil)
-        #expect(unreadable.backupDate == nil)
+        let rounded = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":"B2","secondaryReady":true,"secondaryGlucose":103.6}"#)))
+        #expect(rounded.secondaryGlucose == 104)
+        let unreadable = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":"B2","secondaryReady":true,"secondaryGlucose":0,"secondaryDate":"soon"}"#)))
+        #expect(unreadable.secondaryGlucose == nil)
+        #expect(unreadable.secondaryDate == nil)
+    }
+
+    @Test("a Trio build from before the fields were renamed says backup, and is read the same")
+    func readsTheFieldsUnderTheirOldNames() throws {
+        let before = try #require(try TrioSensors(json: json("""
+        {"active":"8LW6JL","backup":"8L4CWX","backupReady":true,"backupGlucose":104,"backupDate":"2023-11-14T22:13:20Z"}
+        """)))
+        let after = try #require(try TrioSensors(json: json("""
+        {"active":"8LW6JL","secondary":"8L4CWX","secondaryReady":true,"secondaryGlucose":104,"secondaryDate":"2023-11-14T22:13:20Z"}
+        """)))
+        #expect(before == after)
+        #expect(before.secondary == "8L4CWX")
+        #expect(before.secondaryReady)
+        #expect(before.secondaryGlucose == 104)
+        #expect(before.secondaryDate == Date(timeIntervalSince1970: 1_700_000_000))
+
+        // With both, the new names count.
+        let both = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":"B2","secondaryReady":false,"backup":"C3","backupReady":true}"#)))
+        #expect(both.secondary == "B2")
+        #expect(!both.secondaryReady)
+        // A null under the new name is no value.
+        let null = try #require(try TrioSensors(json: json(#"{"active":"A1","secondary":null,"backup":"C3","backupReady":true}"#)))
+        #expect(null.secondary == "C3")
+        #expect(null.secondaryReady)
+
+        // The reply's sensors, the same.
+        let older = try #require(SensorSwapReply(userInfo: reply("CMD", sensors: ["active": "8L4CWX", "backup": "8LW6JL", "swapped": true])))
+        #expect(older.sensors == SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true))
+        let newer = try #require(SensorSwapReply(userInfo: reply("CMD", sensors: ["active": "8L4CWX", "secondary": "8LW6JL", "swapped": true])))
+        #expect(newer.sensors == older.sensors)
     }
 
     @Test("dates are read with and without fractions of a second")
@@ -145,8 +175,8 @@ struct SensorSwapTests {
         return info
     }
 
-    private let swapped: [String: Any] = ["active": "8L4CWX", "backup": "8LW6JL", "swapped": true]
-    private let unchanged: [String: Any] = ["active": "8LW6JL", "backup": "8L4CWX", "swapped": false]
+    private let swapped: [String: Any] = ["active": "8L4CWX", "secondary": "8LW6JL", "swapped": true]
+    private let unchanged: [String: Any] = ["active": "8LW6JL", "secondary": "8L4CWX", "swapped": false]
 
     @Test("a success carries the two sensors after the swap")
     func readsASuccessfulReply() throws {
@@ -155,7 +185,7 @@ struct SensorSwapTests {
         #expect(read.commandID == "CMD")
         #expect(read.success)
         #expect(read.message == body)
-        #expect(read.sensors == SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true))
+        #expect(read.sensors == SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true))
         #expect(read.at == now)
     }
 
@@ -165,10 +195,10 @@ struct SensorSwapTests {
         let read = try #require(SensorSwapReply(userInfo: reply("CMD", status: "failed", body: body, sensors: unchanged)))
         #expect(!read.success)
         #expect(read.message == body)
-        #expect(read.sensors == SensorSwapReply.Sensors(active: "8LW6JL", backup: "8L4CWX", swapped: false))
+        #expect(read.sensors == SensorSwapReply.Sensors(active: "8LW6JL", secondary: "8L4CWX", swapped: false))
 
         let oneSensor = try #require(SensorSwapReply(userInfo: reply("CMD", status: "failed", body: "Sensor not changed: Trio reads one sensor only.", sensors: ["active": "8LW6JL", "swapped": false])))
-        #expect(oneSensor.sensors == SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false))
+        #expect(oneSensor.sensors == SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false))
     }
 
     @Test("a reply without sensors or words is still a reply; other pushes are none")
@@ -194,7 +224,7 @@ struct SensorSwapTests {
     // MARK: What the screen says and offers
 
     private var two: TrioSensors {
-        TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: true, backupGlucose: 104, backupDate: now.addingTimeInterval(-180))
+        TrioSensors(active: "8LW6JL", secondary: "8L4CWX", secondaryReady: true, secondaryGlucose: 104, secondaryDate: now.addingTimeInterval(-180))
     }
 
     private func screen(_ shown: SensorSwapRemote.Shown) -> SensorSwapScreen {
@@ -202,8 +232,8 @@ struct SensorSwapTests {
         return SensorSwapScreen(shown, now: now, glucose: { "\($0)" }, time: { "\(Int($0.timeIntervalSince(now) / 60)) min" })
     }
 
-    @Test("two sensors, the backup ready: both are named, and the swap goes to the backup")
-    func screenWithAReadyBackup() {
+    @Test("two sensors, the secondary one ready: both are named, and the swap goes to the secondary one")
+    func screenWithAReadySecondarySensor() {
         let screen = screen(.status(two, at: now.addingTimeInterval(-120)))
         #expect(screen.activeLine == "Looping from 8LW6JL")
         #expect(screen.secondaryLine == "Secondary Sensor: 8L4CWX · 104 at -3 min")
@@ -222,9 +252,9 @@ struct SensorSwapTests {
         #expect(screen(.status(sensors, at: now)).sinceLine == "Since -60 min")
     }
 
-    @Test("a backup without a current reading: no swap, and the screen says why")
-    func screenWithABackupThatIsNotReady() {
-        let warmingUp = TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false)
+    @Test("a secondary sensor without a current reading: no swap, and the screen says why")
+    func screenWithASecondarySensorThatIsNotReady() {
+        let warmingUp = TrioSensors(active: "8LW6JL", secondary: "8L4CWX", secondaryReady: false)
         let screen = screen(.status(warmingUp, at: now.addingTimeInterval(-60)))
         #expect(screen.secondaryLine == "Secondary Sensor: 8L4CWX · no current reading")
         #expect(screen.buttonTitle == "Loop from 8L4CWX")
@@ -250,12 +280,12 @@ struct SensorSwapTests {
         #expect(ready.target == "8L4CWX")
         #expect(ready.note == "Trio's status is old, so the secondary sensor's reading is not known. Trio refuses the swap when the secondary sensor has no current reading.")
 
-        // What an old status said about the backup's reading is no reason to refuse here.
-        let notReadyThen = screen(.status(TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false), at: old))
+        // What an old status said about the secondary sensor's reading is no reason to refuse here.
+        let notReadyThen = screen(.status(TrioSensors(active: "8LW6JL", secondary: "8L4CWX", secondaryReady: false), at: old))
         #expect(notReadyThen.target == "8L4CWX")
         #expect(notReadyThen.note == ready.note)
 
-        // Without a backup there is still no transmitter to name.
+        // Without a secondary sensor there is still no transmitter to name.
         let oneSensor = screen(.status(TrioSensors(active: "8LW6JL"), at: old))
         #expect(oneSensor.target == nil)
         #expect(oneSensor.note == SensorSwapText.oneSensor)
@@ -270,7 +300,7 @@ struct SensorSwapTests {
 
     @Test("Trio's reply shows its two sensors before the status has them")
     func screenFromAReply() {
-        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         let screen = screen(.reply(sensors, at: now.addingTimeInterval(-60)))
         #expect(screen.activeLine == "Looping from 8L4CWX")
         #expect(screen.secondaryLine == "Secondary Sensor: 8LW6JL")
@@ -278,7 +308,7 @@ struct SensorSwapTests {
         #expect(screen.target == "8LW6JL")
         #expect(screen.note == "Trio's status has not caught up with its reply yet. Trio refuses the swap when the secondary sensor has no current reading.")
 
-        let alone = self.screen(.reply(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false), at: now))
+        let alone = self.screen(.reply(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false), at: now))
         #expect(alone.secondaryLine == "Secondary Sensor: none")
         #expect(alone.target == nil)
         #expect(alone.note == SensorSwapText.oneSensor)
@@ -286,21 +316,21 @@ struct SensorSwapTests {
 
     @Test("the result names both transmitters")
     func resultText() {
-        let swapped = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+        let swapped = SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         #expect(SensorSwapText.result(swapped) == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
-        #expect(SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)) == "Looping from 8LW6JL. Secondary Sensor: none.")
+        #expect(SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false)) == "Looping from 8LW6JL. Secondary Sensor: none.")
 
         let done = SensorSwapRemote.Outcome(success: true, message: "Trio now loops from the sensor on transmitter 8L4CWX.", sensors: swapped)
         #expect(done.headline == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
         #expect(done.detail == SensorSwapText.swappedNote)
 
         let already = SensorSwapRemote.Outcome(success: true, message: "Trio already loops from the sensor on transmitter 8L4CWX.",
-                                               sensors: SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: false))
+                                               sensors: SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: false))
         #expect(already.headline == "Looping from 8L4CWX. Secondary Sensor: 8LW6JL.")
         #expect(already.detail == SensorSwapText.unchangedNote)
 
         let refused = SensorSwapRemote.Outcome(success: false, message: "Sensor not changed: Trio reads one sensor only.",
-                                               sensors: SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false))
+                                               sensors: SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false))
         #expect(refused.headline == "Sensor not changed: Trio reads one sensor only.")
         #expect(refused.detail == "Looping from 8LW6JL. Secondary Sensor: none.")
 
@@ -312,20 +342,20 @@ struct SensorSwapTests {
     @Test("no text for the user says backup: the second sensor is the Secondary Sensor, as in Trio")
     func noTextSaysBackup() {
         let old = now.addingTimeInterval(-25 * 60)
-        let notReady = TrioSensors(active: "8LW6JL", backup: "8L4CWX", backupReady: false)
+        let notReady = TrioSensors(active: "8LW6JL", secondary: "8L4CWX", secondaryReady: false)
         let states: [SensorSwapRemote.Shown] = [
             .status(two, at: now), .status(two, at: old), .status(two, at: nil),
             .status(notReady, at: now), .status(notReady, at: old),
             .status(TrioSensors(active: "8LW6JL"), at: now),
-            .reply(SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true), at: now),
-            .reply(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false), at: now),
+            .reply(SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true), at: now),
+            .reply(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false), at: now),
         ]
         var texts = [
             SensorSwapText.pauseNote, SensorSwapText.swappedNote, SensorSwapText.unchangedNote, SensorSwapText.oneSensor,
             SensorSwapText.refusesWithoutReading, SensorSwapRemote.noReplyMessage, SensorSwapRemote.seenMessage,
             SensorSwapText.confirmation(target: "8L4CWX", active: "8LW6JL"),
-            SensorSwapText.result(SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)),
-            SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)),
+            SensorSwapText.result(SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)),
+            SensorSwapText.result(SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false)),
         ]
         for state in states {
             let shown = screen(state)
@@ -381,10 +411,10 @@ struct SensorSwapTests {
     }
 
     private var after: TrioSensors {
-        TrioSensors(active: "8L4CWX", backup: "8LW6JL", backupReady: true, backupGlucose: 110, backupDate: now)
+        TrioSensors(active: "8L4CWX", secondary: "8LW6JL", secondaryReady: true, secondaryGlucose: 110, secondaryDate: now)
     }
 
-    @Test("the send names the backup and waits for Trio")
+    @Test("the send names the secondary sensor and waits for Trio")
     func sendWaitsForTrio() {
         let status = Status()
         status.report = report(two, minutesAgo: 2)
@@ -413,8 +443,8 @@ struct SensorSwapTests {
         #expect(remote.phase == .sending(target: "8L4CWX"))
 
         remote.take(SensorSwapReply(commandID: "CMD", success: true, message: "Trio now loops from the sensor on transmitter 8L4CWX.",
-                                    sensors: SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)), now: now)
-        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+                                    sensors: SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)), now: now)
+        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         #expect(remote.phase == .finished(SensorSwapRemote.Outcome(success: true, message: "Trio now loops from the sensor on transmitter 8L4CWX.", sensors: sensors)))
         #expect(!remote.isSending)
         // The status still names the sensors as they were: the reply is the newer word.
@@ -424,7 +454,7 @@ struct SensorSwapTests {
         remote.check(status.report, now: now)
         #expect(remote.shown(status.report) == .reply(sensors, at: now))
 
-        // Trio's upload after the swap: the status has caught up and has the backup's reading too.
+        // Trio's upload after the swap: the status has caught up and has the secondary sensor's reading too.
         status.report = report(after, minutesAgo: 0)
         remote.check(status.report, now: now)
         #expect(remote.replied == nil)
@@ -448,7 +478,7 @@ struct SensorSwapTests {
             return
         }
         #expect(outcome.success)
-        #expect(outcome.sensors == SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true))
+        #expect(outcome.sensors == SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true))
         #expect(remote.replied?.sensors.active == "8L4CWX")
 
         // The same push, delivered again when its banner is tapped, is not a second result.
@@ -468,7 +498,7 @@ struct SensorSwapTests {
         remote.noteReply(reply("CMD", status: "failed", body: reason, sensors: unchanged))
         await settle()
         #expect(remote.phase == .finished(SensorSwapRemote.Outcome(
-            success: false, message: reason, sensors: SensorSwapReply.Sensors(active: "8LW6JL", backup: "8L4CWX", swapped: false)
+            success: false, message: reason, sensors: SensorSwapReply.Sensors(active: "8LW6JL", secondary: "8L4CWX", swapped: false)
         )))
         // The reply names the sensors the status names: the status, which has more, stays on screen.
         #expect(remote.replied == nil)
@@ -483,7 +513,7 @@ struct SensorSwapTests {
         remote.begin(target: "8L4CWX", commandID: "CMD", now: now)
         remote.noteReply(reply("CMD", status: "failed", body: "Sensor not changed: Trio reads one sensor only.", sensors: ["active": "8LW6JL", "swapped": false]))
         await settle()
-        let alone = SensorSwapReply.Sensors(active: "8LW6JL", backup: nil, swapped: false)
+        let alone = SensorSwapReply.Sensors(active: "8LW6JL", secondary: nil, swapped: false)
         #expect(remote.replied?.sensors == alone)
         guard case let .reply(shown, _) = remote.shown(status.report) else {
             Issue.record("expected Trio's reply on screen")
@@ -507,7 +537,7 @@ struct SensorSwapTests {
 
     @Test("a status well after the reply is the newer word, whatever it says")
     func aMuchLaterStatusTakesOver() {
-        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         let replied = SensorSwapRemote.Replied(sensors: sensors, at: now)
         #expect(!SensorSwapRemote.overtakes(nil, replied))
         #expect(!SensorSwapRemote.overtakes(report(two, minutesAgo: 2), replied))
@@ -516,7 +546,7 @@ struct SensorSwapTests {
         #expect(SensorSwapRemote.overtakes(report(nil, minutesAgo: -3), replied))
         #expect(!SensorSwapRemote.overtakes(report(nil, minutesAgo: 0), replied))
         #expect(SensorSwapRemote.overtakes(report(after, minutesAgo: 30), replied))
-        // The same sensor looped from, another backup: not the same word.
+        // The same sensor looped from, another secondary: not the same word.
         #expect(!SensorSwapRemote.overtakes(report(TrioSensors(active: "8L4CWX"), minutesAgo: 0), replied))
     }
 
@@ -546,7 +576,7 @@ struct SensorSwapTests {
         status.report = report(two, minutesAgo: 2)
         let remote = remote(status)
         remote.begin(target: "8L4CWX", commandID: "CMD", now: now)
-        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+        let sensors = SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         remote.take(SensorSwapReply(commandID: "CMD", success: true, message: nil, sensors: sensors, at: now.addingTimeInterval(90)), now: now)
         #expect(remote.replied == SensorSwapRemote.Replied(sensors: sensors, at: now))
         #expect(remote.phase == .finished(SensorSwapRemote.Outcome(success: true, message: "Trio confirmed the command.", sensors: sensors)))
@@ -589,7 +619,7 @@ struct SensorSwapTests {
         status.report = TrioSensorsReport(sensors: after, at: now.addingTimeInterval(20))
         remote.check(status.report, now: now.addingTimeInterval(25))
         #expect(remote.phase == .finished(SensorSwapRemote.Outcome(
-            success: true, message: SensorSwapRemote.seenMessage, sensors: SensorSwapReply.Sensors(active: "8L4CWX", backup: "8LW6JL", swapped: true)
+            success: true, message: SensorSwapRemote.seenMessage, sensors: SensorSwapReply.Sensors(active: "8L4CWX", secondary: "8LW6JL", swapped: true)
         )))
         #expect(remote.shown(status.report) == .status(after, at: now.addingTimeInterval(20)))
 

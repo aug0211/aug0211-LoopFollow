@@ -50,7 +50,7 @@ struct SensorChangeTests {
     @Test("the change is read from openaps.cgmSensors.activeSince")
     func readsTheChangeFromADevicestatus() throws {
         let openaps = try #require(try JSONSerialization.jsonObject(with: Data("""
-        {"iob":{"iob":1.2},"cgmSensors":{"active":"8L4CWX","activeSince":"2027-01-15T08:00:00.000Z","backup":"8LW6JL","backupReady":true}}
+        {"iob":{"iob":1.2},"cgmSensors":{"active":"8L4CWX","activeSince":"2027-01-15T08:00:00.000Z","secondary":"8LW6JL","secondaryReady":true}}
         """.utf8)) as? [String: Any])
         #expect(SensorChange.date(openaps: openaps) == change)
         #expect(SensorChange.date(openaps: ["cgmSensors": ["active": "8L4CWX"]]) == nil)
@@ -73,7 +73,7 @@ struct SensorChangeTests {
     @Test("the devicestatus says when the session of the sensor in use started")
     func readsTheSessionStart() throws {
         let object = try #require(try JSONSerialization.jsonObject(with: Data("""
-        {"active":"8LW6JL","activeSince":"2027-01-15T08:00:00Z","activeSessionStart":"2027-01-06T08:00:00.000Z","backup":"8L4CWX","backupReady":true}
+        {"active":"8LW6JL","activeSince":"2027-01-15T08:00:00Z","activeSessionStart":"2027-01-06T08:00:00.000Z","secondary":"8L4CWX","secondaryReady":true}
         """.utf8)) as? [String: Any])
         let sensors = try #require(TrioSensors(json: object))
         #expect(sensors.activeSince == change)
@@ -82,7 +82,7 @@ struct SensorChangeTests {
         // One sensor, and none said: absent with no session.
         let alone = try #require(TrioSensors(json: ["active": "8LW6JL", "activeSessionStart": "2027-01-06T08:00:00Z"]))
         #expect(alone.activeSessionStart == change.addingTimeInterval(-9 * 86400))
-        #expect(alone.backup == nil)
+        #expect(alone.secondary == nil)
         #expect(try #require(TrioSensors(json: ["active": "8LW6JL"])).activeSessionStart == nil)
     }
 

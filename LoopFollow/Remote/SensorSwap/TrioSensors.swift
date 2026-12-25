@@ -1,10 +1,14 @@
 // LoopFollow
 // TrioSensors.swift
 
-// Fork-only: the Dexcom G6 sensors Trio reads. With two transmitters Trio loops from one and keeps the
-// other as a backup. Its devicestatus says which is which (openaps.cgmSensors), the swap_sensor command
-// changes them over, and Trio's reply to it carries the two sensors after the command. Trio writes the
-// Nightscout note for a swap itself.
+// Fork-only: the Dexcom G6 sensors Trio reads. With two transmitters Trio loops from one and reads the
+// other as its secondary sensor. Its devicestatus says which is which (openaps.cgmSensors), the
+// swap_sensor command changes them over, and Trio's reply to it carries the two sensors after the
+// command. Trio writes the Nightscout note for a swap itself.
+//
+// The secondary sensor's fields are secondary, secondaryReady, secondaryGlucose and secondaryDate. A
+// Trio build from before they were renamed says backup, backupReady, backupGlucose and backupDate:
+// those are still read, so either build can be on the looping phone.
 
 import Foundation
 
@@ -19,21 +23,24 @@ struct TrioSensors: Codable, Equatable {
     /// When its sensor session started, for the sensor's age; nil with no session. Nightscout's newest
     /// Sensor Start is the other sensor's after a swap back.
     var activeSessionStart: Date?
-    /// Transmitter ID of the second sensor; nil when Trio reads one sensor.
-    var backup: String?
-    /// Whether the backup has a current reading. Trio refuses the swap without one.
-    var backupReady = false
-    /// The backup's last reading, in mg/dL, and its time; nil without a current reading.
-    var backupGlucose: Int?
-    var backupDate: Date?
+    /// Transmitter ID of the secondary sensor, the one Trio reads besides the one it loops from; nil
+    /// when Trio reads one sensor.
+    var secondary: String?
+    /// Whether the secondary sensor has a current reading. Trio refuses the swap without one.
+    var secondaryReady = false
+    /// The secondary sensor's last reading, in mg/dL, and its time; nil without a current reading.
+    var secondaryGlucose: Int?
+    var secondaryDate: Date?
 }
 
 extension TrioSensors {
     /// Reads the object as Trio uploads it; nil when it is absent or names no transmitter to loop from.
     init?(json: Any?) {
         guard let object = json as? [String: Any], let active = Self.transmitterID(object["active"]) else { return nil }
-        // A backup that is the active transmitter is none.
-        guard let backup = Self.transmitterID(object["backup"]), !Self.same(backup, active) else {
+        // A secondary sensor that is the active transmitter is none.
+        guard let secondary = Self.transmitterID(Self.field(object, "secondary", before: "backup")),
+              !Self.same(secondary, active)
+        else {
             self.init(
                 active: active,
                 activeSince: Self.date(object["activeSince"]),
@@ -42,16 +49,24 @@ extension TrioSensors {
             return
         }
         var glucose: Int?
-        if let value = object["backupGlucose"] as? Double, value > 0 { glucose = Int(value.rounded()) }
+        if let value = Self.field(object, "secondaryGlucose", before: "backupGlucose") as? Double, value > 0 {
+            glucose = Int(value.rounded())
+        }
         self.init(
             active: active,
             activeSince: Self.date(object["activeSince"]),
             activeSessionStart: Self.date(object["activeSessionStart"]),
-            backup: backup,
-            backupReady: object["backupReady"] as? Bool ?? false,
-            backupGlucose: glucose,
-            backupDate: Self.date(object["backupDate"])
+            secondary: secondary,
+            secondaryReady: Self.field(object, "secondaryReady", before: "backupReady") as? Bool ?? false,
+            secondaryGlucose: glucose,
+            secondaryDate: Self.date(Self.field(object, "secondaryDate", before: "backupDate"))
         )
+    }
+
+    /// The value of the field `name`, or of the field it was called `before` in an older Trio build.
+    static func field(_ object: [String: Any], _ name: String, before: String) -> Any? {
+        if let value = object[name], !(value is NSNull) { return value }
+        return object[before]
     }
 
     /// A transmitter ID as written, without the space around it; nil when there is none.
@@ -87,8 +102,8 @@ struct SensorSwapReply: Equatable {
     /// The two sensors after the command.
     struct Sensors: Equatable {
         let active: String
-        /// Nil when Trio reads one sensor.
-        let backup: String?
+        /// Transmitter ID of the secondary sensor; nil when Trio reads one sensor.
+        let secondary: String?
         /// Whether this command changed the sensor Trio loops from.
         let swapped: Bool
     }
@@ -104,10 +119,10 @@ struct SensorSwapReply: Equatable {
 extension SensorSwapReply.Sensors {
     init?(json: Any?) {
         guard let object = json as? [String: Any], let active = TrioSensors.transmitterID(object["active"]) else { return nil }
-        let backup = TrioSensors.transmitterID(object["backup"])
+        let secondary = TrioSensors.transmitterID(TrioSensors.field(object, "secondary", before: "backup"))
         self.init(
             active: active,
-            backup: TrioSensors.same(backup, active) ? nil : backup,
+            secondary: TrioSensors.same(secondary, active) ? nil : secondary,
             swapped: object["swapped"] as? Bool ?? false
         )
     }

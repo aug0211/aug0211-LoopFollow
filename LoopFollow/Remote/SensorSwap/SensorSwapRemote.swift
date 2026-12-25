@@ -170,7 +170,7 @@ final class SensorSwapRemote: ObservableObject {
         finish(Outcome(
             success: true,
             message: Self.seenMessage,
-            sensors: SensorSwapReply.Sensors(active: sensors.active, backup: sensors.backup, swapped: true)
+            sensors: SensorSwapReply.Sensors(active: sensors.active, secondary: sensors.secondary, swapped: true)
         ))
     }
 
@@ -179,7 +179,7 @@ final class SensorSwapRemote: ObservableObject {
     static func overtakes(_ report: TrioSensorsReport?, _ replied: Replied) -> Bool {
         guard let report else { return false }
         if let sensors = report.sensors,
-           TrioSensors.same(sensors.active, replied.sensors.active), TrioSensors.same(sensors.backup, replied.sensors.backup)
+           TrioSensors.same(sensors.active, replied.sensors.active), TrioSensors.same(sensors.secondary, replied.sensors.secondary)
         {
             return true
         }

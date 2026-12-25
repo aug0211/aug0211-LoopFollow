@@ -3,8 +3,8 @@
 
 // Fork-only: what the CGM Sensors screen says and offers, worked out from the sensors as they are
 // known, so that it can be checked without the screen. SensorSwapView.swift shows it. The sensor Trio
-// reads besides the one it loops from is "backup" in Trio's data and "Secondary Sensor" on screen,
-// as in Trio: no text for the user says backup.
+// reads besides the one it loops from is the Secondary Sensor, on screen and in Trio's data, as in
+// Trio itself: no text for the user says backup.
 
 import Foundation
 
@@ -37,7 +37,7 @@ enum SensorSwapText {
 
     /// "Looping from 8L4CWX. Secondary Sensor: 8LW6JL."
     static func result(_ sensors: SensorSwapReply.Sensors) -> String {
-        "Looping from \(sensors.active). Secondary Sensor: \(sensors.backup ?? "none")."
+        "Looping from \(sensors.active). Secondary Sensor: \(sensors.secondary ?? "none")."
     }
 
     /// "25 min", "3 h", "2 days"
@@ -111,11 +111,11 @@ extension SensorSwapScreen {
                 active: sensors.active,
                 activeLine: SensorSwapText.active(sensors.active),
                 sinceLine: nil,
-                secondaryLine: SensorSwapText.secondary(sensors.backup),
+                secondaryLine: SensorSwapText.secondary(sensors.secondary),
                 sourceLine: "As Trio replied at \(time(at)). Its next status adds the secondary sensor's reading.",
-                buttonTitle: Self.title(swappingTo: sensors.backup),
-                target: sensors.backup,
-                note: sensors.backup == nil
+                buttonTitle: Self.title(swappingTo: sensors.secondary),
+                target: sensors.secondary,
+                note: sensors.secondary == nil
                     ? SensorSwapText.oneSensor
                     : "Trio's status has not caught up with its reply yet. " + SensorSwapText.refusesWithoutReading
             )
@@ -125,9 +125,9 @@ extension SensorSwapScreen {
             let stale = (age ?? 0) > SensorSwapRemote.staleAfter
 
             var reading: String?
-            if sensors.backup != nil {
-                if let value = sensors.backupGlucose {
-                    reading = sensors.backupDate.map { "\(glucose(value)) at \(time($0))" } ?? glucose(value)
+            if sensors.secondary != nil {
+                if let value = sensors.secondaryGlucose {
+                    reading = sensors.secondaryDate.map { "\(glucose(value)) at \(time($0))" } ?? glucose(value)
                 } else {
                     reading = "no current reading"
                 }
@@ -144,18 +144,18 @@ extension SensorSwapScreen {
 
             let swapTarget: String?
             let swapNote: String?
-            if let backup = sensors.backup {
+            if let secondary = sensors.secondary {
                 if stale {
                     // An old status says nothing about now. Trio checks the secondary sensor itself, and a
                     // sensor that failed is when the swap is needed most.
-                    swapTarget = backup
+                    swapTarget = secondary
                     swapNote = "Trio's status is old, so the secondary sensor's reading is not known. " + SensorSwapText.refusesWithoutReading
-                } else if sensors.backupReady {
-                    swapTarget = backup
+                } else if sensors.secondaryReady {
+                    swapTarget = secondary
                     swapNote = nil
                 } else {
                     swapTarget = nil
-                    swapNote = "The sensor on \(backup) has no current reading, so Trio would refuse the swap."
+                    swapNote = "The sensor on \(secondary) has no current reading, so Trio would refuse the swap."
                 }
             } else {
                 swapTarget = nil
@@ -166,16 +166,16 @@ extension SensorSwapScreen {
                 active: sensors.active,
                 activeLine: SensorSwapText.active(sensors.active),
                 sinceLine: sensors.activeSince.map { "Since \(time($0))" },
-                secondaryLine: SensorSwapText.secondary(sensors.backup, reading: reading),
+                secondaryLine: SensorSwapText.secondary(sensors.secondary, reading: reading),
                 sourceLine: source,
-                buttonTitle: Self.title(swappingTo: sensors.backup),
+                buttonTitle: Self.title(swappingTo: sensors.secondary),
                 target: swapTarget,
                 note: swapNote
             )
         }
     }
 
-    private static func title(swappingTo backup: String?) -> String {
-        backup.map { "Loop from \($0)" } ?? "Swap Sensors"
+    private static func title(swappingTo secondary: String?) -> String {
+        secondary.map { "Loop from \($0)" } ?? "Swap Sensors"
     }
 }
