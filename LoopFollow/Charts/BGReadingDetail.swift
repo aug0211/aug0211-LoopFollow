@@ -284,6 +284,10 @@ enum BGReadingDeletion {
         guard let url = URL(string: Storage.shared.url.value + encoded) else { throw NightscoutUtils.NightscoutError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        // Never an answer kept from before: the check after a delete asks the same address as
+        // the look-up before it, and a kept answer would still list the deleted reading.
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("Bearer \(jwt)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
