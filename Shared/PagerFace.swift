@@ -320,13 +320,17 @@ struct PagerGroupIcon<Avatar: View>: View {
                 let angle = (spot.angle + own.angle) * .pi / 180
                 let out = radius * spot.reach * own.reach
                 let photo = (small * spot.scale * own.scale).rounded()
+                let leftLimit: CGFloat = -radius * Self.leftmost
+                let rightLimit: CGFloat = size * Self.rightEdge - photo / 2
+                let across: CGFloat = min(max(cos(angle) * out, leftLimit), rightLimit)
+                let down: CGFloat = sin(angle) * out
+                let rim: CGFloat = max(1, size * 0.045)
                 avatar(id, photo)
                     .frame(width: photo, height: photo)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(Color.black, lineWidth: max(1, size * 0.045)))
+                    .overlay(Circle().stroke(Color.black, lineWidth: rim))
                     .rotationEffect(.degrees(own.tilt))
-                    .offset(x: min(max(cos(angle) * out, -radius * Self.leftmost), size * Self.rightEdge - photo / 2),
-                            y: sin(angle) * out)
+                    .offset(x: across, y: down)
                     .allowsHitTesting(false)
             }
         }
