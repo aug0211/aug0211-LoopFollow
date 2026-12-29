@@ -71,6 +71,10 @@ struct WatchConfig: Equatable {
     /// LF Hub pushes the complication each new reading (the iPhone uploaded its push token).
     var hubWatchPush: Bool
 
+    /// The iPhone's first three Grid Slots - Live Activity, by their stored names: the chips of
+    /// the watch face's large complication.
+    var complicationSlots: [String]
+
     /// LF Hub as the iPhone offers it for the watch's own device (`WatchHub`): its address while
     /// the iPhone is connected to a hub that sends a phone's alarms to its watch, empty while
     /// not, and nil while the iPhone has not said.
@@ -165,6 +169,7 @@ struct WatchConfig: Equatable {
             "mealReminderEnabled": mealReminderEnabled,
             "mealReminderPresets": mealReminderPresets,
             "hubWatchPush": hubWatchPush,
+            "complicationSlots": complicationSlots,
         ]
         if let therapyProfilesSource {
             dict["therapyProfiles"] = therapyProfilesSource
@@ -222,6 +227,7 @@ struct WatchConfig: Equatable {
             (dict["mealReminderPresets"] as? [NSNumber])?.map(\.intValue) ?? MealReminder.defaultPresets
         )
         hubWatchPush = dict["hubWatchPush"] as? Bool ?? false
+        complicationSlots = dict["complicationSlots"] as? [String] ?? ComplicationChips.defaultSlots
         hubURL = dict["hubURL"] as? String
         hubWatchKey = dict["hubWatchKey"] as? String ?? ""
         hubClientSettings = dict["hubClientSettings"] as? Data

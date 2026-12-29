@@ -24,6 +24,9 @@ struct WidgetData: Codable {
     let history: [WidgetBGPoint]
     let units: String
     let updatedAt: Date
+    /// The large complication's chips, and when their values were read.
+    var chips: [WidgetChip]? = nil
+    var chipsAt: Date? = nil
 
     private static let storageKey = "widgetData"
 
@@ -863,6 +866,26 @@ class BGFetcher: ObservableObject {
         DispatchQueue.main.async { self.scheduledBasal = scheduled }
     }
 
+    /// The large complication's chips: the iPhone's first three Live Activity grid slots.
+    private func complicationChips(delta: Int?) -> [WidgetChip] {
+        let source = ComplicationChips.Source(
+            units: currentConfig?.units ?? "mg/dL",
+            delta: delta,
+            status: loopStatus,
+            recommendedBolus: loopStatus == nil ? nil : recommendedBolus,
+            scheduledBasal: scheduledBasal,
+            pumpReservoir: pumpReservoir,
+            pumpBattery: pumpBattery,
+            uploaderBattery: uploaderBattery,
+            sensorChange: sensorChangeDate,
+            cannulaChange: cannulaChangeDate,
+            insulinChange: insulinChangeDate,
+            carbsToday: carbsToday,
+            profileName: profileName
+        )
+        return ComplicationChips.make(slots: currentConfig?.complicationSlots ?? ComplicationChips.defaultSlots, from: source)
+    }
+
     func updateWidgetData() {
         guard let bg = currentBG else { return }
         let cutoff = Date().addingTimeInterval(-3.5 * 3600)
@@ -879,13 +902,18 @@ class BGFetcher: ObservableObject {
             scheduledBasal: scheduledBasal,
             history: points,
             units: currentConfig?.units ?? "mg/dL",
-            updatedAt: Date()
+            updatedAt: Date(),
+            chips: complicationChips(delta: bg.delta),
+            chipsAt: loopStatus?.timestamp ?? Date()
         )
-        let savedUnits = WidgetData.load()?.units
+        let saved = WidgetData.load()
+        let savedUnits = saved?.units
+        // Other slots picked on the iPhone show at once, not with the next reading.
+        let slotsChanged = saved?.chips?.map(\.slot) != data.chips?.map(\.slot)
         data.save()
         // A reload asked for from the background spends the complication's daily budget, so ask
-        // only when the complication lacks this reading or the units changed.
-        if ComplicationRefresh.isNew(bg.timestamp) || savedUnits != data.units {
+        // only when the complication lacks this reading, or the units or the slots changed.
+        if ComplicationRefresh.isNew(bg.timestamp) || savedUnits != data.units || slotsChanged {
             WidgetCenter.shared.reloadTimelines(ofKind: "BGComplication")
         }
 

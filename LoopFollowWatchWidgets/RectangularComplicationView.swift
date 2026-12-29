@@ -13,7 +13,31 @@ struct BGComplicationContent: View {
     let displayDate: Date
     let useColor: Bool
 
+    /// The chips to show: none from before the watch app worked any out, or with every slot empty.
+    private var chips: [WidgetChip] {
+        data.chips ?? []
+    }
+
     var body: some View {
+        if chips.isEmpty {
+            graphAndStats(compact: false)
+        } else {
+            // Fork: the first three Live Activity grid slots as chips under a smaller BG and graph.
+            VStack(spacing: 2) {
+                graphAndStats(compact: true)
+                ChipRow(chips: chips, stale: chipsStale, useColor: useColor)
+                    .frame(height: ChipRow.height)
+            }
+        }
+    }
+
+    /// The chips' values are older than the reading shown by more than a few loop cycles.
+    private var chipsStale: Bool {
+        guard let at = data.chipsAt else { return false }
+        return displayDate.timeIntervalSince(at) >= 16 * 60
+    }
+
+    private func graphAndStats(compact: Bool) -> some View {
         ZStack(alignment: .leading) {
             // Full-width sparkline — aggressive left fade
             SparklineView(
@@ -33,10 +57,54 @@ struct BGComplicationContent: View {
             )
 
             // Text overlay on the left
-            StatsPanel(data: data, displayDate: displayDate)
+            StatsPanel(data: data, displayDate: displayDate, compact: compact)
                 .padding(.leading, 0)
         }
         .padding(.horizontal, 0)
+    }
+}
+
+/// Up to three values in tinted chips, each under its heading, sharing the width.
+private struct ChipRow: View {
+    let chips: [WidgetChip]
+    let stale: Bool
+    let useColor: Bool
+
+    static let height: CGFloat = 23
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(chips, id: \.self) { chip in
+                let tint = useColor ? ChipRow.tint(chip.slot) : Color.white
+                VStack(spacing: -1) {
+                    Text(chip.label)
+                        .font(.system(size: 6.5, weight: .bold))
+                        .foregroundColor(useColor ? tint : .secondary)
+                    Text(chip.value)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(stale ? .secondary : .primary)
+                        .minimumScaleFactor(0.55)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint.opacity(useColor ? 0.24 : 0.14)))
+            }
+        }
+    }
+
+    /// Insulin blue, carbs orange, glucose green, the rest purple.
+    static func tint(_ slot: String) -> Color {
+        switch slot {
+        case "iob", "recBolus", "tdd", "basal", "pump", "iage":
+            Color(red: 0.30, green: 0.64, blue: 1.0)
+        case "cob", "carbsToday", "carbRatio":
+            Color(red: 1.0, green: 0.62, blue: 0.27)
+        case "delta", "projectedBG", "minMax", "target", "isf":
+            Color(red: 0.24, green: 0.86, blue: 0.43)
+        default:
+            Color(red: 0.69, green: 0.47, blue: 1.0)
+        }
     }
 }
 
@@ -300,6 +368,8 @@ private struct SparklineView: View {
 private struct StatsPanel: View {
     let data: WidgetData
     let displayDate: Date
+    /// Above the chips: a smaller BG, so the row fits under it.
+    var compact = false
 
     private var isStale: Bool {
         displayDate.timeIntervalSince(data.bgTimestamp) >= 16 * 60
@@ -309,7 +379,7 @@ private struct StatsPanel: View {
         HStack(alignment: .center, spacing: 3) {
             // Big BG value
             Text(bgText)
-                .font(.system(size: 54, weight: .regular))
+                .font(.system(size: compact ? 42 : 54, weight: .regular))
                 .foregroundColor(isStale ? .secondary : BGColorSettings.current.textColor(Double(data.bgValue)))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)

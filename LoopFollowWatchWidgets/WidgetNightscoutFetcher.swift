@@ -151,7 +151,9 @@ enum WidgetNightscoutFetcher {
             scheduledBasal: cache?.scheduledBasal,
             history: merged,
             units: cache?.units ?? "mg/dL",
-            updatedAt: Date()
+            updatedAt: Date(),
+            chips: cache?.chips,
+            chipsAt: cache?.chipsAt
         )
         updated.save()
 

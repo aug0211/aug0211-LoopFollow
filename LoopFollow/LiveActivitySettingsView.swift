@@ -121,6 +121,7 @@
             slots[index] = option
             LAAppGroupSettings.setSlots(slots)
             LiveActivityManager.shared.refreshFromCurrentState(reason: "slot config changed")
+            PhoneSessionManager.shared.sendConfig() // Fork: the watch's large complication shows the first three
         }
     }
 #endif

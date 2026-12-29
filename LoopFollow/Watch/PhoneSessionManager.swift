@@ -136,6 +136,8 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
         }
         // LF Hub pushes the complication each new reading, so the watch's own reloads are the fallback.
         config["hubWatchPush"] = WatchWidgetPush.hubPushes
+        // Fork: the watch face's large complication shows the first three Live Activity grid slots.
+        config["complicationSlots"] = LAAppGroupSettings.slots().prefix(3).map(\.rawValue)
         // The watch joins LF Hub as its own device.
         WatchHubLink.addConfig(to: &config)
         // Pager's hold time and buttons.

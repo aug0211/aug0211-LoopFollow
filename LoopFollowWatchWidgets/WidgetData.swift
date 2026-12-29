@@ -20,6 +20,10 @@ struct WidgetData: Codable {
     let history: [WidgetBGPoint] // last ~3 hours
     let units: String // "mg/dL" or "mmol/L"
     let updatedAt: Date // when this snapshot was written
+    /// The chips, as the watch app last worked them out; nil from before there were any.
+    var chips: [WidgetChip]? = nil
+    /// When the chips' values were read.
+    var chipsAt: Date? = nil
 
     private static let storageKey = "widgetData"
 
