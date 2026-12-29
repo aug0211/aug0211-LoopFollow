@@ -150,11 +150,18 @@ enum ComplicationChips {
 
     // MARK: - Basal
 
-    /// "0.85", or "0.85→0.15" while a temp basal other than the scheduled rate runs.
+    /// "0.85", or ".85→.15" while a temp basal other than the scheduled rate runs: the pair
+    /// without the zeros before the points, to fit the chip at a readable size.
     static func basalText(scheduled: Double?, temp: Double?) -> String? {
         guard let scheduled else { return temp.map { String(format: "%.2f", $0) } }
         guard let temp, abs(temp - scheduled) >= 0.005 else { return String(format: "%.2f", scheduled) }
-        return String(format: "%.2f\u{2192}%.2f", scheduled, temp)
+        return short(scheduled) + "\u{2192}" + short(temp)
+    }
+
+    /// Two decimals, a rate under 1 without its leading zero: ".85", "1.20", ".00".
+    private static func short(_ rate: Double) -> String {
+        let text = String(format: "%.2f", rate)
+        return text.hasPrefix("0.") ? String(text.dropFirst()) : text
     }
 
     /// The profile's rate at a time: the last step at or before the time of day, and before the
