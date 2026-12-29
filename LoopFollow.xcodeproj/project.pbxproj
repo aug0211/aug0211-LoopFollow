@@ -974,7 +974,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				MARKETING_VERSION = "$(LOOP_FOLLOW_MARKETING_VERSION)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowLAExtension";
 				PRODUCT_MODULE_NAME = LoopFollowLAExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1027,7 +1027,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				MARKETING_VERSION = "$(LOOP_FOLLOW_MARKETING_VERSION)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowLAExtension";
 				PRODUCT_MODULE_NAME = LoopFollowLAExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1236,6 +1236,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = "$(LF_DEVELOPMENT_TEAM)";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = LoopFollow/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1261,6 +1262,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = "$(LF_DEVELOPMENT_TEAM)";
+				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = LoopFollow/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1296,7 +1298,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				MARKETING_VERSION = "$(LOOP_FOLLOW_MARKETING_VERSION)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowNotificationService";
 				PRODUCT_MODULE_NAME = LoopFollowNotificationService;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1334,7 +1336,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				MARKETING_VERSION = "$(LOOP_FOLLOW_MARKETING_VERSION)";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.$(unique_id).LoopFollow$(app_suffix).LoopFollowNotificationService";
 				PRODUCT_MODULE_NAME = LoopFollowNotificationService;
 				PRODUCT_NAME = "$(TARGET_NAME)";
