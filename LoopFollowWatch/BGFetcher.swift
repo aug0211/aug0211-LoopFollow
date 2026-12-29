@@ -878,7 +878,8 @@ class BGFetcher: ObservableObject {
         source.cob = status?.cob
         // The scheduled rate, and the temp basal running now after it, as the iPhone shows it.
         source.basalText = ComplicationChips.basalText(scheduled: scheduledBasal ?? status?.basalRate, temp: currentTempBasal)
-        source.recommendedBolus = status == nil ? nil : recommendedBolus
+        // As the loop's status has it, which is what the complication reads between the app's runs.
+        source.recommendedBolus = status?.recommendedBolus
         source.autosens = status?.autosensRatio
         source.tdd = status?.tdd
         source.eventualBG = status?.eventualBG

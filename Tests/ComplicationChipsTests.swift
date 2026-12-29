@@ -25,6 +25,18 @@ struct ComplicationChipsTests {
         #expect(chips[1].value == "\u{2013}")
     }
 
+    @Test("a slot the complication cannot read for itself is left out")
+    func onlyDirectSlots() {
+        var source = ComplicationChips.Source()
+        source.iob = 1
+        source.sensorChange = now.addingTimeInterval(-86400)
+        source.carbsToday = 80
+        source.profileName = "Day"
+        let chips = ComplicationChips.make(slots: ["sage", "iob", "carbsToday"], from: source)
+        #expect(chips.map(\.slot) == ["iob"])
+        #expect(ComplicationChips.make(slots: ["sage", "profile", "override"], from: source).isEmpty)
+    }
+
     @Test("the basal is the scheduled rate, with the temp basal after it while one differs")
     func basal() {
         #expect(ComplicationChips.basalText(scheduled: 0.85, temp: nil) == "0.85")

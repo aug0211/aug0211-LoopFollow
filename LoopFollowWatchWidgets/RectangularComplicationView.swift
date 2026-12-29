@@ -80,7 +80,8 @@ private struct ChipRow: View {
                     Text(chip.label)
                         .font(.system(size: 6.5, weight: .bold))
                         .foregroundColor(useColor ? tint : .secondary)
-                    Text(chip.value)
+                    // A value too old to go by is not shown.
+                    Text(stale ? "\u{2013}" : chip.value)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(stale ? .secondary : .primary)
                         .minimumScaleFactor(0.55)

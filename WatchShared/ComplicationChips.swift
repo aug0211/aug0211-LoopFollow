@@ -43,9 +43,18 @@ enum ComplicationChips {
         var now = Date()
     }
 
+    /// The slots the complication can read for itself from the loop's newest status, with each
+    /// reading. Only these show: a value it could not bring up to date would go on showing as
+    /// it was when the watch app last ran, beside a fresh reading. Left out are the sensor,
+    /// cannula and insulin ages, carbs today, the profile and the override.
+    static let directSlots: Set<String> = [
+        "delta", "projectedBG", "minMax", "iob", "cob", "recBolus", "autosens", "tdd", "basal",
+        "pump", "pumpBattery", "battery", "target", "isf", "carbRatio",
+    ]
+
     static func make(slots: [String], from source: Source) -> [WidgetChip] {
         slots.prefix(3).compactMap { slot in
-            guard let label = label(slot) else { return nil }
+            guard directSlots.contains(slot), let label = label(slot) else { return nil }
             return WidgetChip(slot: slot, label: label, value: value(slot, source) ?? "\u{2013}")
         }
     }
@@ -184,6 +193,10 @@ enum ComplicationChips {
         s.pumpReservoir = (entry["pump"] as? [String: Any])?["reservoir"] as? Double
         if let battery = (entry["uploader"] as? [String: Any])?["battery"] as? Double {
             s.uploaderBattery = Int(battery)
+        }
+        let pumpBattery = (entry["pump"] as? [String: Any])?["battery"]
+        if let percent = (pumpBattery as? [String: Any])?["percent"] as? Double ?? pumpBattery as? Double {
+            s.pumpBattery = Int(percent)
         }
         var enacted: [String: Any]?
         if let loop = entry["loop"] as? [String: Any] {
