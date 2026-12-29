@@ -379,10 +379,13 @@ private struct StatsPanel: View {
         HStack(alignment: .center, spacing: 3) {
             // Big BG value
             Text(bgText)
-                .font(.system(size: compact ? 42 : 54, weight: .regular))
+                .font(.system(size: compact ? 50 : 54, weight: .regular))
                 .foregroundColor(isStale ? .secondary : BGColorSettings.current.textColor(Double(data.bgValue)))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
+                // Above the chips the digits fill the height: the empty room a line keeps over
+                // and under its digits is given up, so the row above the chips is no taller.
+                .padding(.vertical, compact ? -7 : 0)
                 .widgetAccentable()
                 .overlay {
                     if isStale {
