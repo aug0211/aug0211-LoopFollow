@@ -22,6 +22,9 @@
         @State private var islandGraph: Bool = LAAppGroupSettings.islandGraph()
         @State private var slimCompactArrow: Bool = LAAppGroupSettings.slimCompactArrow()
         @State private var carPlayGraph: Bool = LAAppGroupSettings.carPlayGraph()
+        /// The watch face's large complication without the grid slots under it.
+        @AppStorage(WatchComplicationLook.simpleKey, store: LAAppGroupSettings.slimStore)
+        private var watchFaceSimple = false
 
         private let slimLockScreenLabels = ["Next to arrow", "Far right, large", "Right, small top", "Right, small bottom"]
         private let slimDynamicIslandLabels = ["Left, after BG", "Right, first", "Right, second"]
@@ -120,6 +123,22 @@
                 Toggle("Graph", isOn: setting($carPlayGraph, LAAppGroupSettings.setCarPlayGraph, "carplay graph changed"))
             }
 
+            Section(
+                header: Text("Watch Face"),
+                footer: Text(watchFaceSimple
+                    ? "The large complication shows BG, arrow, delta and the graph at their full size."
+                    : "The large complication shows the first three Grid Slots - Live Activity in chips under a smaller BG and graph."
+                        + " Slots the watch cannot read for itself are left out.")
+            ) {
+                Picker("Large complication", selection: $watchFaceSimple) {
+                    Text("With grid slots").tag(false)
+                    Text("Simple").tag(true)
+                }
+                .onChange(of: watchFaceSimple) { _ in
+                    PhoneSessionManager.shared.sendConfig()
+                }
+            }
+
             Section(footer: Text("Used by Time of last reading. Time until next reading counts down from 5:00 after each reading.")) {
                 Picker("Clock", selection: setting($slimClock24h, LAAppGroupSettings.setSlimClock24h, "slim clock changed")) {
                     Text("12-hour").tag(false)
@@ -183,3 +202,13 @@
         }
     }
 #endif
+
+/// The look of the watch face's large complication, chosen on the iPhone and sent to its watch.
+enum WatchComplicationLook {
+    static let simpleKey = "watch.complicationSimple"
+
+    /// As it was before the chips: BG and graph at full size, nothing under them.
+    static var simple: Bool {
+        UserDefaults(suiteName: AppGroupID.current())?.bool(forKey: simpleKey) ?? false
+    }
+}

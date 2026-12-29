@@ -872,6 +872,8 @@ class BGFetcher: ObservableObject {
 
     /// The large complication's chips: the iPhone's first three Live Activity grid slots.
     private func complicationChips(delta: Int?) -> [WidgetChip] {
+        // Simple, chosen on the iPhone: no chips, and the complication draws as it did before them.
+        if currentConfig?.complicationSimple == true { return [] }
         let status = loopStatus
         var source = ComplicationChips.Source(units: currentConfig?.units ?? "mg/dL", delta: delta)
         source.iob = status?.iob
