@@ -6,6 +6,7 @@ import AVFoundation
 import SwiftUI
 import UserNotifications
 import WatchKit
+import WidgetKit
 
 /// Fork: Pager on the watch: its settings from the iPhone, when each button last paged, the page
 /// waiting to be paged back, this person's pages and replies of the last day, and sending pages,
@@ -31,6 +32,9 @@ final class WatchPager: ObservableObject {
     /// The person whose button Pager shows next: the sender of a voice message as it plays, so
     /// holding the button answers them. Pager clears it once it has moved there.
     @Published var focus: String?
+    /// The button Pager shows next, by whom it pages: the one a person's complication was tapped
+    /// for. Pager clears it once it has moved there.
+    @Published var pick: String?
     /// Voice messages being fetched from the hub, by page, so each is fetched once.
     private var fetching: Set<String> = []
     /// This person's pages and replies of the last day, as LF Hub last listed them.
@@ -58,6 +62,11 @@ final class WatchPager: ObservableObject {
         if repliesChanged { PagerReplies.register(WatchPagerAlerts.categories) }
         // Siri and the Action button learn the people as they change.
         if buttonsChanged { WatchPagerShortcuts.updateAppShortcutParameters() }
+        // The watch face's complications for each person follow the buttons too.
+        if buttonsChanged {
+            WidgetCenter.shared.invalidateConfigurationRecommendations()
+            WidgetCenter.shared.reloadTimelines(ofKind: "PagerPerson")
+        }
     }
 
     /// Reads this person's pages and replies of the last day from LF Hub again; a read asked for while

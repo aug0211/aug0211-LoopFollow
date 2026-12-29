@@ -207,6 +207,9 @@ struct PagerView: View {
         .onChange(of: pager.focus) { _, _ in
             showFocus()
         }
+        .onChange(of: pager.pick) { _, _ in
+            showFocus()
+        }
         .onChange(of: buttons) { _, _ in
             if !buttons.contains(where: { $0.target == selection }) { selection = buttons.first?.target }
         }
@@ -525,6 +528,16 @@ struct PagerView: View {
     /// Moves to the button for the person whose voice message is playing, so holding it answers
     /// them, unless a hold or a page is under way.
     private func showFocus() {
+        // A person's complication was tapped: their button, or Everyone's.
+        if let target = pager.pick {
+            pager.pick = nil
+            if pager.openChat == nil, !showMessages, holdStart == nil, recordStart == nil, phase != .sending,
+               buttons.contains(where: { $0.target == target })
+            {
+                selection = target
+            }
+            return
+        }
         guard let person = pager.focus else { return }
         pager.focus = nil
         // An opened alert's chat, opening or open, stays as it is.

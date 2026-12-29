@@ -28,7 +28,13 @@ class NavigationRouter: ObservableObject {
         case "meal": navigateTo(.meal)
         case "override": navigateTo(.override)
         case "temptarget": navigateTo(.tempTarget)
-        case "pager": activeTab = WatchPager.tab // Fork: the Pager complication
+        case "pager": // Fork: the Pager complications
+            // A person's own complication names whom to page: Pager shows on their button.
+            let target = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "to" }?.value
+            if let target, !target.isEmpty {
+                Task { @MainActor in WatchPager.shared.pick = target }
+            }
+            activeTab = WatchPager.tab
         default:
             // "open" or unknown — stay on main graph (tab 0)
             activeTab = 0
