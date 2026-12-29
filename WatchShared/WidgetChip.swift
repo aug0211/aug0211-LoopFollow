@@ -11,3 +11,9 @@ struct WidgetChip: Codable, Hashable {
     let label: String
     let value: String
 }
+
+/// One step of the profile's basal schedule: from this time of day, in seconds, at this rate.
+struct WidgetBasalStep: Codable, Hashable {
+    let seconds: Double
+    let rate: Double
+}

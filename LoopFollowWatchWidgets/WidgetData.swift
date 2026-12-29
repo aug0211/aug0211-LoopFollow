@@ -24,6 +24,10 @@ struct WidgetData: Codable {
     var chips: [WidgetChip]? = nil
     /// When the chips' values were read.
     var chipsAt: Date? = nil
+    /// The profile's basal schedule and its time zone's seconds from UTC, for the scheduled rate
+    /// at the time the complication draws.
+    var basalSchedule: [WidgetBasalStep]? = nil
+    var profileUTCOffset: Int? = nil
 
     private static let storageKey = "widgetData"
 

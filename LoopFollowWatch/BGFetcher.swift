@@ -27,6 +27,10 @@ struct WidgetData: Codable {
     /// The large complication's chips, and when their values were read.
     var chips: [WidgetChip]? = nil
     var chipsAt: Date? = nil
+    /// The profile's basal schedule and its time zone's seconds from UTC, for the scheduled rate
+    /// at the time the complication draws.
+    var basalSchedule: [WidgetBasalStep]? = nil
+    var profileUTCOffset: Int? = nil
 
     private static let storageKey = "widgetData"
 
@@ -868,21 +872,30 @@ class BGFetcher: ObservableObject {
 
     /// The large complication's chips: the iPhone's first three Live Activity grid slots.
     private func complicationChips(delta: Int?) -> [WidgetChip] {
-        let source = ComplicationChips.Source(
-            units: currentConfig?.units ?? "mg/dL",
-            delta: delta,
-            status: loopStatus,
-            recommendedBolus: loopStatus == nil ? nil : recommendedBolus,
-            scheduledBasal: scheduledBasal,
-            pumpReservoir: pumpReservoir,
-            pumpBattery: pumpBattery,
-            uploaderBattery: uploaderBattery,
-            sensorChange: sensorChangeDate,
-            cannulaChange: cannulaChangeDate,
-            insulinChange: insulinChangeDate,
-            carbsToday: carbsToday,
-            profileName: profileName
-        )
+        let status = loopStatus
+        var source = ComplicationChips.Source(units: currentConfig?.units ?? "mg/dL", delta: delta)
+        source.iob = status?.iob
+        source.cob = status?.cob
+        // The scheduled rate, and the temp basal running now after it, as the iPhone shows it.
+        source.basalText = ComplicationChips.basalText(scheduled: scheduledBasal ?? status?.basalRate, temp: currentTempBasal)
+        source.recommendedBolus = status == nil ? nil : recommendedBolus
+        source.autosens = status?.autosensRatio
+        source.tdd = status?.tdd
+        source.eventualBG = status?.eventualBG
+        source.minPredBG = status?.minPredBG
+        source.maxPredBG = status?.maxPredBG
+        source.target = status?.currentTarget
+        source.isf = status?.isf
+        source.carbRatio = status?.carbRatio
+        source.overrideText = status?.overrideActive == true ? status?.overrideText : nil
+        source.pumpReservoir = pumpReservoir
+        source.pumpBattery = pumpBattery
+        source.uploaderBattery = uploaderBattery
+        source.sensorChange = sensorChangeDate
+        source.cannulaChange = cannulaChangeDate
+        source.insulinChange = insulinChangeDate
+        source.carbsToday = carbsToday
+        source.profileName = profileName
         return ComplicationChips.make(slots: currentConfig?.complicationSlots ?? ComplicationChips.defaultSlots, from: source)
     }
 
@@ -904,7 +917,9 @@ class BGFetcher: ObservableObject {
             units: currentConfig?.units ?? "mg/dL",
             updatedAt: Date(),
             chips: complicationChips(delta: bg.delta),
-            chipsAt: loopStatus?.timestamp ?? Date()
+            chipsAt: loopStatus?.timestamp ?? Date(),
+            basalSchedule: basalSchedule.map { WidgetBasalStep(seconds: $0.timeAsSeconds, rate: $0.value) },
+            profileUTCOffset: profileTimezone.secondsFromGMT()
         )
         let saved = WidgetData.load()
         let savedUnits = saved?.units

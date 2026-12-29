@@ -55,7 +55,57 @@ enum WidgetNightscoutFetcher {
             }
 
             let result = mergeResponse(data: data)
-            completion(result)
+            refreshChips(after: result, nsURL: nsURL, nsToken: nsToken, timeout: timeout, completion: completion)
+        }.resume()
+    }
+
+    // MARK: - Chips (Fork)
+
+    /// Brings the chips' values that change with each loop cycle up to date from the loop's
+    /// newest status, so they do not wait for the watch app's next run. Skipped while the chips
+    /// are as new as the reading; on any failure the chips stay as they were.
+    private static func refreshChips(
+        after result: FetchResult, nsURL: String, nsToken: String, timeout: TimeInterval,
+        completion: @escaping (FetchResult) -> Void
+    ) {
+        let current: WidgetData?
+        switch result {
+        case let .updated(d): current = d
+        case let .unchanged(d): current = d
+        case .failed: current = nil
+        }
+        guard let data = current, let chips = data.chips, !chips.isEmpty,
+              (data.chipsAt ?? .distantPast) < data.bgTimestamp.addingTimeInterval(-90)
+        else { return completion(result) }
+
+        var components = URLComponents(string: nsURL)
+        components?.path = "/api/v1/devicestatus.json"
+        var queryItems = [URLQueryItem(name: "count", value: "1")]
+        if !nsToken.isEmpty { queryItems.append(URLQueryItem(name: "token", value: nsToken)) }
+        components?.queryItems = queryItems
+        guard let url = components?.url else { return completion(result) }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = timeout
+
+        URLSession.shared.dataTask(with: request) { body, _, _ in
+            let now = Date()
+            let scheduled = data.basalSchedule.flatMap {
+                ComplicationChips.scheduledBasal($0, utcOffset: data.profileUTCOffset ?? TimeZone.current.secondsFromGMT(), at: now)
+            } ?? data.scheduledBasal
+            guard let body,
+                  let records = (try? JSONSerialization.jsonObject(with: body)) as? [[String: Any]],
+                  let newest = records.first,
+                  let source = ComplicationChips.source(deviceStatus: newest, units: data.units, delta: data.delta, scheduledBasal: scheduled, now: now)
+            else { return completion(result) }
+            var fresh = data
+            fresh.chips = ComplicationChips.refreshed(chips, from: source)
+            fresh.chipsAt = source.statusAt ?? now
+            fresh.save()
+            switch result {
+            case .updated: completion(.updated(fresh))
+            default: completion(.unchanged(fresh))
+            }
         }.resume()
     }
 
@@ -153,7 +203,9 @@ enum WidgetNightscoutFetcher {
             units: cache?.units ?? "mg/dL",
             updatedAt: Date(),
             chips: cache?.chips,
-            chipsAt: cache?.chipsAt
+            chipsAt: cache?.chipsAt,
+            basalSchedule: cache?.basalSchedule,
+            profileUTCOffset: cache?.profileUTCOffset
         )
         updated.save()
 
