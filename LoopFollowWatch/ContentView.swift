@@ -222,7 +222,7 @@ struct ContentView: View {
                         Spacer()
                         if let currentBasal = status.basalRate {
                             let scheduled = bgFetcher.scheduledBasal ?? currentBasal
-                            Text(String(format: "%.1f\u{2192}%.1fU/h", scheduled, currentBasal))
+                            Text(String(format: "%.2f\u{2192}%.2fU/h", scheduled, currentBasal)) // Fork: rates step by 0.05
                                 .foregroundColor(dataColor)
                         }
                     }

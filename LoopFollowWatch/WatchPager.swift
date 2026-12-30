@@ -62,6 +62,10 @@ final class WatchPager: ObservableObject {
         if repliesChanged { PagerReplies.register(WatchPagerAlerts.categories) }
         // Siri and the Action button learn the people as they change.
         if buttonsChanged { WatchPagerShortcuts.updateAppShortcutParameters() }
+        // The watch face's complications for each button show its new name and color.
+        if buttonsChanged {
+            for index in 1 ... 6 { WidgetCenter.shared.reloadTimelines(ofKind: "PagerPerson\(index)") }
+        }
     }
 
     /// Reads this person's pages and replies of the last day from LF Hub again; a read asked for while
