@@ -37,12 +37,11 @@ struct ComplicationChipsTests {
         #expect(ComplicationChips.make(slots: ["sage", "profile", "override"], from: source).isEmpty)
     }
 
-    @Test("the basal is the scheduled rate, with the temp basal after it while one differs")
+    @Test("the basal is the rate running now: the temp basal while one runs, else the scheduled rate")
     func basal() {
         #expect(ComplicationChips.basalText(scheduled: 0.85, temp: nil) == "0.85")
-        #expect(ComplicationChips.basalText(scheduled: 0.85, temp: 0.85) == "0.85")
-        #expect(ComplicationChips.basalText(scheduled: 0.85, temp: 0.15) == ".85\u{2192}.15")
-        #expect(ComplicationChips.basalText(scheduled: 1.2, temp: 0) == "1.20\u{2192}.00")
+        #expect(ComplicationChips.basalText(scheduled: 0.85, temp: 0.25) == "0.25")
+        #expect(ComplicationChips.basalText(scheduled: 0.85, temp: 0) == "0.00")
         #expect(ComplicationChips.basalText(scheduled: nil, temp: 0.15) == "0.15")
         #expect(ComplicationChips.basalText(scheduled: nil, temp: nil) == nil)
     }
@@ -71,7 +70,7 @@ struct ComplicationChipsTests {
         ]
         let source = ComplicationChips.source(deviceStatus: status, units: "mg/dL", delta: -3, scheduledBasal: 0.85, now: now)
         let chips = ComplicationChips.make(slots: ["iob", "cob", "basal"], from: source ?? .init())
-        #expect(chips.map(\.value) == ["0.6U", "10g", ".85\u{2192}.15"])
+        #expect(chips.map(\.value) == ["0.6U", "10g", "0.15"])
         #expect(source?.carbRatio == 12)
         #expect(source?.tdd == 21.5)
         #expect(source?.statusAt == now.addingTimeInterval(-60))
