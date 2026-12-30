@@ -1,0 +1,72 @@
+# Fork: a development-signed build, installed from a link in place of installing from Xcode.
+# A development build keeps the watch's Developer setting for frequent complication updates,
+# which a TestFlight build does not. The Build Development workflow runs this lane and hands the
+# build to LF Hub. Kept in a file of its own so upstream's Fastfile merges cleanly; the
+# Fastfile imports it with one line.
+
+platform :ios do
+  desc "Build a development-signed LoopFollow"
+  lane :build_dev do
+    setup_ci if ENV["CI"]
+
+    workspace = ENV["GITHUB_WORKSPACE"]
+    project = "#{workspace}/LoopFollow.xcodeproj"
+    team = ENV["TEAMID"]
+    app = "com.#{team}.LoopFollow#{loopfollow_app_suffix}"
+    watch = "#{app}.watchkitapp"
+    # Each target with the identifier its profile is for.
+    targets = {
+      "LoopFollow" => app,
+      "LoopFollowLAExtensionExtension" => "#{app}.LoopFollowLAExtension",
+      "LoopFollowNotificationService" => "#{app}.LoopFollowNotificationService",
+      "LoopFollowWatch" => watch,
+      "LoopFollowWatchWidgets" => "#{watch}.widgets",
+      "LoopFollowWatchNotificationService" => "#{watch}.NotificationService"
+    }
+
+    update_project_team(path: project, teamid: team)
+
+    app_store_connect_api_key(
+      key_id: ENV["FASTLANE_KEY_ID"],
+      issuer_id: ENV["FASTLANE_ISSUER_ID"],
+      key_content: ENV["FASTLANE_KEY"]
+    )
+
+    # A number that only goes up, so each build installs over the one before: two-digit year, day
+    # of the year, hour and minute, UTC.
+    increment_build_number(xcodeproj: project, build_number: Time.now.utc.strftime("%y%j%H%M"))
+
+    # Development profiles hold the devices they may be installed on: every device registered
+    # for the team, made again when a device was added since.
+    match(
+      type: "development",
+      force_for_new_devices: true,
+      git_basic_authorization: Base64.strict_encode64("#{ENV['GITHUB_REPOSITORY_OWNER']}:#{ENV['GH_PAT']}"),
+      app_identifier: targets.values
+    )
+    mapping = Actions.lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+
+    targets.each do |target, identifier|
+      update_code_signing_settings(
+        path: project,
+        profile_name: mapping[identifier],
+        code_sign_identity: "Apple Development",
+        targets: [target]
+      )
+    end
+
+    gym(
+      export_method: "development",
+      scheme: "LoopFollow",
+      output_name: "LoopFollow.ipa",
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      buildlog_path: "buildlog",
+      export_options: {
+        provisioningProfiles: targets.values.to_h { |identifier| [identifier, mapping[identifier]] }
+      }
+    )
+
+    copy_artifacts(target_path: "artifacts", artifacts: ["*.ipa"])
+  end
+end

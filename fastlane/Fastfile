@@ -12,6 +12,8 @@
 
 default_platform(:ios)
 
+import("DevFastfile") # Fork: the development build's lane
+
 TEAMID = ENV["TEAMID"]
 GH_PAT = ENV["GH_PAT"]
 GITHUB_WORKSPACE = ENV["GITHUB_WORKSPACE"]

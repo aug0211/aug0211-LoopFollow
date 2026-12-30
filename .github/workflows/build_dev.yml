@@ -1,0 +1,97 @@
+# Fork: a development-signed build of LoopFollow, handed to LF Hub, which gives the install link.
+# Installed from that link it behaves as an install from Xcode: the watch's Developer setting for
+# frequent complication updates keeps working, which it does not with a TestFlight build.
+#
+# Started by hand only. Needs the secrets the TestFlight build uses, and two more:
+#   DEV_BUILD_HUB_URL  the hub's address, https://...
+#   DEV_BUILD_TOKEN    the hub's LFHUB_DEVBUILD_TOKEN
+# The build is not kept as a workflow artifact: it holds the profile with the team's devices.
+name: Build Development
+run-name: Build Development (${{ github.ref_name }})
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: macos-26-intel
+    steps:
+      - name: Select Xcode version
+        run: "sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GH_PAT }}
+          submodules: recursive
+
+      - name: Check the hub's address and token are set
+        env:
+          DEV_BUILD_HUB_URL: ${{ secrets.DEV_BUILD_HUB_URL }}
+          DEV_BUILD_TOKEN: ${{ secrets.DEV_BUILD_TOKEN }}
+        run: |
+          if [ -z "$DEV_BUILD_HUB_URL" ] || [ -z "$DEV_BUILD_TOKEN" ]; then
+            echo "::error::Set the DEV_BUILD_HUB_URL and DEV_BUILD_TOKEN secrets first."
+            exit 1
+          fi
+
+      # Patch Fastlane Match to not print tables
+      - name: Patch Match Tables
+        run: |
+          TABLE_PRINTER_PATH=$(ruby -e 'puts Gem::Specification.find_by_name("fastlane").gem_dir')/match/lib/match/table_printer.rb
+          if [ -f "$TABLE_PRINTER_PATH" ]; then
+            sed -i "" "/puts(Terminal::Table.new(params))/d" "$TABLE_PRINTER_PATH"
+          else
+            echo "table_printer.rb not found"
+            exit 1
+          fi
+
+      - name: Install Project Dependencies
+        run: bundle install
+
+      - name: Sync clock
+        run: sudo sntp -sS time.windows.com
+
+      - name: Fastlane development build
+        run: bundle exec fastlane build_dev
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+
+      - name: Hand the build to LF Hub
+        env:
+          DEV_BUILD_HUB_URL: ${{ secrets.DEV_BUILD_HUB_URL }}
+          DEV_BUILD_TOKEN: ${{ secrets.DEV_BUILD_TOKEN }}
+        run: |
+          set -euo pipefail
+          hub="${DEV_BUILD_HUB_URL%/}"
+          # The address is the secret; its host alone would show in an error from curl.
+          host="${hub#*://}"; host="${host%%/*}"
+          echo "::add-mask::$host"
+
+          ipa=artifacts/LoopFollow.ipa
+          mkdir -p ipa_info
+          unzip -q -o "$ipa" 'Payload/*.app/Info.plist' -d ipa_info
+          plist=$(ls ipa_info/Payload/*.app/Info.plist | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          echo "LoopFollow $version ($build), $(du -m "$ipa" | cut -f1) MB"
+
+          answer=$(curl -sS --max-time 600 -X PUT -T "$ipa" \
+            -H "X-LFHub-DevBuild: $DEV_BUILD_TOKEN" -H "Content-Type: application/octet-stream" \
+            "$hub/dev/build?bundle=$bundle&version=$version&build=$build&commit=${GITHUB_SHA:0:7}")
+          echo "$answer" | tail -1
+          if ! echo "$answer" | grep -q '^stored '; then
+            echo "::error::LF Hub did not store the build."
+            exit 1
+          fi
+          echo "The build is on LF Hub. Open the install link on the iPhone." >> "$GITHUB_STEP_SUMMARY"
