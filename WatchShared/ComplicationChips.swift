@@ -18,7 +18,7 @@ enum ComplicationChips {
         var delta: Int?
         var iob: Double?
         var cob: Double?
-        /// The rate running now.
+        /// As the iPhone shows it: the scheduled rate, and the temp basal after it while one runs.
         var basalText: String?
         var recommendedBolus: Double?
         var autosens: Double?
@@ -159,9 +159,18 @@ enum ComplicationChips {
 
     // MARK: - Basal
 
-    /// The rate running now: the temp basal while one runs, else the profile's scheduled rate.
+    /// "0.85", or ".85→.15" while a temp basal other than the scheduled rate runs: the pair
+    /// without the zeros before the points, to fit the chip at a readable size.
     static func basalText(scheduled: Double?, temp: Double?) -> String? {
-        (temp ?? scheduled).map { String(format: "%.2f", $0) }
+        guard let scheduled else { return temp.map { String(format: "%.2f", $0) } }
+        guard let temp, abs(temp - scheduled) >= 0.005 else { return String(format: "%.2f", scheduled) }
+        return short(scheduled) + "\u{2192}" + short(temp)
+    }
+
+    /// Two decimals, a rate under 1 without its leading zero: ".85", "1.20", ".00".
+    private static func short(_ rate: Double) -> String {
+        let text = String(format: "%.2f", rate)
+        return text.hasPrefix("0.") ? String(text.dropFirst()) : text
     }
 
     /// The profile's rate at a time: the last step at or before the time of day, and before the
