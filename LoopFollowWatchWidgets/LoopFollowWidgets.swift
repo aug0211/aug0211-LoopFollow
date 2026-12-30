@@ -55,7 +55,7 @@ struct LoopFollowWidgetBundle: WidgetBundle {
         OverrideShortcutWidget()
         TempTargetShortcutWidget()
         PagerShortcutWidget() // Fork: opens Pager
-        PagerPersonWidgets() // Fork: opens Pager on one person, one complication for each button
+        PagerPersonWidgets().body // Fork: opens Pager on one person, one complication for each button
         #if os(iOS)
             BGLiveActivityWidget()
         #endif
