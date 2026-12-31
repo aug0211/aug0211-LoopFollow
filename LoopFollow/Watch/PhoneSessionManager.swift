@@ -50,6 +50,10 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             s.teamId.$value.map { _ in () }.eraseToAnyPublisher(),
             s.bundleId.$value.map { _ in () }.eraseToAnyPublisher(),
             s.productionEnvironment.$value.map { _ in () }.eraseToAnyPublisher(),
+            // Fork: what Trio reports about its push token, for the watch's remote screen.
+            s.trioPushTokenStatus.$value.map { _ in () }.eraseToAnyPublisher(),
+            s.trioPushTokenCheckedAt.$value.map { _ in () }.eraseToAnyPublisher(),
+            s.trioPushAcceptedAt.$value.map { _ in () }.eraseToAnyPublisher(),
             s.user.$value.map { _ in () }.eraseToAnyPublisher(),
             s.nsWriteAuth.$value.map { _ in () }.eraseToAnyPublisher(),
             s.lfApnsKey.$value.map { _ in () }.eraseToAnyPublisher(),
@@ -111,6 +115,11 @@ class PhoneSessionManager: NSObject, WCSessionDelegate {
             "trcTeamId": Storage.shared.teamId.value ?? "",
             "trcBundleId": Storage.shared.bundleId.value,
             "trcProductionEnv": Storage.shared.productionEnvironment.value,
+            "trcTokenStatus": Storage.shared.trioPushTokenStatus.value,
+            "trcTokenCheckedAt": Storage.shared.trioPushTokenCheckedAt.value?.timeIntervalSince1970 ?? 0,
+            // An acceptance counts only for the token Trio has now.
+            "trcTokenAcceptedAt": Storage.shared.trioPushAcceptedToken.value == Storage.shared.deviceToken.value
+                ? Storage.shared.trioPushAcceptedAt.value?.timeIntervalSince1970 ?? 0 : 0,
             "trcUser": Storage.shared.user.value,
             "nsWriteAuth": Storage.shared.nsWriteAuth.value,
             "lfDeviceToken": lfDeviceToken,

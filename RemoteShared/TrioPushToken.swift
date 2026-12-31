@@ -40,6 +40,11 @@ enum TrioPushToken {
             + "Trio is asking Apple for a new one. A command sent now will most likely not arrive."
     }
 
+    /// The same on the watch, where there is less room.
+    static func watchWarning(checkedAt: Date?, now: Date = Date()) -> String {
+        "Trio can't receive commands right now. Apple rejected its push token\(checked(checkedAt, now: now)). Trio is getting a new one."
+    }
+
     /// What a send that failed on a stale token says: when Trio has reported the rejection itself,
     /// that it knows and is recovering; otherwise `fallback`, which asks for Trio to be opened.
     static func failedSendMessage(status: Status, checkedAt: Date?, fallback: String, now: Date = Date()) -> String {

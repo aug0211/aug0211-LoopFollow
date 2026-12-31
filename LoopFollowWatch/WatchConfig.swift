@@ -35,6 +35,11 @@ struct WatchConfig: Equatable {
     var trcBundleId: String
     var trcProductionEnv: Bool
     var trcUser: String
+    /// Fork: what Trio reports about its push token ("ok", "rejected" or empty), when it checked, and when
+    /// Apple last accepted a command from the iPhone for it; a time of 0 is none.
+    var trcTokenStatus: String
+    var trcTokenCheckedAt: Double
+    var trcTokenAcceptedAt: Double
 
     // LoopFollow's own APNS credentials — used to populate
     // `return_notification` so Trio's ack lands on the iPhone, and, with
@@ -151,6 +156,9 @@ struct WatchConfig: Equatable {
             "trcTeamId": trcTeamId,
             "trcBundleId": trcBundleId,
             "trcProductionEnv": trcProductionEnv,
+            "trcTokenStatus": trcTokenStatus,
+            "trcTokenCheckedAt": trcTokenCheckedAt,
+            "trcTokenAcceptedAt": trcTokenAcceptedAt,
             "trcUser": trcUser,
             "lfDeviceToken": lfDeviceToken,
             "lfApnsKey": lfApnsKey,
@@ -204,6 +212,9 @@ struct WatchConfig: Equatable {
         trcTeamId = dict["trcTeamId"] as? String ?? ""
         trcBundleId = dict["trcBundleId"] as? String ?? ""
         trcProductionEnv = dict["trcProductionEnv"] as? Bool ?? false
+        trcTokenStatus = dict["trcTokenStatus"] as? String ?? ""
+        trcTokenCheckedAt = dict["trcTokenCheckedAt"] as? Double ?? 0
+        trcTokenAcceptedAt = dict["trcTokenAcceptedAt"] as? Double ?? 0
         trcUser = dict["trcUser"] as? String ?? ""
         lfDeviceToken = dict["lfDeviceToken"] as? String ?? ""
         lfApnsKey = dict["lfApnsKey"] as? String ?? ""

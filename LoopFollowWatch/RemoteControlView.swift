@@ -20,6 +20,8 @@ struct RemoteControlView: View {
             ScrollView {
                 WatchMealReminderRow()
 
+                WatchTrioPushTokenWarning(config: config) // Fork: Trio says Apple rejected its push token
+
                 LazyVGrid(columns: columns, spacing: 8) {
                     Button {
                         router.activeDestination = .bolus

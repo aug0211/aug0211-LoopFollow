@@ -447,6 +447,7 @@ class WatchRemoteService {
                     return
                 }
                 if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                    WatchTrioPushTokenWarning.accepted(token: config.trcDeviceToken) // Fork
                     completion(true, nil)
                 } else {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -461,7 +462,12 @@ class WatchRemoteService {
                         // and has a new one. Ask the iPhone to re-read it from
                         // Nightscout; the new token comes back with the config.
                         WatchSessionManager.shared.requestConfigFromPhone(refreshProfile: true)
-                        completion(false, "Trio's push token was refused (APNS \(code)). Getting Trio's latest from the iPhone. If this repeats, open Trio on the looping phone.")
+                        // Fork: when Trio has reported the rejection itself, it knows and is recovering.
+                        completion(false, TrioPushToken.failedSendMessage(
+                            status: TrioPushToken.Status(config.trcTokenStatus),
+                            checkedAt: config.trcTokenCheckedAt > 0 ? Date(timeIntervalSince1970: config.trcTokenCheckedAt) : nil,
+                            fallback: "Trio's push token was refused (APNS \(code)). Getting Trio's latest from the iPhone. If this repeats, open Trio on the looping phone."
+                        ))
                         return
                     }
                     completion(false, "APNS error: \(code)")

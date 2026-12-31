@@ -76,6 +76,7 @@ struct TrioPushTokenTests {
         let now = Self.checked.addingTimeInterval(300)
         #expect(TrioPushToken.warning(checkedAt: Self.checked, now: now).contains("(checked "))
         #expect(!TrioPushToken.warning(checkedAt: nil, now: now).contains("checked"))
+        #expect(TrioPushToken.watchWarning(checkedAt: Self.checked, now: now).contains("(checked "))
         #expect(TrioPushToken.settingsLine(status: .rejected, checkedAt: Self.checked, now: now).hasPrefix("Trio Push Token: Rejected by Apple (checked "))
         #expect(TrioPushToken.settingsLine(status: .ok, checkedAt: nil, now: now) == "Trio Push Token: Accepted by Apple")
         #expect(TrioPushToken.settingsLine(status: .unknown, checkedAt: Self.checked, now: now) == "Trio Push Token: Not reported by Trio")
