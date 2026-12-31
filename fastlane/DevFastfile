@@ -8,6 +8,9 @@ platform :ios do
   desc "Build a development-signed LoopFollow"
   lane :build_dev do
     setup_ci if ENV["CI"]
+    # setup_ci makes match read only; the development certificate and profiles are made here the
+    # first time, and the profiles again when a device was added.
+    ENV["MATCH_READONLY"] = false.to_s
 
     workspace = ENV["GITHUB_WORKSPACE"]
     project = "#{workspace}/LoopFollow.xcodeproj"
