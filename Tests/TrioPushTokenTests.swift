@@ -67,8 +67,24 @@ struct TrioPushTokenTests {
         #expect(recovering.contains("Trio already knows"))
         #expect(!recovering.contains("Open Trio"))
         #expect(TrioPushToken.failedSendMessage(status: .rejected, checkedAt: nil, fallback: Self.fallback).contains("Trio already knows and"))
-        #expect(TrioPushToken.failedSendMessage(status: .ok, checkedAt: Self.checked, fallback: Self.fallback) == Self.fallback)
+        #expect(TrioPushToken.failedSendMessage(status: .ok, checkedAt: nil, fallback: Self.fallback) == Self.fallback)
         #expect(TrioPushToken.failedSendMessage(status: .unknown, checkedAt: nil, fallback: Self.fallback) == Self.fallback)
+    }
+
+    @Test("when Trio lately found its token working, a failed send blames Apple's service and does not ask for Trio to be opened")
+    func failedSendWithWorkingToken() {
+        let soon = Self.checked.addingTimeInterval(20 * 60)
+        let working = TrioPushToken.failedSendMessage(status: .ok, checkedAt: Self.checked, fallback: Self.fallback, now: soon)
+        #expect(working != Self.fallback)
+        #expect(working.contains("Trio reports the token as working"))
+        #expect(working.contains("another device"))
+        #expect(!working.contains("Open Trio"))
+        // An old check is no news about the token now.
+        let later = Self.checked.addingTimeInterval(TrioPushToken.recentCheck + 60)
+        #expect(TrioPushToken.failedSendMessage(status: .ok, checkedAt: Self.checked, fallback: Self.fallback, now: later) == Self.fallback)
+        // Nor is one from the future, beyond a few minutes of clock difference.
+        let before = Self.checked.addingTimeInterval(-3600)
+        #expect(TrioPushToken.failedSendMessage(status: .ok, checkedAt: Self.checked, fallback: Self.fallback, now: before) == Self.fallback)
     }
 
     @Test("the warning and the settings line carry the time of Trio's check")

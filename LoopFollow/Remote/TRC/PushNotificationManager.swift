@@ -554,21 +554,35 @@ class PushNotificationManager {
                         self.sendEncryptedCommand(payload: payload, tooLargeMessage: tooLargeMessage, retryOnStaleToken: false, completion: completion)
                         return
                     }
-                    // Same token: Trio may have reported the wrong APNs environment.
-                    // The first send was refused, so trying the other one can't deliver twice.
-                    let other = !sentProduction
-                    LogManager.shared.log(category: .apns, message: "Trying Trio's token on the \(other ? "production" : "sandbox") APNs environment")
-                    self.sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, production: other) { success, error in
-                        guard success else {
-                            completion(false, APNSDelivery.isStaleToken(error) ? Self.staleTokenFailure() : error)
+                    // Fork: same token and environment. Apple's servers do not always agree about a token,
+                    // and a sender stays with one server through its connection, so ask on fresh connections first.
+                    self.sendOnFreshConnections(payload: payload, tooLargeMessage: tooLargeMessage) { success, error in
+                        if success {
+                            completion(true, nil)
                             return
                         }
-                        LogManager.shared.log(category: .apns, message: "Trio's token works on the \(other ? "production" : "sandbox") environment; using it from now on")
-                        DispatchQueue.main.async {
-                            Storage.shared.apnsEnvironmentFlippedToken.value = sentToken
-                            Storage.shared.productionEnvironment.value = other
+                        // Anything but another refusal of the token (a timeout, say) may have been
+                        // delivered, so nothing more is sent.
+                        guard APNSFreshConnectionRetry.wasRefused(success: success, error: error) else {
+                            completion(false, error)
+                            return
                         }
-                        completion(true, nil)
+                        // Same token: Trio may have reported the wrong APNs environment.
+                        // Every send so far was refused, so trying the other one can't deliver twice.
+                        let other = !sentProduction
+                        LogManager.shared.log(category: .apns, message: "Trying Trio's token on the \(other ? "production" : "sandbox") APNs environment")
+                        self.sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, production: other) { success, error in
+                            guard success else {
+                                completion(false, APNSDelivery.isStaleToken(error) ? Self.staleTokenFailure() : error)
+                                return
+                            }
+                            LogManager.shared.log(category: .apns, message: "Trio's token works on the \(other ? "production" : "sandbox") environment; using it from now on")
+                            DispatchQueue.main.async {
+                                Storage.shared.apnsEnvironmentFlippedToken.value = sentToken
+                                Storage.shared.productionEnvironment.value = other
+                            }
+                            completion(true, nil)
+                        }
                     }
                 }
             }
@@ -576,7 +590,34 @@ class PushNotificationManager {
         sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, completion: finish)
     }
 
-    /// Fork: the stale-token message, or, when Trio has reported the rejection itself, that it is recovering.
+    /// Fork: the same push again, each try on a connection of its own (see `APNSFreshConnectionRetry`).
+    private func sendOnFreshConnections(payload: CommandPayload, tooLargeMessage: ((Int) -> String)?, completion: @escaping (Bool, String?) -> Void) {
+        APNSFreshConnectionRetry.run(
+            wait: { delay, next in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: next) },
+            attempt: { number, done in
+                LogManager.shared.log(category: .apns, message: "Same Trio push token; fresh connection try \(number) of \(APNSFreshConnectionRetry.tries)")
+                // Ephemeral and not the shared session: no connection is carried over from the refused send.
+                let session = URLSession(configuration: .ephemeral)
+                self.sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, session: session) { success, error in
+                    session.finishTasksAndInvalidate()
+                    done(success, error)
+                }
+            },
+            completion: { success, error, used in
+                if success {
+                    LogManager.shared.log(category: .apns, message: "Fresh connection try \(used) of \(APNSFreshConnectionRetry.tries) was accepted, after the first send was refused for the same token")
+                } else if APNSFreshConnectionRetry.wasRefused(success: success, error: error) {
+                    LogManager.shared.log(category: .apns, message: "All \(used) fresh connection tries were refused for the same token")
+                } else {
+                    LogManager.shared.log(category: .apns, message: "Fresh connection try \(used) ended without a refusal; not sending again")
+                }
+                completion(success, error)
+            }
+        )
+    }
+
+    /// Fork: the stale-token message; or, when Trio has reported the rejection itself, that it is recovering;
+    /// or, when Trio reports its token as working, that Apple's push service is the one refusing it.
     /// Read after the profile reload, so it goes by what Trio says now.
     static func staleTokenFailure() -> String {
         TrioPushToken.failedSendMessage(
@@ -588,7 +629,7 @@ class PushNotificationManager {
 
     static let staleTokenMessage = "Trio's push token in Nightscout is out of date, so nothing was sent. Open Trio on the looping phone so it uploads its new token, wait a minute, then try again."
 
-    private func sendEncryptedCommandOnce(payload: CommandPayload, tooLargeMessage: ((Int) -> String)?, production: Bool? = nil, completion: @escaping (Bool, String?) -> Void) {
+    private func sendEncryptedCommandOnce(payload: CommandPayload, tooLargeMessage: ((Int) -> String)?, production: Bool? = nil, session: URLSession = .shared, completion: @escaping (Bool, String?) -> Void) {
         var missingFields = [String]()
         if sharedSecret.isEmpty { missingFields.append("sharedSecret") }
         if apnsKey.isEmpty { missingFields.append("apnsKey") }
@@ -630,6 +671,7 @@ class PushNotificationManager {
                 apnsKey: apnsKey,
                 expiration: "600",
                 collapseID: payload.apnsCollapseID,
+                session: session,
                 completion: completion
             )
         } catch {

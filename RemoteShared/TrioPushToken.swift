@@ -45,12 +45,26 @@ enum TrioPushToken {
         "Trio can't receive commands right now. Apple rejected its push token\(checked(checkedAt, now: now)). Trio is getting a new one."
     }
 
-    /// What a send that failed on a stale token says: when Trio has reported the rejection itself,
-    /// that it knows and is recovering; otherwise `fallback`, which asks for Trio to be opened.
+    /// How long Trio's "ok" counts as news: it checks at least every 6 hours.
+    static let recentCheck: TimeInterval = 7 * 3600
+
+    /// What a send that failed on a stale token says. When Trio has reported the rejection itself:
+    /// that it knows and is recovering. When Trio has lately found its token working: that Apple's
+    /// push service is the one refusing it, with no call to open Trio. Otherwise `fallback`, which
+    /// asks for Trio to be opened.
     static func failedSendMessage(status: Status, checkedAt: Date?, fallback: String, now: Date = Date()) -> String {
-        guard status == .rejected else { return fallback }
-        return "Apple rejected Trio's push token, so nothing was sent. Trio already knows\(checked(checkedAt, now: now)) "
-            + "and is asking Apple for a new token. Try again in a few minutes."
+        switch status {
+        case .rejected:
+            return "Apple rejected Trio's push token, so nothing was sent. Trio already knows\(checked(checkedAt, now: now)) "
+                + "and is asking Apple for a new token. Try again in a few minutes."
+        case .ok:
+            // A few minutes of grace for clocks that disagree.
+            guard let checkedAt, (-300 ... recentCheck).contains(now.timeIntervalSince(checkedAt)) else { return fallback }
+            return "Apple's push service refused Trio's push token, so nothing was sent. Trio reports the token as working\(checked(checkedAt, now: now)), "
+                + "so the fault is most likely on Apple's side. Try again shortly, or send from another device."
+        case .unknown:
+            return fallback
+        }
     }
 
     /// The line in Remote Settings.

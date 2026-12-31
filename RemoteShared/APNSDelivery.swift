@@ -24,6 +24,7 @@ enum APNSDelivery {
         apnsKey: String,
         expiration: String? = nil,
         collapseID: String? = nil,
+        session: URLSession = .shared, // Fork: a session of its own puts the push on a connection of its own
         completion: @escaping (Bool, String?) -> Void
     ) {
         guard body.count <= maxPayloadBytes else {
@@ -61,10 +62,14 @@ enum APNSDelivery {
         }
         request.httpBody = body
 
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        // Fork: which token and which Apple server, in every log line about this push.
+        let sentTo = APNSDeliveryLog.sentTo(deviceToken: deviceToken, host: url.host)
+        let connection = APNSDeliveryLog.Connection(sentTo: sentTo)
+        let task = session.dataTask(with: request) { data, response, error in
+            _ = connection // kept until the push is answered
             if let error {
                 let errorMessage = "Failed to send push notification: \(error.localizedDescription)"
-                LogManager.shared.log(category: .apns, message: errorMessage)
+                LogManager.shared.log(category: .apns, message: "\(errorMessage) (\(sentTo))")
                 completion(false, errorMessage)
                 return
             }
@@ -76,24 +81,27 @@ enum APNSDelivery {
             }
 
             var reason = ""
+            var since = "" // Fork
             if let data,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let value = json["reason"] as? String
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             {
-                reason = value
+                reason = json["reason"] as? String ?? ""
+                since = APNSDeliveryLog.unregisteredSince(json).map { ", Apple says unregistered since \(APNSDeliveryLog.localTime($0))" } ?? ""
             }
 
             if httpResponse.statusCode == 200 {
-                LogManager.shared.log(category: .apns, message: "APNS notification sent successfully")
+                LogManager.shared.log(category: .apns, message: "APNS notification sent successfully: \(sentTo)")
                 completion(true, nil)
                 return
             }
             if httpResponse.statusCode == 403 {
                 JWTManager.shared.invalidateCache()
             }
-            LogManager.shared.log(category: .apns, message: "APNS error \(httpResponse.statusCode): \(reason)")
+            LogManager.shared.log(category: .apns, message: "APNS error \(httpResponse.statusCode): \(reason), \(sentTo)\(since)")
             completion(false, "\(message(forStatus: httpResponse.statusCode)) \(reason)")
-        }.resume()
+        }
+        task.delegate = connection
+        task.resume()
     }
 
     /// The push token was rejected because it's old or belongs to another
