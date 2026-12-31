@@ -5,6 +5,8 @@
 // LiveActivitySettingsView.swift only places these sections, so upstream
 // changes there merge cleanly.
 
+import Foundation // For what is outside the guard below, which a Mac builds too.
+
 #if !targetEnvironment(macCatalyst)
 
     import SwiftUI
