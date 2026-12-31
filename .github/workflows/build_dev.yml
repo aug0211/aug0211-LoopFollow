@@ -38,6 +38,22 @@ jobs:
             echo "::error::Set the DEV_BUILD_HUB_URL and DEV_BUILD_TOKEN secrets first."
             exit 1
           fi
+          # Before the long build: the address answers, and the hub takes the token.
+          hub=$(printf '%s' "$DEV_BUILD_HUB_URL" | tr -d '[:space:]'); hub="${hub%/}"
+          host="${hub#*://}"; host="${host%%/*}"
+          echo "::add-mask::$host"
+          case "$hub" in https://*) ;; *) echo "::error::DEV_BUILD_HUB_URL must start with https://"; exit 1 ;; esac
+          if ! curl -sS --max-time 30 -o /dev/null "$hub/healthz"; then
+            echo "::error::The hub's address in DEV_BUILD_HUB_URL does not answer. Check it for a typo."
+            exit 1
+          fi
+          token=$(printf '%s' "$DEV_BUILD_TOKEN" | tr -d '[:space:]')
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X PUT -H "X-LFHub-DevBuild: $token" "$hub/dev/build")
+          # With the right token the hub asks for the build's details (400); with a wrong one it refuses (401).
+          if [ "$code" != "400" ]; then
+            echo "::error::The hub did not accept DEV_BUILD_TOKEN (it answered $code)."
+            exit 1
+          fi
 
       # Patch Fastlane Match to not print tables
       - name: Patch Match Tables
@@ -72,7 +88,8 @@ jobs:
           DEV_BUILD_TOKEN: ${{ secrets.DEV_BUILD_TOKEN }}
         run: |
           set -euo pipefail
-          hub="${DEV_BUILD_HUB_URL%/}"
+          hub=$(printf '%s' "$DEV_BUILD_HUB_URL" | tr -d '[:space:]'); hub="${hub%/}"
+          DEV_BUILD_TOKEN=$(printf '%s' "$DEV_BUILD_TOKEN" | tr -d '[:space:]')
           # The address is the secret; its host alone would show in an error from curl.
           host="${hub#*://}"; host="${host%%/*}"
           echo "::add-mask::$host"
