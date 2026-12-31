@@ -72,4 +72,78 @@ platform :ios do
 
     copy_artifacts(target_path: "artifacts", artifacts: ["*.ipa"])
   end
+
+  desc "Build a development-signed LoopFollow for the Mac"
+  lane :build_dev_mac do
+    setup_ci if ENV["CI"]
+    ENV["MATCH_READONLY"] = false.to_s
+
+    workspace = ENV["GITHUB_WORKSPACE"]
+    project = "#{workspace}/LoopFollow.xcodeproj"
+    team = ENV["TEAMID"]
+    app = "com.#{team}.LoopFollow#{loopfollow_app_suffix}"
+    watch = "#{app}.watchkitapp"
+    # What the Mac app is made of, each with the identifier its profile is for.
+    mac_targets = {
+      "LoopFollow" => app,
+      "LoopFollowLAExtensionExtension" => "#{app}.LoopFollowLAExtension",
+      "LoopFollowNotificationService" => "#{app}.LoopFollowNotificationService"
+    }
+    # The watch's are no part of the Mac app, but the scheme names them: they keep the
+    # iPhone build's signing, so nothing is left without a profile.
+    watch_targets = {
+      "LoopFollowWatch" => watch,
+      "LoopFollowWatchWidgets" => "#{watch}.widgets",
+      "LoopFollowWatchNotificationService" => "#{watch}.NotificationService"
+    }
+    authorization = Base64.strict_encode64("#{ENV['GITHUB_REPOSITORY_OWNER']}:#{ENV['GH_PAT']}")
+
+    update_project_team(path: project, teamid: team)
+
+    app_store_connect_api_key(
+      key_id: ENV["FASTLANE_KEY_ID"],
+      issuer_id: ENV["FASTLANE_ISSUER_ID"],
+      key_content: ENV["FASTLANE_KEY"]
+    )
+
+    increment_build_number(xcodeproj: project, build_number: Time.now.utc.strftime("%y%j%H%M"))
+
+    match(
+      type: "development",
+      force_for_new_devices: true,
+      git_basic_authorization: authorization,
+      app_identifier: watch_targets.values
+    )
+    # Mac Catalyst profiles, which hold the team's registered Macs.
+    match(
+      type: "development",
+      platform: "catalyst",
+      force_for_new_devices: true,
+      git_basic_authorization: authorization,
+      app_identifier: mac_targets.values
+    )
+    mapping = Actions.lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
+
+    mac_targets.merge(watch_targets).each do |target, identifier|
+      update_code_signing_settings(
+        path: project,
+        profile_name: mapping[identifier],
+        code_sign_identity: "Apple Development",
+        targets: [target]
+      )
+    end
+
+    gym(
+      catalyst_platform: "macos",
+      export_method: "development",
+      skip_package_pkg: true,
+      scheme: "LoopFollow",
+      configuration: "Release",
+      output_directory: "#{workspace}/artifacts_mac",
+      buildlog_path: "buildlog",
+      export_options: {
+        provisioningProfiles: mac_targets.values.to_h { |identifier| [identifier, mapping[identifier]] }
+      }
+    )
+  end
 end
