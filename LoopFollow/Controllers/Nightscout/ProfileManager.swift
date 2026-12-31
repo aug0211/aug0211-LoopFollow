@@ -133,6 +133,9 @@ final class ProfileManager {
             Storage.shared.expirationDate.value = nil
         }
         Storage.shared.bundleId.value = profileData.bundleIdentifier ?? profileData.loopSettings?.bundleIdentifier ?? ""
+        // Fork: Trio's own check of its push token; absent on older builds, and then unknown.
+        Storage.shared.trioPushTokenStatus.value = profileData.pushTokenStatus ?? ""
+        Storage.shared.trioPushTokenCheckedAt.value = profileData.pushTokenCheckedAt.flatMap { NightscoutUtils.parseDate($0) }
 
         if let isProduction = profileData.isAPNSProduction {
             // Trio decides "production" by whether it's a TestFlight build, so an

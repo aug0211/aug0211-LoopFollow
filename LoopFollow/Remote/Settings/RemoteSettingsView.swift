@@ -240,6 +240,7 @@ struct RemoteSettingsView: View {
                 Section(header: Text("Debug / Info")) {
                     Text("Device Token: \(Storage.shared.deviceToken.value)")
                     Text("APNS Environment: \(Storage.shared.productionEnvironment.value ? "Production" : "Development")")
+                    Text(TrioPushToken.settingsLine(status: TrioPushToken.Status(Storage.shared.trioPushTokenStatus.value), checkedAt: Storage.shared.trioPushTokenCheckedAt.value)) // Fork
                     Text("Team ID: \(Storage.shared.teamId.value ?? "")")
                     Text("Bundle ID: \(Storage.shared.bundleId.value)")
                     if Storage.shared.bolusIncrementDetected.value {

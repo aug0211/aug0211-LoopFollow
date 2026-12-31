@@ -17,6 +17,8 @@ struct TrioRemoteControlView: View {
                 .padding(.horizontal)
                 .padding(.top, 8)
 
+            TrioPushTokenWarning() // Fork: Trio says Apple rejected its push token
+
             PhonePagerArea() // Fork: Pager in the open space above the buttons; the space stays open without it
 
             let columns = [

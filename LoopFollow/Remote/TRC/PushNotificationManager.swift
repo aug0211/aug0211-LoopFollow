@@ -517,7 +517,16 @@ class PushNotificationManager {
 
     /// `tooLargeMessage` explains a push over the APNs size limit; such a push is never sent.
     private func sendEncryptedCommand(payload: CommandPayload, tooLargeMessage: ((Int) -> String)? = nil, completion: @escaping (Bool, String?) -> Void) {
-        sendEncryptedCommand(payload: payload, tooLargeMessage: tooLargeMessage, retryOnStaleToken: true, completion: completion)
+        sendEncryptedCommand(payload: payload, tooLargeMessage: tooLargeMessage, retryOnStaleToken: true) { success, error in
+            // Fork: Apple taking a command is newer news about the token than Trio's last check of it.
+            if success {
+                DispatchQueue.main.async {
+                    Storage.shared.trioPushAcceptedToken.value = Storage.shared.deviceToken.value
+                    Storage.shared.trioPushAcceptedAt.value = Date()
+                }
+            }
+            completion(success, error)
+        }
     }
 
     /// When Trio is rebuilt or reinstalled it gets a new push token, and APNs
@@ -534,7 +543,7 @@ class PushNotificationManager {
             LogManager.shared.log(category: .apns, message: "Trio's push token was rejected; reloading the Nightscout profile")
             DispatchQueue.main.async {
                 guard let main = MainViewController.shared else {
-                    completion(false, Self.staleTokenMessage)
+                    completion(false, Self.staleTokenFailure())
                     return
                 }
                 main.webLoadNSProfile {
@@ -551,7 +560,7 @@ class PushNotificationManager {
                     LogManager.shared.log(category: .apns, message: "Trying Trio's token on the \(other ? "production" : "sandbox") APNs environment")
                     self.sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, production: other) { success, error in
                         guard success else {
-                            completion(false, APNSDelivery.isStaleToken(error) ? Self.staleTokenMessage : error)
+                            completion(false, APNSDelivery.isStaleToken(error) ? Self.staleTokenFailure() : error)
                             return
                         }
                         LogManager.shared.log(category: .apns, message: "Trio's token works on the \(other ? "production" : "sandbox") environment; using it from now on")
@@ -565,6 +574,16 @@ class PushNotificationManager {
             }
         }
         sendEncryptedCommandOnce(payload: payload, tooLargeMessage: tooLargeMessage, completion: finish)
+    }
+
+    /// Fork: the stale-token message, or, when Trio has reported the rejection itself, that it is recovering.
+    /// Read after the profile reload, so it goes by what Trio says now.
+    static func staleTokenFailure() -> String {
+        TrioPushToken.failedSendMessage(
+            status: TrioPushToken.Status(Storage.shared.trioPushTokenStatus.value),
+            checkedAt: Storage.shared.trioPushTokenCheckedAt.value,
+            fallback: staleTokenMessage
+        )
     }
 
     static let staleTokenMessage = "Trio's push token in Nightscout is out of date, so nothing was sent. Open Trio on the looping phone so it uploads its new token, wait a minute, then try again."

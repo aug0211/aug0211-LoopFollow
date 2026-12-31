@@ -52,6 +52,10 @@ struct NSProfile: Decodable {
     let startDate: String?
     let createdAt: String?
     let remoteCommands: [String]?
+    /// What Apple last said about `deviceToken`, as Trio found by pushing to itself: "ok" or "rejected".
+    let pushTokenStatus: String?
+    /// When Apple said so, encoded as `expirationDate`.
+    let pushTokenCheckedAt: String?
 
     struct TrioOverrideEntry: Decodable {
         let name: String
@@ -116,6 +120,8 @@ struct NSProfile: Decodable {
         case startDate
         case createdAt = "created_at"
         case remoteCommands
+        case pushTokenStatus
+        case pushTokenCheckedAt
         case profileEditLimits
         case scheduledSwitches
         case scheduledSwitchesFingerprint
@@ -139,6 +145,8 @@ extension NSProfile {
         startDate = try? container.decodeIfPresent(String.self, forKey: .startDate)
         createdAt = try? container.decodeIfPresent(String.self, forKey: .createdAt)
         remoteCommands = try? container.decodeIfPresent([String].self, forKey: .remoteCommands)
+        pushTokenStatus = try? container.decodeIfPresent(String.self, forKey: .pushTokenStatus)
+        pushTokenCheckedAt = try? container.decodeIfPresent(String.self, forKey: .pushTokenCheckedAt)
         trioOverrides = try? container.decodeIfPresent([TrioOverrideEntry].self, forKey: .trioOverrides)
         loopSettings = try? container.decodeIfPresent(LoopSettings.self, forKey: .loopSettings)
         profileEditLimits = try container.decodeIfPresent(LenientDecoded<ProfileEditLimits>.self, forKey: .profileEditLimits)

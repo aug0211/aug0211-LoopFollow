@@ -14,6 +14,12 @@ class Storage {
     var expirationDate = StorageValue<Date?>(key: "expirationDate", defaultValue: nil)
     var sharedSecret = StorageValue<String>(key: "sharedSecret", defaultValue: "")
     var productionEnvironment = StorageValue<Bool>(key: "productionEnvironment", defaultValue: false)
+    /// Fork: what Trio reports about its push token ("ok", "rejected", or empty when it reports nothing), and when it checked.
+    var trioPushTokenStatus = StorageValue<String>(key: "trioPushTokenStatus", defaultValue: "")
+    var trioPushTokenCheckedAt = StorageValue<Date?>(key: "trioPushTokenCheckedAt", defaultValue: nil)
+    /// Fork: the Trio push token Apple last accepted a command for, and when.
+    var trioPushAcceptedToken = StorageValue<String>(key: "trioPushAcceptedToken", defaultValue: "")
+    var trioPushAcceptedAt = StorageValue<Date?>(key: "trioPushAcceptedAt", defaultValue: nil)
     /// A Trio push token that only works on the other APNs environment than
     /// the one Trio reports (see `PushNotificationManager`).
     var apnsEnvironmentFlippedToken = StorageValue<String>(key: "apnsEnvironmentFlippedToken", defaultValue: "")
