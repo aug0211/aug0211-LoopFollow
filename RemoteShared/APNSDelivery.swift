@@ -24,7 +24,6 @@ enum APNSDelivery {
         apnsKey: String,
         expiration: String? = nil,
         collapseID: String? = nil,
-        session: URLSession = .shared, // Fork: a session of its own puts the push on a connection of its own
         completion: @escaping (Bool, String?) -> Void
     ) {
         guard body.count <= maxPayloadBytes else {
@@ -65,7 +64,7 @@ enum APNSDelivery {
         // Fork: which token and which Apple server, in every log line about this push.
         let sentTo = APNSDeliveryLog.sentTo(deviceToken: deviceToken, host: url.host)
         let connection = APNSDeliveryLog.Connection(sentTo: sentTo)
-        let task = session.dataTask(with: request) { data, response, error in
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
             _ = connection // kept until the push is answered
             if let error {
                 let errorMessage = "Failed to send push notification: \(error.localizedDescription)"
